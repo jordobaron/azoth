@@ -3,6 +3,9 @@
 #
 # Limnen is a private repository. The secret LIMNEN_DEPLOY_KEY holds the
 # private half of a read-only deploy key of jordobaron/limnen.
+#
+# The macOS build runs only when the repository variable BUILD_MACOS is
+# "true", because a macOS minute costs ten Linux minutes.
 name: Release
 
 on:
@@ -83,6 +86,7 @@ jobs:
           path: wyrd/dist/*
 
   macos:
+    if: vars.BUILD_MACOS == 'true'
     # Apple silicon. Homebrew builds its libraries for the system of the
     # runner, thus macOS 14 is the oldest system that the app runs on.
     runs-on: macos-14
@@ -199,7 +203,9 @@ jobs:
           path: wyrd/dist/*
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # A skipped macOS build does not stop the release.
+    if: >-
+      !failure() && !cancelled() && startsWith(github.ref, 'refs/tags/v')
     needs: [linux, macos, windows]
     runs-on: ubuntu-latest
     steps:

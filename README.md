@@ -92,7 +92,12 @@ A release finds its fonts and art beside the program: in `assets`, in
 
 The workflow checks out Limnen, a private repository, with the secret
 `LIMNEN_DEPLOY_KEY`: the private half of a read-only deploy key of
-`jordobaron/limnen`.
+`jordobaron/limnen`. The macOS build runs only when the repository
+variable `BUILD_MACOS` is `true`:
+
+```sh
+gh variable set BUILD_MACOS --body true
+```
 
 ## Editing
 
