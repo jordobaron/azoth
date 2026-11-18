@@ -14,7 +14,8 @@ proc follow(ws: Workspace, link: string) =
   else: openDefaultBrowser(link)
 
 proc Title(ws: Workspace, note: Note): Widget =
-  ## Enter and Down at the end move to the start of the body.
+  ## Enter and Down at the end move to the start of the body. The file
+  ## takes the title when the focus leaves it.
   let id = note.id
   let request = ws.focusOf(id, title = true)
   let keys = proc (event: KeyEvent): bool =
@@ -31,6 +32,7 @@ proc Title(ws: Workspace, note: Note): Widget =
              onKey = keys,
              onChange = (proc (s: string) =
                ws.setTitle(id, s.replace('\n', ' '))),
+             onBlur = (proc () = ws.endTitleEdit(id)),
              onEdge = (proc (backwards: bool) =
                if not backwards: ws.focusBody(id)))
 

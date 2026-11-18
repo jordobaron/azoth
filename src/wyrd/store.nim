@@ -182,20 +182,27 @@ func uniqueTitle*(notes: openArray[Note], title: string, id: NoteId,
     result = title & " " & $n
     inc n
 
-proc save*(note: var Note, dir: string) =
-  ## Writes the note to `title.md` in its folder in `dir`. When the title
-  ## changed, the old file moves first, thus it is a rename.
-  let folder = dir / note.folder
-  let path = folder / note.title & ".md"
-  if note.path.len > 0 and note.path != path and fileExists(note.path):
-    moveFile(note.path, path)
+proc writeText(note: var Note, path: string) =
   # A move replaces the file in one step, thus a crash keeps the old text.
-  let temp = folder / "." & note.title & ".md.tmp"
+  let temp = path.parentDir / "." & path.extractFilename & ".tmp"
   writeFile(temp, note.body.strip(leading = false) & "\n")
   moveFile(temp, path)
   note.path = path
   note.modified = getLastModificationTime(path)
   note.dirty = false
+
+proc save*(note: var Note, dir: string) =
+  ## Writes the note to `title.md` in its folder in `dir`. When the title
+  ## changed, the old file moves first, thus it is a rename.
+  let path = dir / note.folder / note.title & ".md"
+  if note.path.len > 0 and note.path != path and fileExists(note.path):
+    moveFile(note.path, path)
+  note.writeText(path)
+
+proc saveText*(note: var Note) =
+  ## Writes the text to the file of the last save. The file keeps its name,
+  ## also when the title changed. The note must have a file.
+  note.writeText(note.path)
 
 proc rename*(note: var Note, title, dir: string) =
   ## Moves the file of the note to `title.md` in its folder in `dir`. The

@@ -99,6 +99,32 @@ suite "edits and saves":
     check fileExists(dir / "Load factor 2.md")
     check not fileExists(dir / "Hash maps.md")
 
+  test "a title in edit keeps its end space, and its file keeps its name":
+    let ws = fresh()
+    let id = ws.current
+    ws.setTitle(id, "Hashing ")
+    ws.setBody(id, "New text")
+    ws.saveDue(monoSeconds() + 1)
+    check ws.note(id).title == "Hashing "
+    check not ws.note(id).dirty
+    check readFile(dir / "Hash maps.md") == "New text\n"
+    ws.endTitleEdit(id)
+    check ws.note(id).title == "Hashing"
+    check readFile(dir / "Hashing.md") == "New text\n"
+    check not fileExists(dir / "Hash maps.md")
+
+  test "a title in edit renames its file when its note leaves the screen":
+    let ws = fresh()
+    let id = ws.current
+    ws.setTitle(id, "Load factor")
+    ws.saveDue(monoSeconds() + 1)
+    check fileExists(dir / "Hash maps.md")
+    ws.show(ws.findKey("Reading list"))
+    ws.saveDue()
+    check ws.titleEdit == noNote
+    check ws.note(id).title == "Load factor 2"
+    check fileExists(dir / "Load factor 2.md")
+
   test "a new note saves at once and asks for the focus in its title":
     let ws = fresh()
     ws.newNote()

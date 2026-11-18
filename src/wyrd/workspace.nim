@@ -32,6 +32,9 @@ type
     expanded*: HashSet[string] ## The folders that show their contents.
     tabs*: seq[NoteId] ## The open notes, in tab order.
     current*: NoteId ## The note on screen, or `noNote`.
+    titleEdit*: NoteId
+      ## The note whose title the user types, or `noNote`. Its file keeps
+      ## the old name until the edit ends.
     query*: string ## The text of the search field.
     focus*: FocusRequest
     view*: View ## The menus, the inputs and the drawing in edit.
@@ -101,9 +104,15 @@ proc read(ws: Workspace, i: int) =
 
 proc keepBoth(ws: Workspace, i: int)
 
-proc saveNow(ws: Workspace, i: int) =
-  ## Writes the note. After an error it tries again after the delay. A file
-  ## that changed outside Wyrd stays, and Wyrd's text goes to a new note.
+func unsaved(ws: Workspace, i: int): bool =
+  ## True when the note has changes that are not in its file, its title too.
+  ws.notes[i].dirty or ws.notes[i].id == ws.titleEdit
+
+proc saveNow(ws: Workspace, i: int, keepName = false) =
+  ## Writes the note, and ends the edit of its title. With `keepName`, the
+  ## title stays in edit and the file keeps its name. After an error it
+  ## tries again after the delay. A file that changed outside Wyrd stays,
+  ## and Wyrd's text goes to a new note.
   # A note that did not show has no text yet. Only its title can change,
   # thus its save reads the file first and is a rename.
   if not ws.notes[i].loaded: ws.read(i)
@@ -113,11 +122,19 @@ proc saveNow(ws: Workspace, i: int) =
   if ws.notes[i].changedOutside:
     ws.keepBoth(i)
     return
-  let title = fileTitle(ws.notes[i].title)
-  ws.notes[i].title = ws.notes.uniqueTitle(title, ws.notes[i].id,
-                                           ws.notes[i].folder)
+  # A rename changes the title, for example it removes an end space. The
+  # title in edit must not change under the caret.
+  let rename = not keepName or ws.notes[i].path.len == 0
+  if rename:
+    if ws.notes[i].id == ws.titleEdit: ws.titleEdit = noNote
+    let title = fileTitle(ws.notes[i].title)
+    ws.notes[i].title = ws.notes.uniqueTitle(title, ws.notes[i].id,
+                                             ws.notes[i].folder)
   let before = ws.notes[i].path.splitFile.name
   try:
+    if not rename:
+      ws.notes[i].saveText()
+      return
     ws.notes[i].save(ws.dir)
     # A new title renames the file, and the note keeps its creation time.
     if ws.notes[i].path.len > 0 and before.len > 0 and
@@ -133,6 +150,7 @@ proc keepBoth(ws: Workspace, i: int) =
   ## The file of the note changed outside Wyrd after Wyrd read it. The note
   ## takes the text of the file, and Wyrd's text goes to a new note in the
   ## tab after it. Thus nothing is lost.
+  if ws.notes[i].id == ws.titleEdit: ws.titleEdit = noNote
   let mine = ws.notes[i].body
   let id = NoteId(ws.nextId)
   inc ws.nextId
@@ -151,6 +169,14 @@ proc keepBoth(ws: Workspace, i: int) =
   let tab = ws.tabs.find(ws.notes[i].id)
   ws.tabs.insert(id, if tab < 0: ws.tabs.len else: tab + 1)
 
+proc endTitleEdit*(ws: Workspace, id: NoteId) =
+  ## Ends the edit of the title of the note, for example when the focus
+  ## leaves it. The file takes the title.
+  if id == noNote or id != ws.titleEdit: return
+  ws.titleEdit = noNote
+  let i = ws.find(id)
+  if i >= 0: ws.saveNow(i)
+
 proc tabsNow(ws: Workspace): SavedTabs =
   for id in ws.tabs: result.notes.add ws.note(id).key
   if ws.current != noNote: result.current = ws.note(ws.current).key
@@ -160,25 +186,27 @@ proc saveTabs(ws: Workspace) =
   ## its save, because the save can change its title.
   if ws.dir.len == 0: return
   for id in ws.tabs:
-    if ws.note(id).dirty: return
+    if ws.unsaved(ws.find(id)): return
   let tabs = ws.tabsNow
   if tabs != ws.saved:
     ws.state.saveTabs(ws.dir, tabs)
     ws.saved = tabs
 
 proc saveDue*(ws: Workspace, now = monoSeconds()) =
-  ## Saves the notes whose last edit is `saveDelay` old, and the tabs. Call
-  ## it in each frame.
+  ## Saves the notes whose last edit is `saveDelay` old, and the tabs. A
+  ## title in edit renames its file when its note goes off the screen.
+  ## Call it in each frame.
+  if ws.titleEdit notin [noNote, ws.current]: ws.endTitleEdit(ws.titleEdit)
   # A save can add a note for a change outside Wyrd. It needs no save.
   for i in 0 ..< ws.notes.len:
     if ws.notes[i].dirty and now - ws.notes[i].editedAt >= saveDelay:
-      ws.saveNow(i)
+      ws.saveNow(i, keepName = ws.notes[i].id == ws.titleEdit)
   ws.saveTabs()
 
 proc saveAll*(ws: Workspace) =
-  ## Saves the changed notes and the tabs.
+  ## Saves the changed notes, their titles too, and the tabs.
   for i in 0 ..< ws.notes.len:
-    if ws.notes[i].dirty: ws.saveNow(i)
+    if ws.unsaved(i): ws.saveNow(i)
   ws.saveTabs()
 
 proc touch(ws: Workspace, id: NoteId) =
@@ -201,7 +229,10 @@ proc focusOf*(ws: Workspace, id: NoteId, title: bool): FocusRequest =
   if f.note == id and f.title == title: f else: FocusRequest(caret: -1)
 
 proc setTitle*(ws: Workspace, id: NoteId, title: string) =
+  ## Starts or goes on with the edit of the title. The file takes the title
+  ## when the edit ends.
   ws.note(id).title = title
+  ws.titleEdit = id
   ws.touch(id)
 
 proc setBody*(ws: Workspace, id: NoteId, body: string) =
@@ -224,7 +255,7 @@ proc close*(ws: Workspace, id: NoteId) =
   ## takes its place.
   let i = ws.tabs.find(id)
   if i < 0: return
-  if ws.note(id).dirty: ws.saveNow(ws.find(id))
+  if ws.unsaved(ws.find(id)): ws.saveNow(ws.find(id))
   ws.tabs.delete(i)
   ws.note(id).unload()
   if ws.current == id:
@@ -308,7 +339,7 @@ proc renameNote*(ws: Workspace, id: NoteId, title: string) =
   if i < 0 or title.strip.len == 0: return
   let title = ws.notes.uniqueTitle(fileTitle(title), id, ws.notes[i].folder)
   if title == ws.notes[i].title: return
-  if ws.notes[i].dirty:
+  if ws.unsaved(i):
     ws.notes[i].title = title
     ws.saveNow(i)
     return
@@ -324,7 +355,7 @@ proc deleteNote*(ws: Workspace, id: NoteId) =
   ## save first, thus the trash has them.
   let i = ws.find(id)
   if i < 0: return
-  if ws.notes[i].dirty: ws.saveNow(i)
+  if ws.unsaved(i): ws.saveNow(i)
   if ws.notes[i].dirty: return
   try:
     if fileExists(ws.notes[i].path): moveToTrash(ws.notes[i].path)
@@ -400,7 +431,7 @@ proc moveNote*(ws: Workspace, id: NoteId, folder: string) =
   let i = ws.find(id)
   if i < 0 or ws.notes[i].folder == folder: return
   if folder.len > 0 and not ws.hasFolder(folder): return
-  if ws.notes[i].dirty: ws.saveNow(i)
+  if ws.unsaved(i): ws.saveNow(i)
   if ws.notes[i].dirty: return
   let title = ws.notes.uniqueTitle(ws.notes[i].title, id, folder)
   let path = ws.dir / folder / title & ".md"
@@ -426,7 +457,7 @@ proc deleteFolder*(ws: Workspace, folder: string) =
   ## Changes save first, thus the trash has them.
   if not ws.hasFolder(folder): return
   for i in 0 ..< ws.notes.len:
-    if ws.notes[i].folder.isInside(folder) and ws.notes[i].dirty:
+    if ws.notes[i].folder.isInside(folder) and ws.unsaved(i):
       ws.saveNow(i)
       if ws.notes[i].dirty: return
   try:
@@ -502,8 +533,8 @@ proc openFolder*(ws: Workspace, dir: string) =
 proc newWorkspace*(state: State): Workspace =
   ## Opens the newest of the recent folders that still exist. Without one,
   ## no folder is open.
-  result = Workspace(current: noNote, shown: noNote, state: state,
-                     view: newView())
+  result = Workspace(current: noNote, shown: noNote, titleEdit: noNote,
+                     state: state, view: newView())
   for path in state.recentFolders:
     if dirExists(path): result.folders.add path
   if result.folders.len > 0: result.openFolder(result.folders[0])
