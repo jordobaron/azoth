@@ -7,6 +7,7 @@
 
 import std/[options, os, tables, times]
 import debby/sqlite
+import ./log
 
 type
   RecentFolder* = ref object
@@ -46,9 +47,6 @@ proc stateFile*(): string =
   else:
     getEnv("XDG_STATE_HOME", getHomeDir() / ".local" / "state") / "wyrd" /
       "state.db"
-
-proc fail(action: string) =
-  stderr.writeLine "[wyrd] cannot ", action, ": ", getCurrentExceptionMsg()
 
 proc ensureTable[T: ref object](db: Db, t: typedesc[T]) =
   if not db.tableExists(T): db.createTable(T)

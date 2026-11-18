@@ -5,7 +5,7 @@
 
 import std/[algorithm, options, os, sequtils, sets, strutils, tables, times]
 import limnen
-import ./[folders, state, store]
+import ./[folders, log, state, store]
 
 export attachmentsDir
 
@@ -94,8 +94,7 @@ proc read(ws: Workspace, i: int) =
   try:
     ws.notes[i].load()
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot read ", ws.notes[i].title, ": ",
-                     getCurrentExceptionMsg()
+    fail("read " & ws.notes[i].title)
 
 proc keepBoth(ws: Workspace, i: int)
 
@@ -106,8 +105,7 @@ proc saveNow(ws: Workspace, i: int) =
   # thus its save reads the file first and is a rename.
   if not ws.notes[i].loaded: ws.read(i)
   if not ws.notes[i].loaded:
-    stderr.writeLine "[wyrd] cannot save ", ws.notes[i].title,
-                     ": its file did not read"
+    warn("cannot save " & ws.notes[i].title & ": its file did not read")
     return
   if ws.notes[i].changedOutside:
     ws.keepBoth(i)
@@ -124,8 +122,7 @@ proc saveNow(ws: Workspace, i: int) =
       ws.state.noteRenamed(ws.dir, joinFolder(ws.notes[i].folder, before),
                            ws.notes[i].key)
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot save ", ws.notes[i].title, ": ",
-                     getCurrentExceptionMsg()
+    fail("save " & ws.notes[i].title)
     ws.notes[i].editedAt = monoSeconds()
     wakeAfter(saveDelay)
 
@@ -258,8 +255,7 @@ proc makeFolder(ws: Workspace, folder: string): bool =
   try:
     createDir(ws.dir / folder)
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot make the folder ", folder, ": ",
-                     getCurrentExceptionMsg()
+    fail("make the folder " & folder)
     return false
   var at = folder
   while at.len > 0:
@@ -318,8 +314,7 @@ proc renameNote*(ws: Workspace, id: int, title: string) =
     ws.notes[i].rename(title, ws.dir)
     ws.state.noteRenamed(ws.dir, before, ws.notes[i].key)
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot rename ", ws.notes[i].title, ": ",
-                     getCurrentExceptionMsg()
+    fail("rename " & ws.notes[i].title)
 
 proc deleteNote*(ws: Workspace, id: int) =
   ## Moves the file of the note to the trash and closes its tab. Changes
@@ -331,8 +326,7 @@ proc deleteNote*(ws: Workspace, id: int) =
   try:
     if fileExists(ws.notes[i].path): moveToTrash(ws.notes[i].path)
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot delete ", ws.notes[i].title, ": ",
-                     getCurrentExceptionMsg()
+    fail("delete " & ws.notes[i].title)
     return
   ws.state.noteDeleted(ws.dir, ws.notes[i].key)
   ws.close(id)
@@ -373,8 +367,7 @@ proc moveFolderTo(ws: Workspace, folder, target: string) =
   try:
     moveDir(ws.dir / folder, ws.dir / target)
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot move the folder ", folder, ": ",
-                     getCurrentExceptionMsg()
+    fail("move the folder " & folder)
     return
   ws.relocate(folder, target)
 
@@ -412,8 +405,7 @@ proc moveNote*(ws: Workspace, id: int, folder: string) =
   try:
     if fileExists(ws.notes[i].path): moveFile(ws.notes[i].path, path)
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot move ", ws.notes[i].title, ": ",
-                     getCurrentExceptionMsg()
+    fail("move " & ws.notes[i].title)
     return
   ws.notes[i].folder = folder
   ws.notes[i].title = title
@@ -437,8 +429,7 @@ proc deleteFolder*(ws: Workspace, folder: string) =
   try:
     moveToTrash(ws.dir / folder)
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot delete the folder ", folder, ": ",
-                     getCurrentExceptionMsg()
+    fail("delete the folder " & folder)
     return
   var gone: seq[int]
   for note in ws.notes:
@@ -580,8 +571,7 @@ proc attachPictures*(ws: Workspace, paths: openArray[string]): seq[string] =
       copyFile(full, folder / name)
       result.add linkTarget(attachmentsDir / name)
     except IOError, OSError:
-      stderr.writeLine "[wyrd] cannot attach ", path, ": ",
-                       getCurrentExceptionMsg()
+      fail("attach " & path)
 
 proc attachPasted*(ws: Workspace, data, extension: string): string =
   ## Writes a pasted picture into the attachments, and gives its link
@@ -595,8 +585,7 @@ proc attachPasted*(ws: Workspace, data, extension: string): string =
     writeFile(folder / name, data)
     result = linkTarget(attachmentsDir / name)
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot keep the pasted picture: ",
-                     getCurrentExceptionMsg()
+    fail("keep the pasted picture")
 
 func isWebLink*(path: string): bool =
   let lower = path.toLowerAscii

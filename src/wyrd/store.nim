@@ -4,6 +4,7 @@
 ## shows.
 
 import std/[options, os, strutils, times]
+import ./log
 
 type
   Note* = object
@@ -122,8 +123,7 @@ proc readInto(dir, folder: string,
                              modified: getLastModificationTime(path),
                              created: createdTime(path))
       except OSError:
-        stderr.writeLine "[wyrd] cannot read ", path, ": ",
-                         getCurrentExceptionMsg()
+        fail("read " & path)
 
 proc readFolder*(dir: string): tuple[notes: seq[Note], folders: seq[string]] =
   ## Lists the `.md` files in `dir` and in the folders in it. Their text

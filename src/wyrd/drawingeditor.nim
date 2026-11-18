@@ -4,7 +4,7 @@
 
 import std/options
 import limnen
-import ./[drawings, icons, sidebar, theme]
+import ./[drawings, icons, log, sidebar, theme]
 
 type
   DrawingEdit* = ref object
@@ -65,8 +65,7 @@ proc save(e: DrawingEdit) =
   try:
     writeDrawing(e.path, e.drawing)
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot save the drawing: ",
-                     getCurrentExceptionMsg()
+    fail("save the drawing")
 
 proc show(e: DrawingEdit, drawing: Drawing) =
   ## The modal keeps its changes until Done.

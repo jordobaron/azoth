@@ -4,7 +4,7 @@
 import std/[browsers, options, os, strutils]
 import limnen
 import limnen/core/imageloader
-import ./[drawingeditor, drawings, markup, store, theme, workspace]
+import ./[drawingeditor, drawings, log, markup, store, theme, workspace]
 
 const titleSize = 30'f32
 
@@ -125,8 +125,7 @@ proc newDrawing*(ws: Workspace) =
       ws.removeImage(id, target)
       discard tryRemoveFile(path))
   except IOError, OSError:
-    stderr.writeLine "[wyrd] cannot make the drawing: ",
-                     getCurrentExceptionMsg()
+    fail("make the drawing")
 
 proc openFigure(ws: Workspace, id: int,
                 area: TextArea): proc (first: int): bool =
