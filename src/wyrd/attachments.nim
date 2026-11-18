@@ -109,7 +109,7 @@ proc dropLines*(ws: Workspace, paths: openArray[string]): seq[string] =
 proc appendDropped*(ws: Workspace, paths: openArray[string]) =
   ## Adds the lines of dropped files and links at the end of the note on
   ## screen, for a drop beside the editor.
-  if ws.current < 0: return
+  if ws.current == noNote: return
   let lines = ws.dropLines(paths)
   if lines.len == 0: return
   var body = ws.note(ws.current).body

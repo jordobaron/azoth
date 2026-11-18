@@ -11,7 +11,7 @@ proc fresh(): Workspace =
   result = newWorkspace(openState(":memory:"))
   result.openFolder(dir)
 
-proc show(ws: Workspace, id: int) =
+proc show(ws: Workspace, id: NoteId) =
   ## Puts the note on screen, as a frame of the app does.
   ws.open(id)
   ws.showCurrent()
@@ -27,6 +27,12 @@ suite "tabs":
     let ws = fresh()
     check ws.titles == @["Hash maps", "Load factor", "Reading list"]
     check ws.note(ws.current).title == "Hash maps"
+
+  test "a note id is not a place in the list of notes":
+    let ws = fresh()
+    check not compiles(ws.notes[ws.current])
+    check ws.hasNote(ws.current)
+    check not ws.hasNote(noNote)
 
   test "a note opens in a tab after the current one":
     let ws = fresh()
@@ -44,9 +50,9 @@ suite "tabs":
     ws.close(ws.current)
     check ws.note(ws.current).title == "Hash maps"
     ws.close(ws.current)
-    check ws.current == -1
+    check ws.current == noNote
     ws.cycle(1)
-    check ws.current == -1
+    check ws.current == noNote
 
   test "cycle wraps at both ends":
     let ws = fresh()
@@ -175,7 +181,7 @@ suite "rename and delete":
     check not fileExists(dir / "Hash maps.md")
     let trashed = trashHome / "Trash" / "files" / "Hash maps.md"
     check readFile(trashed) == "Last words\n"
-    check ws.findKey("Hash maps") == -1
+    check ws.findKey("Hash maps") == noNote
     check ws.titles == @["Load factor", "Reading list"]
     check ws.note(ws.current).title == "Load factor"
 
@@ -205,7 +211,7 @@ suite "folders":
     check ws.tabs.len == 0
     ws.newNote()
     check ws.notes.len == 0
-    check ws.current == -1
+    check ws.current == noNote
 
   test "the open folder and its tabs come back at the next start":
     let ws = newWorkspace(openState(db))
@@ -322,7 +328,7 @@ suite "reading notes":
     check ws.note(id).body == "Theirs"
     check not ws.note(id).dirty
     let copy = ws.findKey("Hash maps (conflict)")
-    check copy >= 0
+    check copy != noNote
     check readFile(dir / "Hash maps (conflict).md") == "Mine\n"
     check ws.tabs[1] == copy
 
@@ -472,7 +478,7 @@ suite "folders in the folder":
     check ws.findLink("graphs", near = top) == uni
     check ws.findLink("Uni/Deep/Graphs") == deep
     check ws.findLink("Hash maps", near = other) == top
-    check ws.findLink("Missing") == -1
+    check ws.findLink("Missing") == noNote
     ws.openLink("Trees")
     check ws.note(ws.current).key == "Uni/Deep/Trees"
     ws.openLink("Notes/Lists/Arrays")

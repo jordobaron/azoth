@@ -7,8 +7,12 @@ import std/[options, os, strutils, times]
 import ./log
 
 type
+  NoteId* = distinct int
+    ## Stays the same while the app runs, also after a rename. It is not the
+    ## place of the note in a list.
+
   Note* = object
-    id*: int ## Stays the same while the app runs, also after a rename.
+    id*: NoteId
     title*: string
     folder*: string
       ## The folder of the file, from the folder of the notes, with "/"
@@ -26,6 +30,11 @@ const
     ## Characters that a file name cannot have on Linux, macOS or Windows.
   attachmentsDir* = "attachments"
     ## The folder in the folder of the notes that keeps their pictures.
+
+const noNote* = NoteId(-1) ## No note.
+
+proc `==`*(a, b: NoteId): bool {.borrow.}
+proc `$`*(id: NoteId): string {.borrow.}
 
 func joinFolder*(parent, name: string): string =
   if parent.len == 0: name else: parent & "/" & name
@@ -118,7 +127,8 @@ proc readInto(dir, folder: string,
       readInto(dir, inner, found)
     elif kind in {pcFile, pcLinkToFile} and name.endsWith(".md"):
       try:
-        found.notes.add Note(id: found.notes.len, title: path.splitFile.name,
+        found.notes.add Note(id: NoteId(found.notes.len),
+                             title: path.splitFile.name,
                              folder: folder, path: path,
                              modified: getLastModificationTime(path),
                              created: createdTime(path))
@@ -157,12 +167,12 @@ func fileTitle*(title: string): string =
   if result.len == 0: result = "Untitled"
 
 func hasTitle(notes: openArray[Note], title, folder: string,
-              id: int): bool =
+              id: NoteId): bool =
   for note in notes:
     if note.id != id and note.folder == folder and
         cmpIgnoreCase(note.title, title) == 0: return true
 
-func uniqueTitle*(notes: openArray[Note], title: string, id: int,
+func uniqueTitle*(notes: openArray[Note], title: string, id: NoteId,
                   folder = ""): string =
   ## Adds " 2", " 3" and so on when another note in `folder` has the title.
   ## Case does not count, because some file systems ignore it.

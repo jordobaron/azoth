@@ -67,11 +67,12 @@ suite "notes on disk":
     check fileTitle("  a/b: c ") == "a-b- c"
     check fileTitle("..hidden") == "hidden"
     check fileTitle("  ") == "Untitled"
-    let notes = @[Note(id: 0, title: "Untitled"),
-                  Note(id: 1, title: "untitled 2")]
-    check notes.uniqueTitle("Untitled", 5) == "Untitled 3"
-    check notes.uniqueTitle("Untitled", 0) == "Untitled"
-    check notes.uniqueTitle("Untitled", 5, folder = "a") == "Untitled"
+    let notes = @[Note(id: NoteId(0), title: "Untitled"),
+                  Note(id: NoteId(1), title: "untitled 2")]
+    check notes.uniqueTitle("Untitled", NoteId(5)) == "Untitled 3"
+    check notes.uniqueTitle("Untitled", NoteId(0)) == "Untitled"
+    check notes.uniqueTitle("Untitled", NoteId(5), folder = "a") ==
+      "Untitled"
 
   test "a folder lists the notes in its folders, but not in hidden ones":
     seedNotes(dir)

@@ -5,12 +5,12 @@
 import limnen
 import ./[icons, store, theme, workspace]
 
-var hoveredTab = -1 ## The id of the note whose tab is under the pointer.
+var hoveredTab = noNote ## The note whose tab is under the pointer.
 
-proc hoverTab(id: int): proc (inside: bool) =
+proc hoverTab(id: NoteId): proc (inside: bool) =
   result = proc (inside: bool) =
     if inside: hoveredTab = id
-    elif hoveredTab == id: hoveredTab = -1
+    elif hoveredTab == id: hoveredTab = noNote
 
 proc Tab(ws: Workspace, note: Note): Widget =
   let id = note.id

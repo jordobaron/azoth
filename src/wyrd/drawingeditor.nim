@@ -4,12 +4,12 @@
 
 import std/options
 import limnen
-import ./[drawings, icons, log, sidebar, theme]
+import ./[drawings, icons, log, sidebar, store, theme]
 
 type
   DrawingEdit* = ref object
     path: string
-    noteId: int
+    noteId: NoteId
     drawing: Drawing
     history: DrawingHistory
     tool: CanvasTool
@@ -34,21 +34,21 @@ proc drawingOpen*(): bool = not edit.isNil
 
 proc modalOpen*(): bool = not edit.isNil and edit.inModal
 
-proc inlineEdit*(noteId: int): DrawingEdit =
+proc inlineEdit*(noteId: NoteId): DrawingEdit =
   ## The edit in place in the note, or nil.
   if not edit.isNil and not edit.inModal and edit.noteId == noteId: edit
   else: nil
 
-proc editNote*(): int =
-  ## The note of the drawing in edit, or -1.
-  if edit.isNil: -1 else: edit.noteId
+proc editNote*(): NoteId =
+  ## The note of the drawing in edit, or `noNote`.
+  if edit.isNil: noNote else: edit.noteId
 
 proc inlineSize*(path: string): Vec2 =
   ## The size of the drawing in place, when it is the file at `path`.
   if not edit.isNil and not edit.inModal and edit.path == path:
     result = edit.drawing.size
 
-proc startDrawing*(path: string, drawing: Drawing, noteId: int,
+proc startDrawing*(path: string, drawing: Drawing, noteId: NoteId,
                    onEmpty: proc () = nil) =
   ## Edits the drawing of the file at `path` in place, in the note.
   edit = DrawingEdit(path: path, drawing: drawing, noteId: noteId,

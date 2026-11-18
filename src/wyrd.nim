@@ -3,8 +3,8 @@
 
 import std/options
 import limnen
-import wyrd/[attachments, drawingeditor, editor, icons, sidebar, tabbar, theme,
-            workspace]
+import wyrd/[attachments, drawingeditor, editor, icons, sidebar, store, tabbar,
+            theme, workspace]
 
 const devBuild = defined(dev)
   ## `nimble run -d:dev` shows the frame times in a corner. Nimble builds
@@ -24,9 +24,10 @@ proc commandsFor*(ws: Workspace): seq[Command] = @[
     ws.startNewFolder("")),
   command("Open folder", proc () = ws.openFolderDialog(), shortcut"Mod+O"),
   command("Rename note", (proc () =
-    if ws.current >= 0: startRename(ws.note(ws.current))), shortcut"F2"),
+    if ws.current != noNote: startRename(ws.note(ws.current))),
+          shortcut"F2"),
   command("Delete note", proc () =
-    if ws.current >= 0: askDelete(ws.current)),
+    if ws.current != noNote: askDelete(ws.current)),
   command("New drawing", proc () = ws.newDrawing(), shortcut"Mod+Shift+D"),
   command("Close tab", proc () = ws.close(ws.current), shortcut"Mod+W"),
   command("Next tab", proc () = ws.cycle(1), shortcut"Ctrl+Tab",
@@ -73,7 +74,7 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
           Box(width = 1, shrink = 0, background = lineEdge)
           Column(grow = 1):
             TabBar(ws)
-            if ws.current < 0:
+            if ws.current == noNote:
               EmptyPage(ws)
             else:
               ScrollView(grow = 1):

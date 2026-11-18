@@ -13,7 +13,7 @@ const saveDelay = 1.0 ## Seconds without an edit before a note saves.
 type
   FocusRequest* = object
     ## Moves the focus to the title or to the body of a note.
-    note*: int = -1 ## The id of the note, or -1.
+    note*: NoteId = noNote
     title*: bool ## True for the title, else the body.
     caret*: int ## The caret after the move, or -1 for the end.
     serial*: int ## From `focusRequest`, for `focusSerial`.
@@ -28,49 +28,50 @@ type
       ## The folders in the folder of the notes, as `Note.folder` names
       ## them. Empty folders are in the list too.
     expanded*: HashSet[string] ## The folders that show their contents.
-    tabs*: seq[int] ## The ids of the open notes, in tab order.
-    current*: int ## The id of the note on screen, or -1.
+    tabs*: seq[NoteId] ## The open notes, in tab order.
+    current*: NoteId ## The note on screen, or `noNote`.
     query*: string ## The text of the search field.
     focus*: FocusRequest
-    shown: int ## The note that `showCurrent` read last, or -1.
+    shown: NoteId ## The note that `showCurrent` read last.
     nextId: int
 
 proc openNewest(ws: Workspace, count: int) =
   ws.tabs.setLen(0)
-  ws.current = -1
+  ws.current = noNote
   let newest = ws.notes.sortedByIt(-it.modified.toUnixFloat)
   for note in newest[0 ..< min(count, newest.len)]: ws.tabs.add note.id
   if ws.tabs.len > 0: ws.current = ws.tabs[0]
 
-func find(ws: Workspace, id: int): int =
+func find(ws: Workspace, id: NoteId): int =
   for i, note in ws.notes:
     if note.id == id: return i
   -1
 
-proc note*(ws: Workspace, id: int): var Note =
+proc note*(ws: Workspace, id: NoteId): var Note =
+  ## The note must exist. Check a stored id with `hasNote` first.
   ws.notes[ws.find(id)]
 
-func hasNote*(ws: Workspace, id: int): bool =
+func hasNote*(ws: Workspace, id: NoteId): bool =
   ## True when the folder has a note with the id.
   ws.find(id) >= 0
 
-func findKey*(ws: Workspace, key: string): int =
-  ## The id of the note with the key, in any case, or -1.
+func findKey*(ws: Workspace, key: string): NoteId =
+  ## The note with the key, in any case, or `noNote`.
   for note in ws.notes:
     if cmpIgnoreCase(note.key, key) == 0: return note.id
-  -1
+  noNote
 
 func depth(folder: string): int =
   if folder.len == 0: 0 else: folder.count('/') + 1
 
-func findLink*(ws: Workspace, link: string, near = -1): int =
+func findLink*(ws: Workspace, link: string, near = noNote): NoteId =
   ## The id of the note that `[[link]]` names, or -1. A link with a "/" is
   ## a key. Else the note in the folder of the note `near` comes first,
   ## then the note nearest to the top.
   if '/' in link: return ws.findKey(link)
   let at = ws.find(near)
   let folder = if at >= 0: ws.notes[at].folder else: ""
-  result = -1
+  result = noNote
   var best = (int.high, "")
   for note in ws.notes:
     if cmpIgnoreCase(note.title, link) != 0: continue
@@ -130,7 +131,7 @@ proc keepBoth(ws: Workspace, i: int) =
   ## takes the text of the file, and Wyrd's text goes to a new note in the
   ## tab after it. Thus nothing is lost.
   let mine = ws.notes[i].body
-  let id = ws.nextId
+  let id = NoteId(ws.nextId)
   inc ws.nextId
   let now = getTime()
   let folder = ws.notes[i].folder
@@ -149,7 +150,7 @@ proc keepBoth(ws: Workspace, i: int) =
 
 proc tabsNow(ws: Workspace): SavedTabs =
   for id in ws.tabs: result.notes.add ws.note(id).key
-  if ws.current >= 0: result.current = ws.note(ws.current).key
+  if ws.current != noNote: result.current = ws.note(ws.current).key
 
 proc saveTabs(ws: Workspace) =
   ## Saves the tabs when they changed. A changed note in a tab waits for
@@ -177,30 +178,30 @@ proc saveAll*(ws: Workspace) =
     if ws.notes[i].dirty: ws.saveNow(i)
   ws.saveTabs()
 
-proc touch(ws: Workspace, id: int) =
+proc touch(ws: Workspace, id: NoteId) =
   ws.note(id).dirty = true
   ws.note(id).editedAt = monoSeconds()
   wakeAfter(saveDelay)
 
-proc focusTitle*(ws: Workspace, id: int, caret = -1) =
+proc focusTitle*(ws: Workspace, id: NoteId, caret = -1) =
   ## Moves the focus to the title of the note, with the caret at `caret`.
   ws.focus = FocusRequest(note: id, title: true, caret: caret,
                           serial: focusRequest())
 
-proc focusBody*(ws: Workspace, id: int, caret = 0) =
+proc focusBody*(ws: Workspace, id: NoteId, caret = 0) =
   ## Moves the focus to the body of the note, with the caret at `caret`.
   ws.focus = FocusRequest(note: id, caret: caret, serial: focusRequest())
 
-proc focusOf*(ws: Workspace, id: int, title: bool): FocusRequest =
+proc focusOf*(ws: Workspace, id: NoteId, title: bool): FocusRequest =
   ## The request for the title or the body of the note, else none.
   let f = ws.focus
   if f.note == id and f.title == title: f else: FocusRequest(caret: -1)
 
-proc setTitle*(ws: Workspace, id: int, title: string) =
+proc setTitle*(ws: Workspace, id: NoteId, title: string) =
   ws.note(id).title = title
   ws.touch(id)
 
-proc setBody*(ws: Workspace, id: int, body: string) =
+proc setBody*(ws: Workspace, id: NoteId, body: string) =
   ## The new text counts as read, thus the note does not read its file
   ## over it.
   if ws.note(id).loaded and ws.note(id).body == body: return
@@ -208,14 +209,14 @@ proc setBody*(ws: Workspace, id: int, body: string) =
   ws.note(id).loaded = true
   ws.touch(id)
 
-proc open*(ws: Workspace, id: int) =
+proc open*(ws: Workspace, id: NoteId) =
   ## Shows the note. A note without a tab gets one after the current tab.
   if id notin ws.tabs:
     let at = ws.tabs.find(ws.current)
     ws.tabs.insert(id, if at < 0: ws.tabs.len else: at + 1)
   ws.current = id
 
-proc close*(ws: Workspace, id: int) =
+proc close*(ws: Workspace, id: NoteId) =
   ## Closes the tab of the note. The next tab, else the one before it,
   ## takes its place.
   let i = ws.tabs.find(id)
@@ -226,7 +227,7 @@ proc close*(ws: Workspace, id: int) =
   if ws.current == id:
     ws.current = if i < ws.tabs.len: ws.tabs[i]
                  elif i > 0: ws.tabs[i - 1]
-                 else: -1
+                 else: noNote
 
 proc cycle*(ws: Workspace, step: int) =
   ## Moves to the tab `step` places away, and wraps at the ends.
@@ -266,7 +267,7 @@ proc newNote*(ws: Workspace, title = "Untitled", folder = "") =
   ## Makes a note in `folder`, writes its file and opens it with the caret
   ## in its title. Without an open folder, it does nothing.
   if ws.dir.len == 0: return
-  let id = ws.nextId
+  let id = NoteId(ws.nextId)
   inc ws.nextId
   let now = getTime()
   ws.notes.add Note(id: id, title: ws.notes.uniqueTitle(fileTitle(title), id,
@@ -284,19 +285,19 @@ proc openLink*(ws: Workspace, link: string) =
   ## in the folder of the note on screen. A link with a "/" names the
   ## folder, and the folder comes into being when it is missing.
   let id = ws.findLink(link, near = ws.current)
-  if id >= 0:
+  if id != noNote:
     ws.open(id)
     return
-  var folder = if ws.current >= 0: ws.note(ws.current).folder else: ""
+  var folder = if ws.current != noNote: ws.note(ws.current).folder else: ""
   if '/' in link:
     folder = ""
     for name in link.parentFolder.split('/'):
       if name.strip.len > 0: folder = joinFolder(folder, fileTitle(name))
     if folder.len > 0 and not ws.makeFolder(folder): return
   ws.newNote(link.folderLeaf, folder)
-  if ws.current >= 0: ws.focusBody(ws.current)
+  if ws.current != noNote: ws.focusBody(ws.current)
 
-proc renameNote*(ws: Workspace, id: int, title: string) =
+proc renameNote*(ws: Workspace, id: NoteId, title: string) =
   ## Gives the note a new title and renames its file at once. As at a save,
   ## the title becomes a safe file name that no other note has. A blank
   ## title changes nothing.
@@ -315,7 +316,7 @@ proc renameNote*(ws: Workspace, id: int, title: string) =
   except IOError, OSError:
     fail("rename " & ws.notes[i].title)
 
-proc deleteNote*(ws: Workspace, id: int) =
+proc deleteNote*(ws: Workspace, id: NoteId) =
   ## Moves the file of the note to the trash and closes its tab. Changes
   ## save first, thus the trash has them.
   let i = ws.find(id)
@@ -390,7 +391,7 @@ proc moveFolder*(ws: Workspace, folder, parent: string) =
   ws.moveFolderTo(folder, ws.uniqueFolder(parent, folder.folderLeaf))
   ws.reveal(parent)
 
-proc moveNote*(ws: Workspace, id: int, folder: string) =
+proc moveNote*(ws: Workspace, id: NoteId, folder: string) =
   ## Moves the file of the note into `folder`. A note with the same title
   ## there gives it a number. Changes save first.
   let i = ws.find(id)
@@ -430,7 +431,7 @@ proc deleteFolder*(ws: Workspace, folder: string) =
   except IOError, OSError:
     fail("delete the folder " & folder)
     return
-  var gone: seq[int]
+  var gone: seq[NoteId]
   for note in ws.notes:
     if note.folder.isInside(folder):
       ws.state.noteDeleted(ws.dir, note.key)
@@ -456,11 +457,11 @@ proc restoreTabs(ws: Workspace, saved: SavedTabs) =
   ws.tabs.setLen(0)
   for key in saved.notes:
     let id = ws.findKey(key)
-    if id >= 0 and id notin ws.tabs: ws.tabs.add id
+    if id != noNote and id notin ws.tabs: ws.tabs.add id
   let current = ws.findKey(saved.current)
   ws.current = if current in ws.tabs: current
                elif ws.tabs.len > 0: ws.tabs[0]
-               else: -1
+               else: noNote
 
 proc openFolder*(ws: Workspace, dir: string) =
   ## Saves the open notes, then shows the notes of `dir` in the tabs of its
@@ -480,7 +481,7 @@ proc openFolder*(ws: Workspace, dir: string) =
   ws.notes = listing.notes
   ws.subfolders = listing.folders
   ws.expanded.clear()
-  ws.shown = -1
+  ws.shown = noNote
   var found: seq[tuple[key: string, at: float64]]
   for note in ws.notes: found.add (note.key, note.created.toUnixFloat)
   let created = ws.state.createdTimes(dir, found)
@@ -490,7 +491,7 @@ proc openFolder*(ws: Workspace, dir: string) =
   ws.query = ""
   if saved.isSome: ws.restoreTabs(saved.get)
   else: ws.openNewest(3)
-  if ws.current >= 0: ws.reveal(ws.note(ws.current).folder)
+  if ws.current != noNote: ws.reveal(ws.note(ws.current).folder)
   ws.folders = ws.folders.movedToFront(dir)
   ws.saved = ws.tabsNow
   ws.state.saveTabs(dir, ws.saved)
@@ -498,7 +499,7 @@ proc openFolder*(ws: Workspace, dir: string) =
 proc newWorkspace*(state: State): Workspace =
   ## Opens the newest of the recent folders that still exist. Without one,
   ## no folder is open.
-  result = Workspace(current: -1, shown: -1, state: state)
+  result = Workspace(current: noNote, shown: noNote, state: state)
   for path in state.recentFolders:
     if dirExists(path): result.folders.add path
   if result.folders.len > 0: result.openFolder(result.folders[0])
@@ -507,8 +508,8 @@ proc showCurrent*(ws: Workspace) =
   ## Reads the text of the note on screen when it comes on screen. Call it
   ## in each frame. A note without changes reads again when its file
   ## changed outside Wyrd.
-  if ws.current < 0:
-    ws.shown = -1
+  if ws.current == noNote:
+    ws.shown = noNote
     return
   let i = ws.find(ws.current)
   if ws.shown == ws.current and ws.notes[i].loaded: return

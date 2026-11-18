@@ -57,9 +57,9 @@ suite "delete":
     ui.click(ui.last.buttonWith("Delete").frame.center)
     ui.frame()
     check modalShows()
-    check ui.ws.findKey("Load factor") >= 0
+    check ui.ws.findKey("Load factor") != noNote
     ui.pressKey(Key.Enter)
-    check ui.ws.findKey("Load factor") == -1
+    check ui.ws.findKey("Load factor") == noNote
 
 suite "note list":
   var ui: Ui
@@ -247,7 +247,7 @@ suite "folders in the sidebar":
     ui.pressKey(Key.Enter)
     check not dirExists(dir / "School")
     check fileExists(data / "Trash" / "files" / "School" / "Lexing.md")
-    check ui.ws.findKey("School/Lexing") == -1
+    check ui.ws.findKey("School/Lexing") == noNote
 
   test "the search finds the notes in folders, and shows their folder":
     discard ui.ws.newFolder("", "Uni")

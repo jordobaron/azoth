@@ -9,15 +9,15 @@ import ./[folders, icons, store, theme, workspace]
 var
   recentsOpen = false ## True while the recent folders show.
   hoveredRecent = "" ## The recent folder under the pointer.
-  menuNote = -1 ## The id of the note with an open context menu.
+  menuNote = noNote ## The note with an open context menu.
   menuFolder = none(string)
     ## The folder with an open context menu. "" is the blank list.
   menuAt: Vec2 ## The place of the context menu.
-  renaming = -1 ## The id of the note whose title is an input.
+  renaming = noNote ## The note whose title is an input.
   renamingFolder = "" ## The folder whose name is an input.
   creatingIn = none(string) ## The folder that gets a new folder.
   draft = "" ## The text of the input.
-  deleting = -1 ## The id of the note that waits for a confirmation.
+  deleting = noNote ## The note that waits for a confirmation.
   deletingFolder = "" ## The folder that waits for a confirmation.
   dropOver = none(string) ## The folder under a drag. "" is the top.
 
@@ -28,10 +28,10 @@ const
   dropTint = rgba(201, 164, 92, 0.1) ## Gilt, faint.
 
 proc closeMenus() =
-  menuNote = -1
+  menuNote = noNote
   menuFolder = none(string)
 
-proc askDelete*(id: int) =
+proc askDelete*(id: NoteId) =
   ## Asks in a modal whether to delete the note.
   closeMenus()
   deleting = id
@@ -59,9 +59,9 @@ proc startNewFolder*(ws: Workspace, parent: string) =
   draft = ""
 
 proc finishRename(ws: Workspace) =
-  if renaming < 0: return
+  if renaming == noNote: return
   let id = renaming
-  renaming = -1
+  renaming = noNote
   ws.renameNote(id, draft)
 
 proc finishFolderName(ws: Workspace) =
@@ -75,17 +75,17 @@ proc finishFolderName(ws: Workspace) =
     renamingFolder = ""
     ws.renameFolder(folder, draft)
 
-func noteItem(id: int): string = "note:" & $id
+func noteItem(id: NoteId): string = "note:" & $id
 func folderItem(folder: string): string = "folder:" & folder
 
 proc draggedItem(): string =
   let drag = currentDrag()
   if drag.isSome: drag.get.item else: ""
 
-func noteOf(item: string): int =
-  ## The id in a note item, or -1.
-  if not item.startsWith("note:"): return -1
-  try: parseInt(item["note:".len .. ^1]) except ValueError: -1
+func noteOf(item: string): NoteId =
+  ## The note of a note item, or `noNote`.
+  if not item.startsWith("note:"): return noNote
+  try: NoteId(parseInt(item["note:".len .. ^1])) except ValueError: noNote
 
 func folderOf(item: string): string =
   ## The folder in a folder item, or "".
@@ -201,9 +201,9 @@ proc DeleteNoteDialog(ws: Workspace): Widget =
     span(ws.note(id).title, weight = FontWeight.Medium, color = inkStrong),
     span(" moves to the trash of the system. You can get it back from there.")]
   let confirm = proc () =
-    deleting = -1
+    deleting = noNote
     ws.deleteNote(id)
-  DeleteDialog("Delete note?", message, (proc () = deleting = -1), confirm)
+  DeleteDialog("Delete note?", message, (proc () = deleting = noNote), confirm)
 
 proc DeleteFolderDialog(ws: Workspace): Widget =
   let folder = deletingFolder
@@ -256,7 +256,7 @@ proc NoteItem(ws: Workspace, note: Note, depth: int,
   let left = indent(depth) + (if spacer: chevronSize + rowGap else: 0)
   if renaming == id:
     return NameField("Title", left - 10, (proc () = ws.finishRename()),
-                     (proc () = renaming = -1))
+                     (proc () = renaming = noNote))
   let color = if draggedItem() == item: inkFaint
               elif selected: inkStrong
               else: inkMuted
@@ -513,7 +513,7 @@ proc Sidebar*(ws: Workspace): Widget =
         Footer(ws)
         if ghost.len > 0:
           DragGhost(dragged, ghost, drag.get.pos)
-        if deleting >= 0 and ws.hasNote(deleting):
+        if deleting != noNote and ws.hasNote(deleting):
           DeleteNoteDialog(ws)
         if deletingFolder.len > 0 and ws.hasFolder(deletingFolder):
           DeleteFolderDialog(ws)

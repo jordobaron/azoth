@@ -46,7 +46,7 @@ proc pictureOf(ws: Workspace, target: string): Picture =
   let asset = loadImage(path)
   if asset.status != ImageStatus.Failed: result = (path, asset.size, "")
 
-proc apply(ws: Workspace, id: int, b: TextBuffer, edit: TextEdit) =
+proc apply(ws: Workspace, id: NoteId, b: TextBuffer, edit: TextEdit) =
   ## Makes the edit one undo step.
   b.moveTo(edit.first)
   b.moveTo(edit.stop, extend = true)
@@ -55,7 +55,7 @@ proc apply(ws: Workspace, id: int, b: TextBuffer, edit: TextEdit) =
   b.moveTo(edit.caret, extend = true)
   ws.setBody(id, b.text)
 
-proc insertLines(ws: Workspace, id: int, b: TextBuffer, lines: seq[string],
+proc insertLines(ws: Workspace, id: NoteId, b: TextBuffer, lines: seq[string],
                  at: int) =
   ## Puts the lines after the line at `at`, as one undo step.
   if lines.len == 0: return
@@ -69,14 +69,14 @@ proc insertLines(ws: Workspace, id: int, b: TextBuffer, lines: seq[string],
   ws.apply(id, b, TextEdit(first: stop, stop: stop, insert: insert,
                            caret: caret, anchor: caret))
 
-var currentBody: tuple[id: int, area: TextArea]
+var currentBody: tuple[id: NoteId, area: TextArea] = (noNote, nil)
   ## The body on screen, for edits that come from outside of it, such as
   ## the line of a new drawing.
 
-proc onScreen(id: int): bool =
+proc onScreen(id: NoteId): bool =
   currentBody.id == id and not currentBody.area.isNil
 
-proc insertAtCaret(ws: Workspace, id: int, lines: seq[string]) =
+proc insertAtCaret(ws: Workspace, id: NoteId, lines: seq[string]) =
   ## Puts the lines after the line of the caret, as one undo step. The
   ## caret stays at the end of its line, thus a picture on the new lines
   ## shows without its Markdown. A note that is not on screen gets the lines
@@ -93,7 +93,7 @@ proc insertAtCaret(ws: Workspace, id: int, lines: seq[string]) =
     body.add line
   ws.setBody(id, body)
 
-proc removeImage(ws: Workspace, id: int, target: string) =
+proc removeImage(ws: Workspace, id: NoteId, target: string) =
   ## Takes the line of the image of `target` out of the note, as one undo
   ## step.
   let text = if onScreen(id): currentBody.area.buffer.text
@@ -115,7 +115,7 @@ proc removeImage(ws: Workspace, id: int, target: string) =
 proc newDrawing*(ws: Workspace) =
   ## Puts an empty drawing after the line of the caret and edits it in
   ## place. When the edit ends without shapes, the drawing goes away.
-  if ws.current < 0 or ws.dir.len == 0: return
+  if ws.current == noNote or ws.dir.len == 0: return
   let id = ws.current
   let drawing = Drawing(size: newDrawingSize)
   try:
@@ -128,7 +128,7 @@ proc newDrawing*(ws: Workspace) =
   except IOError, OSError:
     fail("make the drawing")
 
-proc openFigure(ws: Workspace, id: int,
+proc openFigure(ws: Workspace, id: NoteId,
                 area: TextArea): proc (first: int): bool =
   ## A click on a drawing edits it in place. A click on another picture
   ## shows its Markdown, as the area does without this.
@@ -145,7 +145,7 @@ proc openFigure(ws: Workspace, id: int,
       startDrawing(path, framed(drawing.get), id)
       return true
 
-proc pastePictures(ws: Workspace, id: int, b: TextBuffer): bool =
+proc pastePictures(ws: Workspace, id: NoteId, b: TextBuffer): bool =
   ## Pastes the pictures or the picture files on the clipboard. Gives false
   ## when it has none, thus the text pastes.
   let content = clipboardContent()
@@ -157,7 +157,7 @@ proc pastePictures(ws: Workspace, id: int, b: TextBuffer): bool =
   ws.insertLines(id, b, lines, b.caret)
   true
 
-proc dropPictures(ws: Workspace, id: int,
+proc dropPictures(ws: Workspace, id: NoteId,
                   area: TextArea): proc (paths: seq[string],
                                          pos: Option[Vec2]) =
   ## Dropped pictures and links go after the line under the pointer.
@@ -172,7 +172,7 @@ proc dropPictures(ws: Workspace, id: int,
     ws.insertLines(id, b, lines, at)
     ws.focusBody(id, b.caret)
 
-proc bodyKeys(ws: Workspace, id: int,
+proc bodyKeys(ws: Workspace, id: NoteId,
               area: TextArea): proc (event: KeyEvent): bool =
   ## Enter goes on with a list and closes a new fence. Tab and Shift+Tab
   ## nest the items of a list, and indent elsewhere. Tab does not move the
@@ -208,7 +208,7 @@ proc bodyKeys(ws: Workspace, id: int,
       event.mods == {primaryModifier} and ws.pastePictures(id, b)
     else: false
 
-proc bodyEdges(ws: Workspace, id: int,
+proc bodyEdges(ws: Workspace, id: NoteId,
                area: TextArea): proc (backwards: bool) =
   ## Up on the first line goes to the title. Down on the last line goes to
   ## the end of the note. At the end of a code block, it adds a line below
@@ -229,11 +229,11 @@ proc Body(ws: Workspace, note: Note): Widget =
   ## takes the rest of the page.
   let id = note.id
   let request = ws.focusOf(id, title = false)
-  if editNote() notin [-1, id] and not modalOpen(): endDrawing()
+  if editNote() notin [noNote, id] and not modalOpen(): endDrawing()
   let drawing = inlineEdit(id)
+  let exists = proc (link: string): bool = ws.findLink(link, id) != noNote
   let marks = proc (text: string, selection: Selection): TextMarks =
-    noteMarks(text, selection,
-              exists = proc (link: string): bool = ws.findLink(link, id) >= 0,
+    noteMarks(text, selection, exists = exists,
               pictures = proc (target: string): Picture =
                 ws.pictureOf(target))
   let built = gui:
