@@ -173,10 +173,21 @@ jobs:
         working-directory: limnen
         run: nimble fetchdeps -y
 
-      - name: Build
+      # The notes and the state on the file system of Windows. Debby opens
+      # SQLite by another name than MSYS2 gives it.
+      - name: Test the files
         working-directory: wyrd
         run: |
           nimble setup -y
+          mkdir -p tests/bin
+          cp /mingw64/bin/libsqlite3-0.dll tests/bin/sqlite3_64.dll
+          for test in tstore tstate tworkspace; do
+            nim c -r --hints:off "tests/$test.nim"
+          done
+
+      - name: Build
+        working-directory: wyrd
+        run: |
           mkdir -p build
           windres --include-dir packaging/icon packaging/windows/wyrd.rc \
             -O coff -o build/wyrd_res.o
