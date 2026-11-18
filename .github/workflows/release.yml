@@ -1,0 +1,215 @@
+# Builds Wyrd for Linux, macOS and Windows. A tag such as v0.1.0 makes a
+# draft release with the files; a manual run only keeps them as artifacts.
+#
+# Limnen is a private repository. The secret LIMNEN_DEPLOY_KEY holds the
+# private half of a read-only deploy key of jordobaron/limnen.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  NIM_VERSION: "2.4.0"
+
+jobs:
+  linux:
+    # The oldest runner gives the oldest glibc, thus the build runs on more
+    # systems.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: wyrd
+      - uses: actions/checkout@v4
+        with:
+          repository: jordobaron/limnen
+          path: limnen
+          ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
+
+      - name: Version
+        run: wyrd/packaging/version.sh >> "$GITHUB_ENV"
+
+      - name: Install the libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+            libdbus-1-dev libsqlite3-0 libwayland-dev libxkbcommon-dev \
+            wayland-protocols xorg-dev file
+
+      # Ubuntu has GLFW 3.3, and Limnen needs 3.4.
+      - name: Build GLFW 3.4
+        run: |
+          curl -fsSL -o glfw.zip \
+            https://github.com/glfw/glfw/releases/download/3.4/glfw-3.4.zip
+          unzip -q glfw.zip
+          cmake -S glfw-3.4 -B glfw-build -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=ON -DGLFW_BUILD_EXAMPLES=OFF \
+            -DGLFW_BUILD_TESTS=OFF -DGLFW_BUILD_DOCS=OFF
+          cmake --build glfw-build --parallel
+          sudo cmake --install glfw-build
+          sudo ldconfig
+
+      - uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch wgpu-native and Tree-sitter
+        working-directory: limnen
+        run: nimble fetchdeps -y
+
+      - name: Build
+        working-directory: wyrd
+        run: |
+          nimble setup -y
+          nim c -d:release -d:strip -o:build/wyrd src/wyrd.nim
+
+      - name: Package
+        working-directory: wyrd
+        run: |
+          curl -fsSL -o build/linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x build/linuxdeploy
+          LINUXDEPLOY=build/linuxdeploy packaging/linux/package.sh "$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: wyrd/dist/*
+
+  macos:
+    # Apple silicon. Homebrew builds its libraries for the system of the
+    # runner, thus macOS 14 is the oldest system that the app runs on.
+    runs-on: macos-14
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: wyrd
+      - uses: actions/checkout@v4
+        with:
+          repository: jordobaron/limnen
+          path: limnen
+          ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
+
+      - name: Version
+        run: wyrd/packaging/version.sh >> "$GITHUB_ENV"
+
+      - name: Install the libraries
+        run: brew install glfw freetype harfbuzz pkgconf dylibbundler
+
+      - uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch wgpu-native and Tree-sitter
+        working-directory: limnen
+        run: nimble fetchdeps -y
+
+      - name: Build
+        working-directory: wyrd
+        run: |
+          nimble setup -y
+          nim c -d:release -d:strip -o:build/wyrd src/wyrd.nim
+
+      - name: Package
+        working-directory: wyrd
+        run: packaging/macos/package.sh "$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: wyrd/dist/*
+
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # MinGW, as Limnen expects on Windows, with the libraries of MSYS2.
+      # The inherited PATH keeps Nim from the setup action.
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-glfw
+            mingw-w64-x86_64-freetype
+            mingw-w64-x86_64-harfbuzz
+            mingw-w64-x86_64-sqlite3
+
+      - uses: actions/checkout@v4
+        with:
+          path: wyrd
+      - uses: actions/checkout@v4
+        with:
+          repository: jordobaron/limnen
+          path: limnen
+          ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
+
+      - name: Version
+        run: wyrd/packaging/version.sh >> "$GITHUB_ENV"
+
+      - uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch wgpu-native and Tree-sitter
+        working-directory: limnen
+        run: nimble fetchdeps -y
+
+      - name: Build
+        working-directory: wyrd
+        run: |
+          nimble setup -y
+          mkdir -p build
+          windres --include-dir packaging/icon packaging/windows/wyrd.rc \
+            -O coff -o build/wyrd_res.o
+          nim c -d:release -d:strip --app:gui \
+            --passL:"$(cygpath -m "$PWD/build/wyrd_res.o")" \
+            -o:build/wyrd.exe src/wyrd.nim
+
+      - name: Gather the files
+        working-directory: wyrd
+        run: packaging/windows/package.sh
+
+      - name: Make the installer
+        working-directory: wyrd
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
+            "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\build\Wyrd" `
+            packaging\windows\wyrd.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: wyrd/dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      # A draft, thus you check the files before the release is public.
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: dist/*

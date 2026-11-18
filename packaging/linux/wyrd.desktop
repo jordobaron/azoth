@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Wyrd
+Comment=Markdown notes with links between them
+Exec=wyrd
+Icon=wyrd
+Terminal=false
+Categories=Office;TextEditor;
+StartupWMClass=wyrd

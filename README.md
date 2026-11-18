@@ -68,6 +68,32 @@ nimble test
 corner: the frames of the last second and the time of each step. Other
 builds leave it out.
 
+## Releases
+
+`.github/workflows/release.yml` builds Wyrd on GitHub for three systems.
+Push a tag such as `v0.1.0` to make a draft release with the files, or run
+the workflow by hand to get them as artifacts. The scripts in `packaging/`
+do the packing, and `packaging/icon/` holds the icons of the design.
+
+- **macOS:** `Wyrd-<version>-macos-arm64.dmg`, for Apple silicon and macOS
+  14 or later. The app has the libraries of Homebrew in it. It has no
+  signature of a developer, thus macOS blocks its first start: open
+  System Settings › Privacy & Security and click Open Anyway.
+- **Windows:** `Wyrd-<version>-windows-x64-setup.exe`, an Inno Setup
+  installer. It has no signature either, thus SmartScreen warns: click
+  More info, then Run anyway.
+- **Linux:** `Wyrd-<version>-x86_64.AppImage`, a single file that holds
+  its libraries, and `wyrd-<version>-linux-x86_64.tar.gz`. The tarball
+  holds wgpu-native and GLFW 3.4 beside the program, and takes FreeType,
+  HarfBuzz, fontconfig, D-Bus and SQLite from the system.
+
+A release finds its fonts and art beside the program: in `assets`, in
+`Resources` of the macOS app, or in `share/wyrd` of the AppImage.
+
+The workflow checks out Limnen, a private repository, with the secret
+`LIMNEN_DEPLOY_KEY`: the private half of a read-only deploy key of
+`jordobaron/limnen`.
+
 ## Editing
 
 The body of a note is one text area, as in CodeMirror and the live preview

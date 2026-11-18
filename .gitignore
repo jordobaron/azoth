@@ -2,6 +2,8 @@
 nimcache/
 /wyrd
 /tests/bin/
+/build/
+/dist/
 
 # Written by nimble for the local checkout of Limnen
 /nimble.paths

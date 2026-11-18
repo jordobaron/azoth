@@ -4,12 +4,26 @@
 import std/os
 import limnen
 
-const
-  assetsDir* = currentSourcePath.parentDir.parentDir.parentDir / "assets"
+const sourceAssets = currentSourcePath.parentDir.parentDir.parentDir /
+  "assets" ## The assets of the checkout, for the tests.
+
+proc findAssets*(appDir = getAppDir()): string =
+  ## A release keeps the assets with the program: in `assets` beside it on
+  ## Windows and in the tarball, in `Resources` of the macOS app, and in
+  ## `share/wyrd` of the AppImage.
+  for dir in [appDir / "assets", appDir / ".." / "Resources" / "assets",
+              appDir / ".." / "share" / "wyrd" / "assets"]:
+    if dirExists(dir): return dir.normalizedPath
+  sourceAssets
+
+let
+  assetsDir* = findAssets()
   fontsDir* = assetsDir / "fonts"
   sidebarArt* = assetsDir / "limbourg-february.jpg"
     ## February, a detail of the Très Riches Heures of the Duke of Berry, by
     ## the Limbourg brothers. The sidebar shows its snow in halftone dots.
+
+const
   sidebarArtOpacity* = 0.85'f32
   topArtCrop* = Rect(x: 0, y: 0, w: 1, h: 0.2211)
     ## The sky, the hills and the man with the donkey.
