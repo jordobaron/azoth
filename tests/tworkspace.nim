@@ -147,6 +147,7 @@ suite "edits and saves":
   test "the list has the newest notes first, and the search filters it":
     let ws = fresh()
     ws.newNote("Fresh")
+    checkpoint $ws.listed.mapIt((it.title, it.created.toUnixFloat))
     check ws.listed[0].title == "Fresh"
     ws.close(ws.current)
     let titles = ws.listed.mapIt(it.title)
@@ -215,8 +216,10 @@ suite "rename and delete":
     ws.setBody(id, "Last words")
     ws.deleteNote(id)
     check not fileExists(dir / "Hash maps.md")
-    let trashed = trashHome / "Trash" / "files" / "Hash maps.md"
-    check readFile(trashed) == "Last words\n"
+    # Windows keeps the trash in the Recycle Bin.
+    when not defined(windows):
+      let trashed = trashHome / "Trash" / "files" / "Hash maps.md"
+      check readFile(trashed) == "Last words\n"
     check ws.findKey("Hash maps") == noNote
     check ws.titles == @["Load factor", "Reading list"]
     check ws.note(ws.current).title == "Load factor"
@@ -224,6 +227,13 @@ suite "rename and delete":
 suite "folders":
   let other = getTempDir() / "wyrd-tworkspace-other"
   let db = getTempDir() / "wyrd-tworkspace-state" / "state.db"
+  var states: seq[State]
+
+  proc opened(): State =
+    ## Windows does not delete an open database, thus the teardown closes
+    ## each one.
+    result = openState(db)
+    states.add result
 
   setup:
     removeDir(dir)
@@ -236,12 +246,14 @@ suite "folders":
     let yesterday = getTime() - initDuration(days = 1)
     setLastModificationTime(other / "Old.md", yesterday)
   teardown:
+    for state in states: state.close()
+    states.setLen(0)
     removeDir(dir)
     removeDir(other)
     removeDir(db.parentDir)
 
   test "no folder is open at first, and a new note waits for one":
-    let ws = newWorkspace(openState(db))
+    let ws = newWorkspace(opened())
     check ws.dir == ""
     check ws.folders.len == 0
     check ws.tabs.len == 0
@@ -250,19 +262,19 @@ suite "folders":
     check ws.current == noNote
 
   test "the open folder and its tabs come back at the next start":
-    let ws = newWorkspace(openState(db))
+    let ws = newWorkspace(opened())
     ws.openFolder(dir)
     check ws.titles == @["Hash maps", "Load factor", "Reading list"]
     ws.open(ws.findKey("Wyrd"))
     ws.close(ws.findKey("Reading list"))
     ws.saveDue()
-    let again = newWorkspace(openState(db))
+    let again = newWorkspace(opened())
     check again.dir == dir
     check again.titles == @["Hash maps", "Wyrd", "Load factor"]
     check again.note(again.current).title == "Wyrd"
 
   test "each folder keeps its own tabs, and a change saves first":
-    let ws = newWorkspace(openState(db))
+    let ws = newWorkspace(opened())
     ws.openFolder(dir)
     ws.close(ws.findKey("Load factor"))
     ws.setBody(ws.current, "Changed")
@@ -276,23 +288,23 @@ suite "folders":
     check ws.folders == @[dir, other]
 
   test "a renamed note keeps its tab":
-    let ws = newWorkspace(openState(db))
+    let ws = newWorkspace(opened())
     ws.openFolder(dir)
     ws.setTitle(ws.current, "Hashing")
     ws.saveDue()
-    check newWorkspace(openState(db)).titles[0] == "Hash maps"
+    check newWorkspace(opened()).titles[0] == "Hash maps"
     ws.saveAll()
-    check newWorkspace(openState(db)).titles[0] == "Hashing"
+    check newWorkspace(opened()).titles[0] == "Hashing"
 
   test "a folder leaves the list, but not the open one or a missing one":
-    let ws = newWorkspace(openState(db))
+    let ws = newWorkspace(opened())
     ws.openFolder(dir)
     ws.openFolder(other)
     ws.forgetFolder(other)
     check ws.folders == @[other, dir]
     ws.forgetFolder(dir)
     check ws.folders == @[other]
-    check newWorkspace(openState(db)).folders == @[other]
+    check newWorkspace(opened()).folders == @[other]
     removeDir(dir)
     ws.folders.add dir
     ws.openFolder(dir)
@@ -300,11 +312,11 @@ suite "folders":
     check ws.folders == @[other]
 
   test "a missing folder does not open at the start":
-    let ws = newWorkspace(openState(db))
+    let ws = newWorkspace(opened())
     ws.openFolder(other)
     ws.openFolder(dir)
     removeDir(dir)
-    let again = newWorkspace(openState(db))
+    let again = newWorkspace(opened())
     check again.dir == other
     check again.folders == @[other]
 
@@ -369,17 +381,21 @@ suite "reading notes":
     check ws.tabs[1] == copy
 
   test "a note that does not read does not save over its file":
-    let ws = fresh()
-    let id = ws.current
-    let path = dir / "Hash maps.md"
-    let before = readFile(path)
-    setFilePermissions(path, {})
-    ws.showCurrent()
-    check not ws.note(id).loaded
-    ws.setTitle(id, "Other")
-    ws.saveAll()
-    setFilePermissions(path, {fpUserRead, fpUserWrite})
-    check readFile(path) == before
+    # Windows has no permission that stops the reads of a file.
+    when defined(windows):
+      skip()
+    else:
+      let ws = fresh()
+      let id = ws.current
+      let path = dir / "Hash maps.md"
+      let before = readFile(path)
+      setFilePermissions(path, {})
+      ws.showCurrent()
+      check not ws.note(id).loaded
+      ws.setTitle(id, "Other")
+      ws.saveAll()
+      setFilePermissions(path, {fpUserRead, fpUserWrite})
+      check readFile(path) == before
 
 suite "folders in the folder":
   let trashHome = getTempDir() / "wyrd-tworkspace-trash"
@@ -493,8 +509,9 @@ suite "folders in the folder":
     check ws.notesInside("Uni") == 1
     ws.deleteFolder("Uni")
     check not dirExists(dir / "Uni")
-    let trashed = trashHome / "Trash" / "files" / "Uni"
-    check readFile(trashed / "Compilers" / "Lexing.md") == "Tokens\n"
+    when not defined(windows):
+      let trashed = trashHome / "Trash" / "files" / "Uni"
+      check readFile(trashed / "Compilers" / "Lexing.md") == "Tokens\n"
     check not ws.hasNote(id)
     check id notin ws.tabs
     check ws.subfolders.len == 0
