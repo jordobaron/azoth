@@ -180,7 +180,9 @@ jobs:
           mkdir -p build
           windres --include-dir packaging/icon packaging/windows/wyrd.rc \
             -O coff -o build/wyrd_res.o
-          nim c -d:release -d:strip --app:gui \
+          # -mwindows gives a program without a console. Nim 2.4.0 fails to
+          # compile with --app:gui, because dyncalls.nim calls MessageBoxA.
+          nim c -d:release -d:strip --passL:-mwindows \
             --passL:"$(cygpath -m "$PWD/build/wyrd_res.o")" \
             -o:build/wyrd.exe src/wyrd.nim
 
