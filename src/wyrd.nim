@@ -86,8 +86,10 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
             PerfMonitor()
 
 when isMainModule:
-  import wyrd/state
+  import std/os
+  import wyrd/[log, state]
 
+  keepLog(stateFile().parentDir / "wyrd.log")
   let ws = newWorkspace(openState(stateFile()))
   let commands = commandsFor(ws)
   addFontDir(fontsDir)
