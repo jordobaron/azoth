@@ -321,7 +321,7 @@ suite "folders":
     check again.folders == @[other]
 
   test "paths show the home folder as ~, and a name":
-    check shortPath(getHomeDir() / "notes") == "~/notes"
+    check shortPath(getHomeDir() / "notes") == "~" / "notes"
     check shortPath("/tmp/x") == "/tmp/x"
     check folderName("/home/jo/notes/") == "notes"
     check movedToFront(@["a", "b", "c"], "c") == @["c", "a", "b"]
