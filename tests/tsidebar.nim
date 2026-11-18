@@ -1,6 +1,5 @@
 import std/[os, sequtils, sets, unittest]
 import limnen
-import limnen/core/interaction
 import wyrd/[sidebar, store, workspace]
 import ./ui
 
@@ -53,8 +52,7 @@ suite "delete":
 
   test "Delete in the menu of a right click asks first, and Enter deletes":
     ui.frame()
-    ui.moveTo(ui.last.buttonWith("Load factor").frame.center)
-    ui.send(InputEvent(kind: ieContextMenu))
+    ui.rightClick(ui.last.buttonWith("Load factor").frame.center)
     ui.frame()
     ui.click(ui.last.buttonWith("Delete").frame.center)
     ui.frame()
@@ -127,8 +125,7 @@ suite "folders in the sidebar":
 
   proc rightClick(label: string) =
     ui.frame()
-    ui.moveTo(ui.last.buttonWith(label).frame.center)
-    ui.send(InputEvent(kind: ieContextMenu))
+    ui.rightClick(ui.last.buttonWith(label).frame.center)
     ui.frame()
 
   proc pick(label: string) =
@@ -189,8 +186,7 @@ suite "folders in the sidebar":
     var views: seq[ScrollView]
     findAll(ui.last, views)
     let list = views[0].frame
-    ui.moveTo(vec2(list.x + 40, list.y + list.h - 20))
-    ui.send(InputEvent(kind: ieContextMenu))
+    ui.rightClick(vec2(list.x + 40, list.y + list.h - 20))
     ui.frame()
     check ui.last.buttonWith("Rename") == nil
     pick("New folder")
@@ -205,7 +201,7 @@ suite "folders in the sidebar":
     let note = ui.last.buttonWith("Load factor").frame.center
     let archive = ui.last.buttonWith("Archive").frame.center
     ui.moveTo(note)
-    ui.send(InputEvent(kind: iePress))
+    ui.send(press())
     ui.moveTo(note + vec2(0, 6))
     ui.moveTo(archive)
     ui.frame()
@@ -214,7 +210,7 @@ suite "folders in the sidebar":
     findAll(ui.last, popovers)
     check popovers.anyIt(it.hasText("Load factor"))
     check Column(ui.last.withKey("folder:Archive")).background.a > 0
-    ui.send(InputEvent(kind: ieRelease))
+    ui.send(release())
     check fileExists(dir / "Archive" / "Load factor.md")
     check not fileExists(dir / "Load factor.md")
     check "Archive" in ui.ws.expanded

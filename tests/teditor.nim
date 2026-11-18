@@ -1,6 +1,5 @@
 import std/[options, os, sequtils, strutils, unittest]
 import limnen
-import limnen/core/interaction
 import wyrd/[drawingeditor, drawings, editor, markup, theme, workspace]
 import ./ui
 
@@ -78,9 +77,9 @@ suite "editor":
   test "a drag from the first line to the third selects across them":
     show("one\n\n## two\n\nthree")
     ui.moveTo(ui.pointOn("one"))
-    ui.send(InputEvent(kind: iePress))
+    ui.send(press())
     ui.moveTo(ui.pointOn("three") + vec2(20, 0))
-    ui.send(InputEvent(kind: ieRelease))
+    ui.send(release())
     let selected = areas()[1].buffer.selectedText
     check selected.startsWith("one\n\n## two\n\nth")
 
@@ -168,7 +167,7 @@ suite "editor":
     show("one\ntwo")
     let picture = assetsDir / "limbourg-february.jpg"
     ui.moveTo(ui.pointOn("one"))
-    ui.send(InputEvent(kind: ieDrop, paths: @[picture]))
+    ui.send(drop(picture))
     check body() == "one\n![](attachments/limbourg-february.jpg)\ntwo"
     check fileExists(dir / "attachments" / "limbourg-february.jpg")
     ui.pressKey(Key.Z, {primaryModifier})
@@ -177,8 +176,7 @@ suite "editor":
   test "an image dragged from a browser links to its address":
     show("one")
     ui.moveTo(ui.pointOn("one"))
-    ui.send(InputEvent(kind: ieDrop,
-                       paths: @["https://example.com/pictures/cat.png"]))
+    ui.send(drop("https://example.com/pictures/cat.png"))
     check body() == "one\n![cat.png](https://example.com/pictures/cat.png)"
     check not dirExists(dir / "attachments")
 
@@ -194,10 +192,10 @@ suite "editor":
       if cmd.kind == dcImage and cmd.rect.x > sidebarWidth: box = cmd.rect
     check box.h > 100
     ui.moveTo(box.center)
-    ui.send(InputEvent(kind: iePress))
+    ui.send(press())
     ui.moveTo(box.center + vec2(0, 40))
     ui.moveTo(ui.pointOn("two") + vec2(0, 30))
-    ui.send(InputEvent(kind: ieRelease))
+    ui.send(release())
     check body() == "one\ntwo\n![](" & picture & ")"
     ui.pressKey(Key.Z, {primaryModifier})
     check body() == text
@@ -213,11 +211,11 @@ suite "editor":
     let f = canvas().frame
     let y = f.y + f.h / 2
     ui.moveTo(vec2(f.x + f.w * 0.2, y))
-    ui.send(InputEvent(kind: iePress))
+    ui.send(press())
     for k in 1 .. 10:
       ui.moveTo(vec2(f.x + f.w * (0.2 + 0.06 * float32(k)),
                      y + float32(k mod 3) * 4))
-    ui.send(InputEvent(kind: ieRelease))
+    ui.send(release())
 
   proc pictureBox(): Rect =
     for cmd in paint(ui.last).cmds:
@@ -308,10 +306,10 @@ suite "editor":
     let path = dir / "attachments" / "d.svg"
     let box = editAt(path)
     ui.moveTo(vec2(box.center.x, box.y + box.h - 3))
-    ui.send(InputEvent(kind: iePress))
+    ui.send(press())
     ui.moveTo(vec2(box.center.x, box.y + box.h + 30))
     ui.moveTo(vec2(box.center.x, box.y + box.h + 60))
-    ui.send(InputEvent(kind: ieRelease))
+    ui.send(release())
     check readDrawing(path).get.size.y == box.h + 60
     ui.frame()
     check canvas().frame.h == box.h + 60
