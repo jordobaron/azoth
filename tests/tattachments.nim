@@ -14,7 +14,7 @@ suite "pictures":
   teardown:
     removeDir(dir)
 
-  let picture = assetsDir / "limbourg-february.jpg"
+  let picture = assetsDir / "limbourg-february-top.jpg"
 
   test "a link target escapes what would break a Markdown link":
     check linkTarget("attachments/my (cat) 50%.png") ==
@@ -26,14 +26,15 @@ suite "pictures":
     let other = dir / "notes.txt"
     writeFile(other, "text")
     check ws.attachPictures([picture, other, "/missing.png"]) ==
-      @["attachments/limbourg-february.jpg"]
-    check fileExists(dir / "attachments" / "limbourg-february.jpg")
+      @["attachments/limbourg-february-top.jpg"]
+    check fileExists(dir / "attachments" / "limbourg-february-top.jpg")
     check ws.attachPictures([picture]) ==
-      @["attachments/limbourg-february-2.jpg"]
+      @["attachments/limbourg-february-top-2.jpg"]
     # A picture in the folder stays where it is.
-    check ws.attachPictures([dir / "attachments" / "limbourg-february.jpg"]) ==
-      @["attachments/limbourg-february.jpg"]
-    check not fileExists(dir / "attachments" / "limbourg-february-3.jpg")
+    let attached = dir / "attachments" / "limbourg-february-top.jpg"
+    check ws.attachPictures([attached]) ==
+      @["attachments/limbourg-february-top.jpg"]
+    check not fileExists(dir / "attachments" / "limbourg-february-top-3.jpg")
 
   test "a pasted picture gets a name of its time":
     let ws = fresh()
@@ -49,7 +50,7 @@ suite "pictures":
     let before = ws.note(ws.current).body
     ws.appendDropped([picture])
     check ws.note(ws.current).body ==
-      before & "\n![](attachments/limbourg-february.jpg)"
+      before & "\n![](attachments/limbourg-february-top.jpg)"
 
   test "a link from a browser stays a link, with the name of its file":
     check webLine("https://example.com/img/cat.png") ==
@@ -66,5 +67,5 @@ suite "pictures":
     check ws.dropLines(["https://example.com/cat.png", picture,
                         dir / "notes.txt"]) ==
       @["![cat.png](https://example.com/cat.png)",
-        "![](attachments/limbourg-february.jpg)"]
+        "![](attachments/limbourg-february-top.jpg)"]
     check toSeq(walkDir(dir / "attachments")).len == 1

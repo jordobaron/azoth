@@ -19,16 +19,15 @@ proc findAssets*(appDir = getAppDir()): string =
 let
   assetsDir* = findAssets()
   fontsDir* = assetsDir / "fonts"
-  sidebarArt* = assetsDir / "limbourg-february.jpg"
-    ## February, a detail of the Très Riches Heures of the Duke of Berry, by
-    ## the Limbourg brothers. The sidebar shows its snow in halftone dots.
+  # Two parts of February, of the Très Riches Heures of the Duke of Berry,
+  # by the Limbourg brothers. The sidebar shows their snow in halftone dots.
+  topArt* = assetsDir / "limbourg-february-top.jpg"
+    ## The sky, the hills and the man with the donkey.
+  bottomArt* = assetsDir / "limbourg-february-bottom.jpg"
+    ## The crows and the fence.
 
 const
   sidebarArtOpacity* = 0.85'f32
-  topArtCrop* = Rect(x: 0, y: 0, w: 1, h: 0.2211)
-    ## The sky, the hills and the man with the donkey.
-  bottomArtCrop* = Rect(x: 0.2991, y: 0.6801, w: 0.7009, h: 0.3199)
-    ## The crows and the fence.
   # The snow gives the dots, and the dark parts give none. The dots are 5
   # pixels apart in the design, thus the cells differ with the zoom.
   topArtHalftone* = Halftone(cell: 8, paper: 0.36, ink: 1, dotScale: 0.33,

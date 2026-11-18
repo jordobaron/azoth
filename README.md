@@ -243,10 +243,12 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
 - `src/wyrd/theme.nim`: the colors and fonts of the Azoth design.
 - `src/wyrd/icons.nim`: the Azoth icons.
 - `tests/samples.nim`: the sample notes that the tests use.
-- `assets/`: the fonts (OFL), and `limbourg-february.jpg`, February from
-  the Très Riches Heures of the Duke of Berry by the Limbourg brothers, a
-  detail. The top and the bottom of the sidebar show parts of it in
-  halftone dots, which Limnen makes while the file loads.
+- `assets/`: the fonts (OFL), and two parts of February from the Très
+  Riches Heures of the Duke of Berry by the Limbourg brothers. The top and
+  the bottom of the sidebar show them in halftone dots, which Limnen makes
+  while the files load. They are cut from a 960×1122 detail:
+  `limbourg-february-top.jpg` is 960×248 at (0, 0), and
+  `limbourg-february-bottom.jpg` is 673×359 at (287, 763).
   `scribe.jpg` is a former sidebar image, not in use: a scribe from a scan
   of "The Art and Practice of Typography" on archive.org
   (`artpracticeoftyp00gres`).

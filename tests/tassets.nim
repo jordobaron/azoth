@@ -24,4 +24,4 @@ suite "assets":
 
   test "a build without assets beside it takes those of the checkout":
     createDir(root / "bin")
-    check fileExists(findAssets(root / "bin") / "limbourg-february.jpg")
+    check fileExists(findAssets(root / "bin") / "limbourg-february-top.jpg")

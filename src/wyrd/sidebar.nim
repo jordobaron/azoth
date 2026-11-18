@@ -492,15 +492,15 @@ proc Sidebar*(ws: Workspace): Widget =
     Stack(width = sidebarWidth - 1, shrink = 0, background = bgSunken):
       # The art lies under the content and takes no clicks.
       Column:
-        Image(source = sidebarArt, halftone = topArtHalftone,
-              crop = topArtCrop, width = percent(100), height = topArtHeight,
+        Image(source = topArt, halftone = topArtHalftone,
+              width = percent(100), height = topArtHeight,
               fit = Cover, position = Top,
               tint = white.faded(sidebarArtOpacity),
               fade = fadeTo(Side.Bottom, start = 0.25))
         Spacer()
-        Image(source = sidebarArt, halftone = bottomArtHalftone,
-              crop = bottomArtCrop, width = percent(100),
-              height = bottomArtHeight, fit = Cover, position = Bottom,
+        Image(source = bottomArt, halftone = bottomArtHalftone,
+              width = percent(100), height = bottomArtHeight,
+              fit = Cover, position = Bottom,
               tint = white.faded(sidebarArtOpacity),
               fade = fadeTo(Side.Top, start = 0.3))
       Column:

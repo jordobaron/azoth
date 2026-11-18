@@ -164,11 +164,11 @@ suite "editor":
 
   test "pictures dropped on the body go after the line under the pointer":
     show("one\ntwo")
-    let picture = assetsDir / "limbourg-february.jpg"
+    let picture = assetsDir / "limbourg-february-top.jpg"
     ui.moveTo(ui.pointOn("one"))
     ui.send(drop(picture))
-    check body() == "one\n![](attachments/limbourg-february.jpg)\ntwo"
-    check fileExists(dir / "attachments" / "limbourg-february.jpg")
+    check body() == "one\n![](attachments/limbourg-february-top.jpg)\ntwo"
+    check fileExists(dir / "attachments" / "limbourg-february-top.jpg")
     ui.pressKey(Key.Z, {primaryModifier})
     check body() == "one\ntwo"
 
