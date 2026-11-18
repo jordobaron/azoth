@@ -10,24 +10,22 @@ const devBuild = defined(dev)
   ## `nimble run -d:dev` shows the frame times in a corner. Nimble builds
   ## with `-d:release` always, thus that define cannot tell a dev build.
 
-var paletteOpen = false
-var sidebarOpen = true
-
 proc commandsFor*(ws: Workspace): seq[Command] = @[
-  command("Open command palette", proc () = paletteOpen = true,
+  command("Open command palette", proc () = ws.view.paletteOpen = true,
           shortcut"Mod+K"),
-  command("Toggle sidebar", proc () = sidebarOpen = not sidebarOpen,
+  command("Toggle sidebar", (proc () =
+    ws.view.sidebarOpen = not ws.view.sidebarOpen),
           shortcut"Mod+Shift+B"),
   command("New note", proc () = ws.newNote(), shortcut"Mod+N"),
   command("New folder", proc () =
-    sidebarOpen = true
+    ws.view.sidebarOpen = true
     ws.startNewFolder("")),
   command("Open folder", proc () = ws.openFolderDialog(), shortcut"Mod+O"),
   command("Rename note", (proc () =
-    if ws.current != noNote: startRename(ws.note(ws.current))),
+    if ws.current != noNote: ws.startRename(ws.note(ws.current))),
           shortcut"F2"),
   command("Delete note", proc () =
-    if ws.current != noNote: askDelete(ws.current)),
+    if ws.current != noNote: ws.askDelete(ws.current)),
   command("New drawing", proc () = ws.newDrawing(), shortcut"Mod+Shift+D"),
   command("Close tab", proc () = ws.close(ws.current), shortcut"Mod+W"),
   command("Next tab", proc () = ws.cycle(1), shortcut"Ctrl+Tab",
@@ -62,14 +60,14 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
            textFont = sansFont, textColor = ink, commands = commands,
            onDrop = (proc (paths: seq[string], pos: Option[Vec2]) =
              ws.appendDropped(paths))):
-      if paletteOpen:
+      if ws.view.paletteOpen:
         CommandPalette(commands = commands,
-                       onClose = proc () = paletteOpen = false)
-      if modalOpen():
-        DrawingEditor()
+                       onClose = proc () = ws.view.paletteOpen = false)
+      if ws.modalOpen():
+        DrawingEditor(ws)
       Stack(grow = 1):
         Row(align = Stretch):
-          if sidebarOpen:
+          if ws.view.sidebarOpen:
             Sidebar(ws)
           Box(width = 1, shrink = 0, background = lineEdge)
           Column(grow = 1):

@@ -5,17 +5,15 @@
 import limnen
 import ./[icons, store, theme, workspace]
 
-var hoveredTab = noNote ## The note whose tab is under the pointer.
-
-proc hoverTab(id: NoteId): proc (inside: bool) =
+proc hoverTab(ws: Workspace, id: NoteId): proc (inside: bool) =
   result = proc (inside: bool) =
-    if inside: hoveredTab = id
-    elif hoveredTab == id: hoveredTab = noNote
+    if inside: ws.view.hoveredTab = id
+    elif ws.view.hoveredTab == id: ws.view.hoveredTab = noNote
 
 proc Tab(ws: Workspace, note: Note): Widget =
   let id = note.id
   let selected = id == ws.current
-  let hot = id == hoveredTab
+  let hot = id == ws.view.hoveredTab
   gui:
     Row(key = $id, reveal = selected, basis = 200, minWidth = 112,
         height = 36, align = Center, gap = 2, padding = insets(0, 6, 0, 0),
@@ -23,7 +21,7 @@ proc Tab(ws: Workspace, note: Note): Widget =
         background = (if selected: bgBase elif hot: threadHover
                       else: transparent),
         borderWidth = (if selected: insets(1, 1, 0, 1) else: insets(0)),
-        borderColor = line, onHover = hoverTab(id)):
+        borderColor = line, onHover = ws.hoverTab(id)):
       Button(onClick = (proc () = ws.open(id)),
              grow = 1, height = 36, justify = Start,
              padding = insets(0, 6, 0, 14), radius = 0,

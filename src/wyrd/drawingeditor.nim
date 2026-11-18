@@ -4,21 +4,7 @@
 
 import std/options
 import limnen
-import ./[drawings, icons, log, sidebar, store, theme]
-
-type
-  DrawingEdit* = ref object
-    path: string
-    noteId: NoteId
-    drawing: Drawing
-    history: DrawingHistory
-    tool: CanvasTool
-    color: Color
-    width: float32
-    inModal: bool
-    modalStart: Drawing ## The drawing when the modal opened.
-    onEmpty: proc ()
-      ## Called when the edit ends and the drawing has no shapes.
+import ./[drawings, icons, log, sidebar, store, theme, workspace]
 
 const
   drawingKey* = "drawing" ## The key of the drawing in the body.
@@ -28,36 +14,38 @@ const
 
 let swatches = [ink, gilt, madder, hex"#a9b388", hex"#8fa6b8"]
 
-var edit: DrawingEdit ## The drawing in edit, or nil.
+proc drawingOpen*(ws: Workspace): bool = not ws.view.drawing.isNil
 
-proc drawingOpen*(): bool = not edit.isNil
+proc modalOpen*(ws: Workspace): bool =
+  let e = ws.view.drawing
+  not e.isNil and e.inModal
 
-proc modalOpen*(): bool = not edit.isNil and edit.inModal
-
-proc inlineEdit*(noteId: NoteId): DrawingEdit =
+proc inlineEdit*(ws: Workspace, noteId: NoteId): DrawingEdit =
   ## The edit in place in the note, or nil.
-  if not edit.isNil and not edit.inModal and edit.noteId == noteId: edit
-  else: nil
+  let e = ws.view.drawing
+  if not e.isNil and not e.inModal and e.noteId == noteId: e else: nil
 
-proc editNote*(): NoteId =
+proc editNote*(ws: Workspace): NoteId =
   ## The note of the drawing in edit, or `noNote`.
-  if edit.isNil: noNote else: edit.noteId
+  let e = ws.view.drawing
+  if e.isNil: noNote else: e.noteId
 
-proc inlineSize*(path: string): Vec2 =
+proc inlineSize*(ws: Workspace, path: string): Vec2 =
   ## The size of the drawing in place, when it is the file at `path`.
-  if not edit.isNil and not edit.inModal and edit.path == path:
-    result = edit.drawing.size
+  let e = ws.view.drawing
+  if not e.isNil and not e.inModal and e.path == path:
+    result = e.drawing.size
 
-proc startDrawing*(path: string, drawing: Drawing, noteId: NoteId,
-                   onEmpty: proc () = nil) =
+proc startDrawing*(ws: Workspace, path: string, drawing: Drawing,
+                   noteId: NoteId, onEmpty: proc () = nil) =
   ## Edits the drawing of the file at `path` in place, in the note.
-  edit = DrawingEdit(path: path, drawing: drawing, noteId: noteId,
-                     color: ink, width: 4, onEmpty: onEmpty)
+  ws.view.drawing = DrawingEdit(path: path, drawing: drawing, noteId: noteId,
+                                color: ink, width: 4, onEmpty: onEmpty)
 
-proc endDrawing*() =
+proc endDrawing*(ws: Workspace) =
   ## Ends the edit. The drawing in place saved each change.
-  let e = edit
-  edit = nil
+  let e = ws.view.drawing
+  ws.view.drawing = nil
   if not e.isNil and e.drawing.shapes.len == 0 and not e.onEmpty.isNil:
     e.onEmpty()
 
@@ -88,13 +76,13 @@ proc expand(e: DrawingEdit) =
   e.inModal = true
   e.modalStart = e.drawing
 
-proc closeModal(keep: bool) =
+proc closeModal(ws: Workspace, keep: bool) =
   ## Done saves the changes of the modal. Discard drops them.
-  let e = edit
+  let e = ws.view.drawing
   if e.isNil: return
   if keep and e.drawing != e.modalStart: e.save()
   if not keep: e.drawing = e.modalStart
-  endDrawing()
+  ws.endDrawing()
 
 proc ToolButton(icon: IconName, selected: bool, action: proc (),
                 enabled = true): Widget =
@@ -162,11 +150,11 @@ proc drawingCommands(e: DrawingEdit, done: proc ()): seq[Command] =
     command("Save drawing", done, shortcut"Mod+S"),
     command("Save drawing", done, shortcut"Mod+Enter")]
 
-proc InlineDrawing*(e: DrawingEdit): Widget =
+proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
   ## The drawing in its place in the note. The tools go under it, thus the
   ## drawing stays under the pointer when the edit starts. Escape, Done and
   ## a click outside of it end the edit.
-  let done = proc () = endDrawing()
+  let done = proc () = ws.endDrawing()
   gui:
     Column(key = drawingKey, gap = 6, align = Start, onBlur = done,
            commands = e.drawingCommands(done) &
@@ -181,11 +169,11 @@ proc InlineDrawing*(e: DrawingEdit): Widget =
         ToolButton(IconName.Expand, false, proc () = e.expand())
         ToolButton(IconName.Check, false, done)
 
-proc DrawingEditor*(): Widget =
+proc DrawingEditor*(ws: Workspace): Widget =
   ## The drawing in a modal. Escape and a click beside it save it too, thus
   ## it is not lost. Discard is the only way out without a save.
-  let e = edit
-  let done = proc () = closeModal(keep = true)
+  let e = ws.view.drawing
+  let done = proc () = ws.closeModal(keep = true)
   let clear = proc () =
     if e.drawing.shapes.len > 0: e.change(Drawing(size: e.drawing.size))
   gui:
@@ -200,7 +188,7 @@ proc DrawingEditor*(): Widget =
                      enabled = e.drawing.shapes.len > 0)
           Spacer(grow = 1)
           DialogButton("Discard", surfaceButton, surfaceOption, lineControl,
-                       ink, proc () = closeModal(keep = false))
+                       ink, proc () = ws.closeModal(keep = false))
           DialogButton("Done", gilt, lerp(gilt, white, 0.12), gilt,
                        onAccent, done)
         Canvas(key = drawingKey, grow = 1, autofocus = true,

@@ -1,0 +1,53 @@
+## The state of the view beside the notes: the open menus and inputs, the
+## hovers, the drawing in edit and the body on screen. The workspace holds
+## it, thus each workspace, and each test, starts with a fresh view.
+
+import std/options
+import limnen
+import ./store
+
+type
+  SidebarView* = ref object
+    recentsOpen*: bool ## True while the recent folders show.
+    hoveredRecent*: string ## The recent folder under the pointer.
+    menuNote*: NoteId ## The note with an open context menu.
+    menuFolder*: Option[string]
+      ## The folder with an open context menu. "" is the blank list.
+    menuAt*: Vec2 ## The place of the context menu.
+    renaming*: NoteId ## The note whose title is an input.
+    renamingFolder*: string ## The folder whose name is an input.
+    creatingIn*: Option[string] ## The folder that gets a new folder.
+    draft*: string ## The text of the input.
+    deleting*: NoteId ## The note that waits for a confirmation.
+    deletingFolder*: string ## The folder that waits for a confirmation.
+    dropOver*: Option[string] ## The folder under a drag. "" is the top.
+
+  DrawingEdit* = ref object
+    ## A drawing in edit, in place in its note or in a modal.
+    path*: string
+    noteId*: NoteId
+    drawing*: Drawing
+    history*: DrawingHistory
+    tool*: CanvasTool
+    color*: Color
+    width*: float32
+    inModal*: bool
+    modalStart*: Drawing ## The drawing when the modal opened.
+    onEmpty*: proc ()
+      ## Called when the edit ends and the drawing has no shapes.
+
+  View* = ref object
+    paletteOpen*: bool
+    sidebarOpen*: bool
+    sidebar*: SidebarView
+    hoveredTab*: NoteId ## The note whose tab is under the pointer.
+    drawing*: DrawingEdit ## The drawing in edit, or nil.
+    body*: tuple[id: NoteId, area: TextArea]
+      ## The body on screen, from the last frame. An edit that comes from
+      ## outside of it, such as the line of a new drawing, goes through its
+      ## buffer, thus it is one undo step.
+
+proc newView*(): View =
+  View(sidebarOpen: true, hoveredTab: noNote, body: (noNote, nil),
+       sidebar: SidebarView(menuNote: noNote, renaming: noNote,
+                            deleting: noNote))

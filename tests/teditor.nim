@@ -11,7 +11,6 @@ suite "editor":
   setup:
     ui = newUi(dir)
   teardown:
-    endDrawing()
     removeDir(dir)
 
   proc areas(): seq[TextArea] =
@@ -250,7 +249,7 @@ suite "editor":
   test "a click on a drawing edits it in place, and each line saves":
     let path = dir / "attachments" / "d.svg"
     let box = editAt(path)
-    check drawingOpen() and not modalOpen()
+    check ui.ws.drawingOpen() and not ui.ws.modalOpen()
     check canvas().frame == box
     drawStroke()
     check path.shapes == 2
@@ -265,7 +264,7 @@ suite "editor":
     let box = editAt(path)
     drawStroke()
     ui.pressKey(Key.Escape)
-    check not drawingOpen()
+    check not ui.ws.drawingOpen()
     ui.frame()
     check canvas().isNil
     check pictureBox() == box
@@ -274,13 +273,13 @@ suite "editor":
     let path = dir / "attachments" / "d.svg"
     discard editAt(path)
     ui.click(toolButtons()[^1].frame.center)
-    check not drawingOpen()
+    check not ui.ws.drawingOpen()
     ui.frame()
     ui.click(pictureBox().center)
     ui.frame()
-    check drawingOpen()
+    check ui.ws.drawingOpen()
     ui.click(ui.pointOn("y"))
-    check not drawingOpen()
+    check not ui.ws.drawingOpen()
 
   test "keys in the drawing do not change the note":
     let path = dir / "attachments" / "d.svg"
@@ -288,7 +287,7 @@ suite "editor":
     for k in [Key.Backspace, Key.Enter, Key.Tab, Key.Delete]: ui.pressKey(k)
     ui.typeText("q")
     check body() == "x\n![](attachments/d.svg)\ny"
-    check drawingOpen()
+    check ui.ws.drawingOpen()
 
   test "undo in place takes away the last line, in the file too":
     let path = dir / "attachments" / "d.svg"
@@ -319,11 +318,11 @@ suite "editor":
     discard editAt(path)
     ui.click(toolButtons()[^2].frame.center)
     ui.frame()
-    check modalOpen()
+    check ui.ws.modalOpen()
     drawStroke()
     check path.shapes == 1
     ui.click(ui.pointOn("Done"))
-    check not drawingOpen()
+    check not ui.ws.drawingOpen()
     check path.shapes == 2
 
   test "Discard in the modal keeps the drawing as it was":
@@ -333,7 +332,7 @@ suite "editor":
     ui.click(toolButtons()[^2].frame.center)
     drawStroke()
     ui.click(ui.pointOn("Discard"))
-    check not drawingOpen()
+    check not ui.ws.drawingOpen()
     check path.shapes == 2
 
   test "a new drawing goes after the line of the caret, in place":
@@ -342,7 +341,7 @@ suite "editor":
     ui.frame()
     ui.ws.newDrawing()
     ui.frame()
-    check drawingOpen() and not modalOpen()
+    check ui.ws.drawingOpen() and not ui.ws.modalOpen()
     let lines = body().splitLines
     check lines.len == 3 and lines[0] == "one" and lines[2] == "two"
     check lines[1].startsWith("![](attachments/drawing-")
@@ -352,7 +351,7 @@ suite "editor":
     check path.shapes == 1
     check readDrawing(path).get.size == vec2(580, 320)
     ui.pressKey(Key.Escape)
-    check not drawingOpen()
+    check not ui.ws.drawingOpen()
     ui.frame()
     check areas()[1].buffer.caret == 3
     ui.pressKey(Key.Z, {primaryModifier})
@@ -364,7 +363,7 @@ suite "editor":
     ui.frame()
     check body().startsWith("one\n![](attachments/drawing-")
     ui.pressKey(Key.Escape)
-    check not drawingOpen()
+    check not ui.ws.drawingOpen()
     check body() == "one"
     var files: seq[string]
     for file in walkFiles(dir / "attachments" / "*.svg"): files.add file
@@ -378,5 +377,5 @@ suite "editor":
     let text = "x\n![](" & picture & ")\ny"
     show(text)
     ui.click(pictureBox().center)
-    check not drawingOpen()
+    check not ui.ws.drawingOpen()
     check areas()[1].buffer.caret == text.find("\ny")

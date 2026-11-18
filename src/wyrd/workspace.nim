@@ -5,7 +5,9 @@
 
 import std/[algorithm, options, os, sequtils, sets, strutils, tables, times]
 import limnen
-import ./[folders, log, state, store]
+import ./[folders, log, state, store, view]
+
+export view
 
 
 const saveDelay = 1.0 ## Seconds without an edit before a note saves.
@@ -32,6 +34,7 @@ type
     current*: NoteId ## The note on screen, or `noNote`.
     query*: string ## The text of the search field.
     focus*: FocusRequest
+    view*: View ## The menus, the inputs and the drawing in edit.
     shown: NoteId ## The note that `showCurrent` read last.
     nextId: int
 
@@ -499,7 +502,8 @@ proc openFolder*(ws: Workspace, dir: string) =
 proc newWorkspace*(state: State): Workspace =
   ## Opens the newest of the recent folders that still exist. Without one,
   ## no folder is open.
-  result = Workspace(current: noNote, shown: noNote, state: state)
+  result = Workspace(current: noNote, shown: noNote, state: state,
+                     view: newView())
   for path in state.recentFolders:
     if dirExists(path): result.folders.add path
   if result.folders.len > 0: result.openFolder(result.folders[0])

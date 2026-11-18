@@ -40,7 +40,7 @@ proc pictureOf(ws: Workspace, target: string): Picture =
   ## edit shows its canvas in place of its picture.
   let path = ws.fileOf(target)
   if path.len == 0: return
-  let size = inlineSize(path)
+  let size = ws.inlineSize(path)
   if size.x > 0: return (path, size, drawingKey)
   if not fileExists(path): return
   let asset = loadImage(path)
@@ -69,20 +69,16 @@ proc insertLines(ws: Workspace, id: NoteId, b: TextBuffer, lines: seq[string],
   ws.apply(id, b, TextEdit(first: stop, stop: stop, insert: insert,
                            caret: caret, anchor: caret))
 
-var currentBody: tuple[id: NoteId, area: TextArea] = (noNote, nil)
-  ## The body on screen, for edits that come from outside of it, such as
-  ## the line of a new drawing.
-
-proc onScreen(id: NoteId): bool =
-  currentBody.id == id and not currentBody.area.isNil
+proc onScreen(ws: Workspace, id: NoteId): bool =
+  ws.view.body.id == id and not ws.view.body.area.isNil
 
 proc insertAtCaret(ws: Workspace, id: NoteId, lines: seq[string]) =
   ## Puts the lines after the line of the caret, as one undo step. The
   ## caret stays at the end of its line, thus a picture on the new lines
   ## shows without its Markdown. A note that is not on screen gets the lines
   ## at its end.
-  if onScreen(id):
-    let b = currentBody.area.buffer
+  if ws.onScreen(id):
+    let b = ws.view.body.area.buffer
     let stop = lineEnd(b.text, b.caret)
     ws.insertLines(id, b, lines, b.caret)
     b.moveTo(stop)
@@ -96,7 +92,7 @@ proc insertAtCaret(ws: Workspace, id: NoteId, lines: seq[string]) =
 proc removeImage(ws: Workspace, id: NoteId, target: string) =
   ## Takes the line of the image of `target` out of the note, as one undo
   ## step.
-  let text = if onScreen(id): currentBody.area.buffer.text
+  let text = if ws.onScreen(id): ws.view.body.area.buffer.text
              else: ws.note(id).body
   for line in parseLines(text):
     if imageTarget(text, line) != target: continue
@@ -104,8 +100,8 @@ proc removeImage(ws: Workspace, id: NoteId, target: string) =
     var stop = lineEnd(text, first)
     if stop < text.len: inc stop
     elif first > 0: dec first
-    if onScreen(id):
-      ws.apply(id, currentBody.area.buffer,
+    if ws.onScreen(id):
+      ws.apply(id, ws.view.body.area.buffer,
                TextEdit(first: first, stop: stop, caret: first,
                         anchor: first))
     else:
@@ -122,7 +118,7 @@ proc newDrawing*(ws: Workspace) =
     let (path, target) = ws.newDrawingFile()
     writeDrawing(path, drawing)
     ws.insertAtCaret(id, @["![](" & target & ")"])
-    startDrawing(path, drawing, id, onEmpty = proc () =
+    ws.startDrawing(path, drawing, id, onEmpty = proc () =
       ws.removeImage(id, target)
       discard tryRemoveFile(path))
   except IOError, OSError:
@@ -142,7 +138,7 @@ proc openFigure(ws: Workspace, id: NoteId,
       let drawing = if path.len > 0: readDrawing(path) else: none(Drawing)
       if drawing.isNone: return false
       # An old drawing has no size. Its frame is the size of its picture.
-      startDrawing(path, framed(drawing.get), id)
+      ws.startDrawing(path, framed(drawing.get), id)
       return true
 
 proc pastePictures(ws: Workspace, id: NoteId, b: TextBuffer): bool =
@@ -180,7 +176,7 @@ proc bodyKeys(ws: Workspace, id: NoteId,
   ## bold, italic or underline, and with V it pastes pictures too.
   result = proc (event: KeyEvent): bool =
     # The keys of a drawing in edit come here too, because it is a child.
-    if not event.isDown or not inlineEdit(id).isNil: return false
+    if not event.isDown or not ws.inlineEdit(id).isNil: return false
     let b = area.buffer
     case event.key
     of Key.Enter, Key.KeypadEnter:
@@ -229,8 +225,9 @@ proc Body(ws: Workspace, note: Note): Widget =
   ## takes the rest of the page.
   let id = note.id
   let request = ws.focusOf(id, title = false)
-  if editNote() notin [noNote, id] and not modalOpen(): endDrawing()
-  let drawing = inlineEdit(id)
+  if ws.editNote() notin [noNote, id] and not ws.modalOpen():
+    ws.endDrawing()
+  let drawing = ws.inlineEdit(id)
   let exists = proc (link: string): bool = ws.findLink(link, id) != noNote
   let marks = proc (text: string, selection: Selection): TextMarks =
     noteMarks(text, selection, exists = exists,
@@ -246,7 +243,7 @@ proc Body(ws: Workspace, note: Note): Widget =
              onChange = (proc (s: string) = ws.setBody(id, s)),
              onLink = (proc (link: string) = ws.follow(link))):
       if not drawing.isNil:
-        InlineDrawing(drawing)
+        InlineDrawing(ws, drawing)
   let area = TextArea(built)
   area.onKey = ws.bodyKeys(id, area)
   area.onEdge = ws.bodyEdges(id, area)
@@ -255,7 +252,7 @@ proc Body(ws: Workspace, note: Note): Widget =
     let edit = moveLine(area.buffer.text, first, target)
     if edit.isSome: ws.apply(id, area.buffer, edit.get)
   area.onFigureClick = ws.openFigure(id, area)
-  currentBody = (id, area)
+  ws.view.body = (id, area)
   area
 
 proc NoteEditor*(ws: Workspace, note: Note): Widget =

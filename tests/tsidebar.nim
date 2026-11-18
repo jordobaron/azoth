@@ -27,7 +27,7 @@ suite "delete":
 
   test "Delete asks in a modal, and Escape keeps the note":
     let id = ui.ws.current
-    askDelete(id)
+    ui.ws.askDelete(id)
     ui.frame()
     check modalShows()
     ui.pressKey(Key.Escape)
@@ -38,13 +38,13 @@ suite "delete":
 
   test "Cancel keeps the note, and Delete moves it to the trash":
     let id = ui.ws.current
-    askDelete(id)
+    ui.ws.askDelete(id)
     ui.frame()
     ui.click(ui.last.buttonWith("Cancel").frame.center)
     ui.frame()
     check not modalShows()
     check ui.ws.hasNote(id)
-    askDelete(id)
+    ui.ws.askDelete(id)
     ui.frame()
     ui.click(ui.last.buttonWith("Delete").frame.center)
     check not ui.ws.hasNote(id)

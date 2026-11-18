@@ -34,6 +34,16 @@ suite "tabs":
     check ws.hasNote(ws.current)
     check not ws.hasNote(noNote)
 
+  test "each workspace starts with a fresh view":
+    let first = fresh()
+    first.view.sidebar.renaming = first.current
+    first.view.paletteOpen = true
+    let second = fresh()
+    check second.view.sidebar.renaming == noNote
+    check not second.view.paletteOpen
+    check second.view.sidebarOpen
+    check second.view.drawing.isNil
+
   test "a note opens in a tab after the current one":
     let ws = fresh()
     ws.open(ws.tabs[1])

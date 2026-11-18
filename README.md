@@ -187,6 +187,9 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
 - `src/wyrd.nim`: the window, the commands and `run`.
 - `src/wyrd/workspace.nim`: the app state (notes, folders, tabs, focus
   requests) and the procs that change it.
+- `src/wyrd/view.nim`: the state of the view beside the notes: the open
+  menus and inputs, the hovers and the drawing in edit. The workspace
+  holds it, thus no module keeps state of its own.
 - `src/wyrd/attachments.nim`: the pictures of the notes, and the files and
   links that the user drops or pastes.
 - `src/wyrd/store.nim`: the note files and their folders: list, load,
