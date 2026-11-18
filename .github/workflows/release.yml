@@ -196,7 +196,7 @@ jobs:
         run: |
           choco install innosetup --no-progress -y
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
-            "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\build\Wyrd" `
+            "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\build\windows" `
             packaging\windows\wyrd.iss
 
       - uses: actions/upload-artifact@v4

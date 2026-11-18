@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts a release build of Wyrd for Windows and the DLLs it needs in
-# build/Wyrd, for the installer. Run it in the MINGW64 shell of MSYS2 after
+# build/windows, for the installer. Run it in the MINGW64 shell of MSYS2 after
 # the build of build/wyrd.exe, which copies wgpu_native.dll beside it.
 #
 #   packaging/windows/package.sh
@@ -8,7 +8,9 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 build="$root/build"
-stage="$build/Wyrd"
+# Not build/Wyrd: MSYS2 reads a missing "Wyrd" as "wyrd.exe", thus rm -rf
+# deletes the program.
+stage="$build/windows"
 
 rm -rf "$stage"
 mkdir -p "$stage"

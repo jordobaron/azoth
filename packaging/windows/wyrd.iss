@@ -2,13 +2,13 @@
 ; version and the full path of the folder of packaging/windows/package.sh.
 ; Relative paths in this script start at its own folder.
 ;
-;   iscc /DAppVersion=0.1.0 /DSourceDir=C:\path\to\wyrd\build\Wyrd wyrd.iss
+;   iscc /DAppVersion=0.1.0 /DSourceDir=C:\path\to\wyrd\build\windows wyrd.iss
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
 #ifndef SourceDir
-  #define SourceDir "..\..\build\Wyrd"
+  #define SourceDir "..\..\build\windows"
 #endif
 
 [Setup]
