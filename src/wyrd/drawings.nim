@@ -4,7 +4,7 @@
 
 import std/[options, os, strutils, times]
 import limnen
-import ./workspace
+import ./[attachments, workspace]
 
 proc fileOf*(ws: Workspace, target: string): string =
   ## The file of an image target of a note, or "" for a picture on the web.

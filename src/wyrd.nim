@@ -3,7 +3,8 @@
 
 import std/options
 import limnen
-import wyrd/[drawingeditor, editor, icons, sidebar, tabbar, theme, workspace]
+import wyrd/[attachments, drawingeditor, editor, icons, sidebar, tabbar, theme,
+            workspace]
 
 const devBuild = defined(dev)
   ## `nimble run -d:dev` shows the frame times in a corner. Nimble builds

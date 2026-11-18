@@ -4,7 +4,8 @@
 import std/[browsers, options, os, strutils]
 import limnen
 import limnen/core/imageloader
-import ./[drawingeditor, drawings, log, markup, store, theme, workspace]
+import ./[attachments, drawingeditor, drawings, log, markup, store, textedits,
+          theme, workspace]
 
 const titleSize = 30'f32
 

@@ -185,15 +185,22 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
 ## Layout
 
 - `src/wyrd.nim`: the window, the commands and `run`.
-- `src/wyrd/workspace.nim`: the app state (notes, tabs, focus requests) and
-  the procs that change it.
+- `src/wyrd/workspace.nim`: the app state (notes, folders, tabs, focus
+  requests) and the procs that change it.
+- `src/wyrd/attachments.nim`: the pictures of the notes, and the files and
+  links that the user drops or pastes.
 - `src/wyrd/store.nim`: the note files and their folders: list, load,
   save, rename.
 - `src/wyrd/state.nim`: the recent folders, the tabs and the creation times
   of the notes, in SQLite.
 - `src/wyrd/folders.nim`: the short form and the name of a folder path.
 - `src/wyrd/markup.nim`: reads the Markdown of a note and gives the marks
-  that style it in the editor, and the Enter rules of lists.
+  that style it in the editor.
+- `src/wyrd/textedits.nim`: the edits of Enter, Tab, the format shortcuts
+  and the line moves.
+- `src/wyrd/drawings.nim` and `src/wyrd/drawingeditor.nim`: drawings in
+  SVG files, and their editor in the note and in a modal.
+- `src/wyrd/log.nim`: reports the errors that Wyrd lives with.
 - `src/wyrd/editor.nim`: a note as a page: the title and one text area with
   marks.
 - `src/wyrd/tabbar.nim`: the tabs.
