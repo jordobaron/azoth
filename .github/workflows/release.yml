@@ -80,10 +80,16 @@ jobs:
           chmod +x build/linuxdeploy
           LINUXDEPLOY=build/linuxdeploy packaging/linux/package.sh "$VERSION"
 
-      - uses: actions/upload-artifact@v4
+      # Without an archive, an artifact holds one file, and it downloads
+      # as that file, not as a zip.
+      - uses: actions/upload-artifact@v7
         with:
-          name: linux
-          path: wyrd/dist/*
+          path: wyrd/dist/*.AppImage
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: wyrd/dist/*.tar.gz
+          archive: false
 
   macos:
     if: vars.BUILD_MACOS == 'true'
@@ -127,10 +133,10 @@ jobs:
         working-directory: wyrd
         run: packaging/macos/package.sh "$VERSION"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: macos
-          path: wyrd/dist/*
+          path: wyrd/dist/*.dmg
+          archive: false
 
   windows:
     runs-on: windows-2022
@@ -212,10 +218,10 @@ jobs:
             "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\build\windows" `
             packaging\windows\wyrd.iss
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: windows
-          path: wyrd/dist/*
+          path: wyrd/dist/*.exe
+          archive: false
 
   release:
     # A skipped macOS build does not stop the release.
@@ -224,7 +230,7 @@ jobs:
     needs: [linux, macos, windows]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
