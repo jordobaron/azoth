@@ -27,7 +27,7 @@ let
     ## The crows and the fence.
 
 const
-  sidebarArtOpacity* = 0.95'f32
+  sidebarArtOpacity* = 0.8'f32
   # The snow gives the dots, and the dark parts give none. The dots are 5
   # pixels apart in the design, thus the cells differ with the zoom.
   topArtHalftone* = Halftone(cell: 8, paper: 0.36, ink: 1, dotScale: 0.33,
