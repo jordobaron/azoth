@@ -95,3 +95,4 @@ when isMainModule:
   addFontDir(fontsDir)
   run(proc (): Widget = app(ws, commands), theme = azoth)
   ws.saveAll()
+  ws.state.close()

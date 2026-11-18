@@ -70,6 +70,15 @@ proc openState*(path: string): State =
   except DbError, OSError, IOError:
     fail("open the state in " & path)
 
+proc close*(s: State) =
+  ## Closes the database. After it, the state does nothing.
+  if not s.ready: return
+  s.ready = false
+  try:
+    s.db.close()
+  except DbError:
+    fail("close the state")
+
 proc folderOf(s: State, path: string): RecentFolder =
   let found = s.db.filter(RecentFolder, it.path == path)
   if found.len > 0: found[0] else: nil

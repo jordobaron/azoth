@@ -62,12 +62,22 @@ suite "state":
   test "the state lasts in its file":
     let file = getTempDir() / "wyrd-tstate" / "state.db"
     removeDir(file.parentDir)
-    openState(file).touchFolder("/a")
-    check openState(file).recentFolders == @["/a"]
+    let first = openState(file)
+    first.touchFolder("/a")
+    first.close()
+    let again = openState(file)
+    check again.recentFolders == @["/a"]
+    # Windows does not delete a file that is open.
+    again.close()
+    check again.recentFolders.len == 0
     removeDir(file.parentDir)
 
   test "without a database, the state does nothing":
-    let s = openState("/proc/wyrd/state.db")
+    # A file in the way stops the folder of the database on each system.
+    let blocker = getTempDir() / "wyrd-tstate-file"
+    writeFile(blocker, "")
+    let s = openState(blocker / "state.db")
     s.touchFolder("/a")
     check s.recentFolders.len == 0
     check s.savedTabs("/a").isNone
+    removeFile(blocker)

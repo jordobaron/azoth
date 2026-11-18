@@ -181,9 +181,11 @@ jobs:
           nimble setup -y
           mkdir -p tests/bin
           cp /mingw64/bin/libsqlite3-0.dll tests/bin/sqlite3_64.dll
+          status=0
           for test in tstore tstate tworkspace; do
-            nim c -r --hints:off "tests/$test.nim"
+            nim c -r --hints:off "tests/$test.nim" || status=1
           done
+          exit $status
 
       - name: Build
         working-directory: wyrd
