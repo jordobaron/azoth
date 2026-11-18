@@ -116,6 +116,25 @@ suite "reveal":
     check shown(text, at(0)) == "- one\n  •two\n1. three"
     check shown(text, at(2)) == "•one\n  •two\n1. three"
 
+  test "a task shows a box unless the caret is in its marker":
+    let text = "- [ ] one\n2. [x] two"
+    let boxes = noteMarks(text, away).text.filterIt(
+      it.checkbox != Checkbox.NoBox)
+    check boxes.len == 2
+    check (boxes[0].first, boxes[0].stop) == (0, 3)
+    check boxes[0].checkbox == Checkbox.Unchecked
+    check boxes[0].link == taskScheme & "2"
+    check (boxes[1].first, boxes[1].stop) == (13, 16)
+    check boxes[1].checkbox == Checkbox.Checked
+    # The space or the "x" in the box takes no room, thus tasks line up.
+    check shown(text) == "- [  one\n2. [x] two"
+    check Decoration.Strikethrough in markOf(text, "two").decorations
+    check Decoration.Strikethrough notin markOf(text, "one").decorations
+    check noteMarks(text, at(6)).text.anyIt(it.first == 0 and
+                                            it.checkbox != Checkbox.NoBox)
+    check noteMarks(text, at(3)).text.allIt(it.first > 9 or
+                                            it.checkbox == Checkbox.NoBox)
+
   test "fences show while the selection is in the code block":
     let text = "```nim\nlet x = 1\n```\nafter"
     check shown(text) == "\nlet x = 1\n\nafter"

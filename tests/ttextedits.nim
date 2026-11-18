@@ -149,3 +149,11 @@ suite "moving lines":
     check moved("a\nb\nc", 2, 2) == "none"
     check moved("a\nb\nc", 2, 4) == "none"
     check moved("a\nb\nc", 4, 5) == "none"
+
+suite "tasks":
+  test "a click on the box checks or unchecks the task":
+    let text = "- [ ] a\n- [X] b"
+    check text.applied(toggleTask(text, 2, 7, 7).get) == "- [x] a|\n- [X] b"
+    check text.applied(toggleTask(text, 10, 0, 0).get) == "|- [ ] a\n- [ ] b"
+    check toggleTask(text, 0, 0, 0).isNone
+    check toggleTask("[ ", 0, 0, 0).isNone

@@ -1,7 +1,7 @@
 ## The page of a note: its title, then its Markdown body in one text area.
 ## Marks style the Markdown and hide its markup away from the caret.
 
-import std/[browsers, options, os, strutils]
+import std/[browsers, options, os, parseutils, strutils]
 import limnen
 import limnen/core/imageloader
 import ./[attachments, drawingeditor, drawings, log, markup, store, textedits,
@@ -206,6 +206,20 @@ proc bodyKeys(ws: Workspace, id: NoteId,
       event.mods == {primaryModifier} and ws.pastePictures(id, b)
     else: false
 
+proc bodyLinks(ws: Workspace, id: NoteId,
+               area: TextArea): proc (link: string) =
+  ## A click on the box of a task checks or unchecks it, as one undo step.
+  ## A click on another link follows it.
+  result = proc (link: string) =
+    if not link.startsWith(taskScheme):
+      ws.follow(link)
+      return
+    var box = -1
+    discard parseInt(link, box, taskScheme.len)
+    let b = area.buffer
+    let edit = toggleTask(b.text, box, b.caret, b.anchor)
+    if edit.isSome: ws.apply(id, b, edit.get)
+
 proc bodyEdges(ws: Workspace, id: NoteId,
                area: TextArea): proc (backwards: bool) =
   ## Up on the first line goes to the title. Down on the last line goes to
@@ -242,12 +256,12 @@ proc Body(ws: Workspace, note: Note): Widget =
              lineHeight = bodyLineHeight, background = transparent,
              borderWidth = 0, padding = 0, radius = 0, decorate = marks,
              focusSerial = request.serial, initialCaret = request.caret,
-             onChange = (proc (s: string) = ws.setBody(id, s)),
-             onLink = (proc (link: string) = ws.follow(link))):
+             onChange = (proc (s: string) = ws.setBody(id, s))):
       if not drawing.isNil:
         InlineDrawing(ws, drawing)
   let area = TextArea(built)
   area.onKey = ws.bodyKeys(id, area)
+  area.onLink = ws.bodyLinks(id, area)
   area.onEdge = ws.bodyEdges(id, area)
   area.onDrop = ws.dropPictures(id, area)
   area.onMoveFigure = proc (first, target: int) =

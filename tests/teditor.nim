@@ -50,6 +50,19 @@ suite "editor":
     ui.frame()
     check texts().count("**") == 2
 
+  test "a click on the box of a task checks it, and undo unchecks it":
+    show("- [ ] buy milk")
+    var box: Rect
+    for cmd in paint(ui.last).cmds:
+      if cmd.kind == dcRect and cmd.borderColor == inkSubtle: box = cmd.rect
+    check box.w > 0
+    ui.click(box.center)
+    check body() == "- [x] buy milk"
+    ui.frame()
+    check paint(ui.last).cmds.anyIt(it.kind == dcStroke)
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "- [ ] buy milk"
+
   test "Enter adds lines, and the caret stays after a heading mark":
     show("")
     ui.ws.focusBody(ui.ws.current, 0)

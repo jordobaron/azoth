@@ -324,3 +324,13 @@ func moveLine*(text: string, first, target: int): Option[TextEdit] =
     edit.caret = target - line.len - 2
   edit.anchor = edit.caret
   some edit
+
+func toggleTask*(text: string, box, caret, anchor: int): Option[TextEdit] =
+  ## Checks or unchecks the task whose "[" is at byte `box`. The selection
+  ## stays. Gives none when no task box is there.
+  if box < 0 or box + 2 >= text.len or text[box] != '[' or
+      text[box + 2] != ']' or text[box + 1] notin {' ', 'x', 'X'}:
+    return
+  let mark = if text[box + 1] == ' ': "x" else: " "
+  some TextEdit(first: box + 1, stop: box + 2, insert: mark, caret: caret,
+                anchor: anchor)

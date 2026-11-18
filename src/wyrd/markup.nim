@@ -45,6 +45,8 @@ type
 
 const
   wikiScheme* = "wyrd:" ## Marks the links to other notes.
+  taskScheme* = "wyrd-task:"
+    ## Marks the check box of a task, with the byte of its "[" after it.
   codeSize = 13'f32
   inlineCodeSize = 14'f32
   codeIndent = 18'f32
@@ -360,13 +362,28 @@ proc add(marks: var Marks, mark: TextMark) =
         return
   marks.found.text.add mark
 
-proc baseOf(line: MdLine): TextMark =
-  ## The look of the text of a line without inline markup.
+func taskBox(text: string, line: MdLine): int =
+  ## The byte of the "[" of a task, or -1.
+  if line.kind != lkItem: return -1
+  let indent = text.skipWhile({' ', '\t'}, line.first)
+  text.find('[', line.first + indent, line.first + line.marker - 1)
+
+func isDone(text: string, line: MdLine): bool =
+  let box = text.taskBox(line)
+  box >= 0 and text[box + 1] in {'x', 'X'}
+
+proc baseOf(text: string, line: MdLine): TextMark =
+  ## The look of the text of a line without inline markup. The text of a
+  ## done task is struck through.
   case line.kind
   of lkHeading:
     TextMark(size: headingSize(line.level), weight: FontWeight.SemiBold,
              color: inkStrong)
   of lkQuote: TextMark(italic: true, color: inkSoft)
+  of lkItem:
+    if text.isDone(line):
+      TextMark(color: inkFaint, decorations: {Decoration.Strikethrough})
+    else: TextMark()
   else: TextMark()
 
 proc contentMark(marks: Marks, base: TextMark, cell: Cell,
@@ -390,7 +407,7 @@ proc contentMark(marks: Marks, base: TextMark, cell: Cell,
     result.link = if wiki: wikiScheme & target else: target
 
 proc addInline(marks: var Marks, text: string, line: MdLine) =
-  let base = line.baseOf
+  let base = text.baseOf(line)
   let first = line.first + line.marker
   let inline = parseInline(text, first, line.stop)
   if inline.elements.len == 0 and base == TextMark(): return
@@ -410,12 +427,39 @@ proc addInline(marks: var Marks, text: string, line: MdLine) =
     mark.stop = first + k + 1
     marks.add mark
 
+func over(mark: TextMark, first, stop: int): TextMark =
+  result = mark
+  result.first = first
+  result.stop = stop
+
+proc addTask(marks: var Marks, text: string, line: MdLine,
+             first, box: int) =
+  ## A box takes the place of the bullet and the "[ ]" of a task, unless
+  ## the caret is in them.
+  let stop = line.first + line.marker
+  let done = text.isDone(line)
+  # The text starts at `stop`, and a caret there keeps the box.
+  if marks.selection.touches(first, stop - 1):
+    marks.add TextMark(first: box, stop: stop, color: inkFaint)
+    return
+  let look = TextMark(color: if done: gilt else: inkSubtle,
+                      checkbox: if done: Checkbox.Checked
+                                else: Checkbox.Unchecked,
+                      link: taskScheme & $box)
+  if first == box:
+    marks.add look.over(box, box + 3)
+    return
+  # An "x" is wider than a space. Without it, done and open tasks line up.
+  marks.add look.over(first, box + 1)
+  marks.add TextMark(first: box + 1, stop: box + 2, hidden: true)
+  marks.add TextMark(first: box + 2, stop: box + 3, symbol: " ")
+
 proc addBlockMarkup(marks: var Marks, text: string, line: MdLine) =
   ## The markup at the start of a heading, a quote or a list item.
   let shown = marks.selection.touches(line.first, line.stop)
   case line.kind
   of lkHeading, lkQuote:
-    var mark = line.baseOf
+    var mark = text.baseOf(line)
     mark.first = line.first
     mark.stop = line.first + line.marker
     mark.color = inkFaint
@@ -424,15 +468,16 @@ proc addBlockMarkup(marks: var Marks, text: string, line: MdLine) =
   of lkItem:
     let indent = line.first + text.skipWhile({' ', '\t'}, line.first)
     let space = indent + 1
+    let bullet = text[indent] in {'-', '*', '+'}
+    let box = text.taskBox(line)
+    if box >= 0:
+      marks.addTask(text, line, if bullet: indent else: box, box)
+      return
     # The caret just after the bullet keeps it, because the text starts
     # there.
     let near = marks.selection.touches(indent, space)
-    if text[indent] in {'-', '*', '+'} and space < line.stop and not near:
+    if bullet and space < line.stop and not near:
       marks.add TextMark(first: indent, stop: space + 1, symbol: "•")
-    let box = text.find('[', indent, line.first + line.marker - 1)
-    if box >= 0:
-      marks.add TextMark(first: box, stop: line.first + line.marker,
-                         color: inkFaint)
   else: discard
 
 proc addCode(marks: var Marks, text: string, lines: seq[MdLine],
