@@ -1,0 +1,267 @@
+## The page of a note: its title, then its Markdown body in one text area.
+## Marks style the Markdown and hide its markup away from the caret.
+
+import std/[browsers, options, os, strutils]
+import limnen
+import limnen/core/imageloader
+import ./[drawingeditor, drawings, markup, store, theme, workspace]
+
+const titleSize = 30'f32
+
+proc follow(ws: Workspace, link: string) =
+  if link.startsWith(wikiScheme): ws.openLink(link[wikiScheme.len .. ^1])
+  else: openDefaultBrowser(link)
+
+proc Title(ws: Workspace, note: Note): Widget =
+  ## Enter and Down at the end move to the start of the body.
+  let id = note.id
+  let request = ws.focusOf(id, title = true)
+  let keys = proc (event: KeyEvent): bool =
+    result = event.key in {Key.Enter, Key.KeypadEnter} and event.isDown
+    if result: ws.focusBody(id)
+  gui:
+    TextArea(key = "title " & $id, text = note.title, width = percent(100),
+             autoHeight = true, rows = 1, lineHeight = 1.15,
+             textSize = titleSize, textFont = sansFont,
+             textWeight = FontWeight.SemiBold,
+             textColor = inkStrong, background = transparent,
+             borderWidth = 0, padding = 0, radius = 0,
+             focusSerial = request.serial, initialCaret = request.caret,
+             onKey = keys,
+             onChange = (proc (s: string) =
+               ws.setTitle(id, s.replace('\n', ' '))),
+             onEdge = (proc (backwards: bool) =
+               if not backwards: ws.focusBody(id)))
+
+proc pictureOf(ws: Workspace, target: string): Picture =
+  ## The file and the size of the picture of an image line. A picture on
+  ## the web does not show, because Wyrd does not download. The drawing in
+  ## edit shows its canvas in place of its picture.
+  let path = ws.fileOf(target)
+  if path.len == 0: return
+  let size = inlineSize(path)
+  if size.x > 0: return (path, size, drawingKey)
+  if not fileExists(path): return
+  let asset = loadImage(path)
+  if asset.status != ImageStatus.Failed: result = (path, asset.size, "")
+
+proc apply(ws: Workspace, id: int, b: TextBuffer, edit: TextEdit) =
+  ## Makes the edit one undo step.
+  b.moveTo(edit.first)
+  b.moveTo(edit.stop, extend = true)
+  b.insert(edit.insert)
+  b.moveTo(edit.anchor)
+  b.moveTo(edit.caret, extend = true)
+  ws.setBody(id, b.text)
+
+proc insertLines(ws: Workspace, id: int, b: TextBuffer, lines: seq[string],
+                 at: int) =
+  ## Puts the lines after the line at `at`, as one undo step.
+  if lines.len == 0: return
+  let text = b.text
+  let stop = lineEnd(text, at)
+  var insert = ""
+  for line in lines:
+    if insert.len > 0 or stop > 0 and text[stop - 1] != '\n': insert.add '\n'
+    insert.add line
+  let caret = stop + insert.len
+  ws.apply(id, b, TextEdit(first: stop, stop: stop, insert: insert,
+                           caret: caret, anchor: caret))
+
+var currentBody: tuple[id: int, area: TextArea]
+  ## The body on screen, for edits that come from outside of it, such as
+  ## the line of a new drawing.
+
+proc onScreen(id: int): bool =
+  currentBody.id == id and not currentBody.area.isNil
+
+proc insertAtCaret(ws: Workspace, id: int, lines: seq[string]) =
+  ## Puts the lines after the line of the caret, as one undo step. The
+  ## caret stays at the end of its line, thus a picture on the new lines
+  ## shows without its Markdown. A note that is not on screen gets the lines
+  ## at its end.
+  if onScreen(id):
+    let b = currentBody.area.buffer
+    let stop = lineEnd(b.text, b.caret)
+    ws.insertLines(id, b, lines, b.caret)
+    b.moveTo(stop)
+    return
+  var body = ws.note(id).body
+  for line in lines:
+    if body.len > 0 and not body.endsWith('\n'): body.add '\n'
+    body.add line
+  ws.setBody(id, body)
+
+proc removeImage(ws: Workspace, id: int, target: string) =
+  ## Takes the line of the image of `target` out of the note, as one undo
+  ## step.
+  let text = if onScreen(id): currentBody.area.buffer.text
+             else: ws.note(id).body
+  for line in parseLines(text):
+    if imageTarget(text, line) != target: continue
+    var first = line.first
+    var stop = lineEnd(text, first)
+    if stop < text.len: inc stop
+    elif first > 0: dec first
+    if onScreen(id):
+      ws.apply(id, currentBody.area.buffer,
+               TextEdit(first: first, stop: stop, caret: first,
+                        anchor: first))
+    else:
+      ws.setBody(id, text[0 ..< first] & text[stop .. ^1])
+    return
+
+proc newDrawing*(ws: Workspace) =
+  ## Puts an empty drawing after the line of the caret and edits it in
+  ## place. When the edit ends without shapes, the drawing goes away.
+  if ws.current < 0 or ws.dir.len == 0: return
+  let id = ws.current
+  let drawing = Drawing(size: newDrawingSize)
+  try:
+    let (path, target) = ws.newDrawingFile()
+    writeDrawing(path, drawing)
+    ws.insertAtCaret(id, @["![](" & target & ")"])
+    startDrawing(path, drawing, id, onEmpty = proc () =
+      ws.removeImage(id, target)
+      discard tryRemoveFile(path))
+  except IOError, OSError:
+    stderr.writeLine "[wyrd] cannot make the drawing: ",
+                     getCurrentExceptionMsg()
+
+proc openFigure(ws: Workspace, id: int,
+                area: TextArea): proc (first: int): bool =
+  ## A click on a drawing edits it in place. A click on another picture
+  ## shows its Markdown, as the area does without this.
+  result = proc (first: int): bool =
+    let text = area.buffer.text
+    for line in parseLines(text):
+      if line.first != first: continue
+      let target = imageTarget(text, line)
+      if target.len == 0: return false
+      let path = ws.fileOf(target)
+      let drawing = if path.len > 0: readDrawing(path) else: none(Drawing)
+      if drawing.isNone: return false
+      # An old drawing has no size. Its frame is the size of its picture.
+      startDrawing(path, framed(drawing.get), id)
+      return true
+
+proc pastePictures(ws: Workspace, id: int, b: TextBuffer): bool =
+  ## Pastes the pictures or the picture files on the clipboard. Gives false
+  ## when it has none, thus the text pastes.
+  let content = clipboardContent()
+  var lines = ws.dropLines(content.files)
+  if lines.len == 0 and content.image.len > 0:
+    let target = ws.attachPasted(content.image, content.imageType)
+    if target.len > 0: lines.add "![](" & target & ")"
+  if lines.len == 0: return false
+  ws.insertLines(id, b, lines, b.caret)
+  true
+
+proc dropPictures(ws: Workspace, id: int,
+                  area: TextArea): proc (paths: seq[string],
+                                         pos: Option[Vec2]) =
+  ## Dropped pictures and links go after the line under the pointer.
+  ## Without the place of the pointer, they go after the line of the caret.
+  ## The body takes the focus, as after a click.
+  result = proc (paths: seq[string], pos: Option[Vec2]) =
+    let b = area.buffer
+    let at = if pos.isSome and pos.get in area.frame: area.indexAt(pos.get)
+             else: b.caret
+    let lines = ws.dropLines(paths)
+    if lines.len == 0: return
+    ws.insertLines(id, b, lines, at)
+    ws.focusBody(id, b.caret)
+
+proc bodyKeys(ws: Workspace, id: int,
+              area: TextArea): proc (event: KeyEvent): bool =
+  ## Enter goes on with a list and closes a new fence. Tab and Shift+Tab
+  ## nest the items of a list, and indent elsewhere. Tab does not move the
+  ## focus out of the note. The primary modifier with B, I or U toggles
+  ## bold, italic or underline, and with V it pastes pictures too.
+  result = proc (event: KeyEvent): bool =
+    # The keys of a drawing in edit come here too, because it is a child.
+    if not event.isDown or not inlineEdit(id).isNil: return false
+    let b = area.buffer
+    case event.key
+    of Key.Enter, Key.KeypadEnter:
+      if event.mods != {}: return false
+      let edit = pressEnter(b.text, b.bounds.low, b.bounds.high)
+      if edit.isNone: return false
+      ws.apply(id, b, edit.get)
+      true
+    of Key.Tab:
+      if event.mods - {Modifier.Shift} != {}: return false
+      let edit = indentText(b.text, b.caret, b.anchor,
+                            outdent = Modifier.Shift in event.mods)
+      if edit.isSome: ws.apply(id, b, edit.get)
+      true
+    of Key.B, Key.I, Key.U:
+      if event.mods != {primaryModifier}: return false
+      let format = case event.key
+        of Key.B: Format.Bold
+        of Key.I: Format.Italic
+        else: Format.Underline
+      let edit = formatEdit(b.text, b.bounds.low, b.bounds.high, format)
+      if edit.isSome: ws.apply(id, b, edit.get)
+      true
+    of Key.V:
+      event.mods == {primaryModifier} and ws.pastePictures(id, b)
+    else: false
+
+proc bodyEdges(ws: Workspace, id: int,
+               area: TextArea): proc (backwards: bool) =
+  ## Up on the first line goes to the title. Down on the last line goes to
+  ## the end of the note. At the end of a code block, it adds a line below
+  ## the block, so the text can go on after the code.
+  result = proc (backwards: bool) =
+    let b = area.buffer
+    if backwards:
+      ws.focusTitle(id)
+    elif endsInCode(b.text):
+      b.moveTo(b.text.len)
+      b.insert("\n")
+      ws.setBody(id, b.text)
+    else:
+      b.moveTo(b.text.len)
+
+proc Body(ws: Workspace, note: Note): Widget =
+  ## A click below the text puts the caret at the end, because the area
+  ## takes the rest of the page.
+  let id = note.id
+  let request = ws.focusOf(id, title = false)
+  if editNote() notin [-1, id] and not modalOpen(): endDrawing()
+  let drawing = inlineEdit(id)
+  let marks = proc (text: string, selection: Selection): TextMarks =
+    noteMarks(text, selection,
+              exists = proc (link: string): bool = ws.findLink(link, id) >= 0,
+              pictures = proc (target: string): Picture =
+                ws.pictureOf(target))
+  let built = gui:
+    TextArea(key = "body " & $id, text = note.body,
+             placeholder = "Start writing", placeholderColor = inkFaint,
+             width = percent(100), autoHeight = true, rows = 1, grow = 1,
+             lineHeight = bodyLineHeight, background = transparent,
+             borderWidth = 0, padding = 0, radius = 0, decorate = marks,
+             focusSerial = request.serial, initialCaret = request.caret,
+             onChange = (proc (s: string) = ws.setBody(id, s)),
+             onLink = (proc (link: string) = ws.follow(link))):
+      if not drawing.isNil:
+        InlineDrawing(drawing)
+  let area = TextArea(built)
+  area.onKey = ws.bodyKeys(id, area)
+  area.onEdge = ws.bodyEdges(id, area)
+  area.onDrop = ws.dropPictures(id, area)
+  area.onMoveFigure = proc (first, target: int) =
+    let edit = moveLine(area.buffer.text, first, target)
+    if edit.isSome: ws.apply(id, area.buffer, edit.get)
+  area.onFigureClick = ws.openFigure(id, area)
+  currentBody = (id, area)
+  area
+
+proc NoteEditor*(ws: Workspace, note: Note): Widget =
+  gui:
+    Column(grow = 1, gap = 18, textFont = sansFont, textSize = bodySize,
+           textColor = ink):
+      Box(padding = insets(0, 0, 6, 0)):
+        Title(ws, note)
+      Body(ws, note)

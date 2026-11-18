@@ -1,0 +1,211 @@
+# Wyrd
+
+Markdown notes with links between them, built on Limnen.
+
+Each note is a `.md` file in a folder, or in a folder inside it, and the
+file name is its title. A note saves one second after the last edit, when
+its tab closes, and when Wyrd quits.
+
+Wyrd lists a folder by the names and the dates of its files, and reads
+the text of a note only when the note shows. When its tab closes, the text
+leaves memory again. A file that changed outside Wyrd reads again when its
+note shows. When a note changed in Wyrd and its file changed outside too,
+the file keeps its text, and Wyrd's text goes to a new note, "Title
+(conflict)", in the next tab. Thus a save never overwrites a change that
+another app made.
+
+At the first start no folder is open. The folder button at the bottom of
+the sidebar lists the recent folders, and "Open folder…" shows the folder
+dialog of the system. Each folder keeps its own tabs.
+
+The sidebar shows the folders and the notes as a tree. In each folder, the
+folders come first, by name, and then the notes, the newest first by the
+time they came into being. An edit or a rename does not move a note. A
+click on a folder shows or hides its contents. Hidden folders, such as
+`.git`, and the `attachments` folder at the top do not show. In a search,
+the sidebar lists the matching notes of all folders, each with its folder.
+
+The two buttons beside the search field make a note and a folder at the
+top. A new folder asks for its name in the tree: Enter or a click
+elsewhere makes it, and Escape stops. A right click on a folder, on a
+note or on the blank list opens a menu with "New note" and "New folder",
+which make them in that folder. The menu of a folder can also rename it,
+or move it to the trash with its notes after a confirmation.
+
+Drag a note or a folder onto a folder to move it there, or onto the blank
+list to move it to the top. The folder under the pointer shows a gilt
+tint when the drop can go there. A folder cannot go into itself. A note
+or a folder that meets one with the same name gets a number, as "Title
+2". Escape stops a drag. A moved note keeps its tab and its place in the
+list.
+
+Two notes in different folders can have one title. `[[Title]]` then links
+to the note in the folder of the linking note, else to the one nearest to
+the top. `[[Folder/Title]]` names the folder. A link to a missing note
+makes it in the folder of the linking note, or in the folder that the link
+names.
+
+Wyrd keeps the recent folders, the tabs and the creation time of each note
+in SQLite, through the [Debby](https://github.com/treeform/debby) ORM, in
+`~/.local/state/wyrd/state.db` (`$XDG_STATE_HOME`). A save replaces the file
+of a note, so the file system forgets that time. For a note that Wyrd sees
+for the first time, it is the earlier of the birth time of the file and its
+last change. At the next start, the last folder opens with its tabs, and
+the folder of the open note shows its contents. On Windows, Debby needs
+`sqlite3_64.dll` next to the program.
+
+## Running
+
+Wyrd builds against the Limnen checkout next to it, through
+`nimble.develop`:
+
+```sh
+nimble run
+nimble test
+```
+
+`nimble run -d:dev` shows Limnen's `PerfMonitor` in the bottom right
+corner: the frames of the last second and the time of each step. Other
+builds leave it out.
+
+## Editing
+
+The body of a note is one text area, as in CodeMirror and the live preview
+of Obsidian. The file text does not change form: the editor styles the
+Markdown and hides its markup away from the caret. The markup of the element
+at the caret shows, so `**bold**` shows its stars while the caret touches
+it, and `## Heading` shows its `##` while the caret is on its line. A code
+block shows its fences while the caret is in it. Without the focus, the
+note shows no markup.
+
+Selection, Ctrl+A, drags, copy, paste and undo work across the whole note.
+Enter adds a line, and a line break shows as one. In a list, Enter starts
+the next item, and on an empty item it ends the list. Tab makes a list item
+the child of the item above, with its own children, and Shift+Tab moves it
+back out. Outside of a list, Tab adds four spaces, or indents each line of a
+selection. Tab does not move the focus out of the note.
+
+A code block whose fence names a language, such as `` ```python ``, shows
+the colors of its syntax: gilt keywords, sage strings, madder numbers and
+steel types. Limnen highlights it with Tree-sitter, for Bash, C, CSS, Go,
+HTML, JavaScript, JSON, Lua, Nim, Python, Rust, TOML, TSX, TypeScript, YAML
+and Zig. Short names such as `py`, `ts`, `sh` and `yml` work too.
+
+Enter after a new fence such as `` ```nim `` adds the closing fence. Down on
+the last line of the note moves to its end. At the end of a code block at
+the end of the note, Down adds a line below the block. Up on the first line
+moves to the title, and Enter in the title moves back to the body.
+`[[Note]]` links to another note, and a click on a link to a missing note
+makes that note.
+
+The editor knows headings, paragraphs, lists with task boxes, quotes,
+fenced code, rules, emphasis, strong text, strikethrough, inline code,
+links and `[[wiki links]]`. Markdown has no underline, so the editor writes
+it as HTML, `<u>text</u>`, as Obsidian shows it too. Inline markup ends at
+the end of its line.
+
+Ctrl+B, Ctrl+I and Ctrl+U put `**`, `*` or `<u>` around the selection, and
+take them away again. Without a selection, they act on the word at the
+caret. A selection over more lines gets the format on each line, after its
+list or heading mark.
+
+## Pictures
+
+Drop picture files on a note, or paste a picture or picture files with
+Ctrl+V. Wyrd copies them into the `attachments` folder of the notes folder
+and adds a line for each, such as `![](attachments/cat.png)`. A drop on the
+text goes after the line under the pointer, and a paste after the line of
+the caret. A pasted picture gets a name of its time, such as
+`pasted-20261116-153012.png`. A picture that is in the notes folder already
+stays where it is.
+
+An image dragged from a browser does not download. It becomes a link to
+its address, with the name of its file as its text, such as
+`![cat.png](https://example.com/cat.png)`. Another link from a browser
+becomes a plain link, such as `[Cat](https://example.com/wiki/Cat)`.
+
+A line that holds only an image, `![alt](path)` or `![[path]]`, shows the
+picture below it, scaled down to the width of the page. Away from the
+caret the Markdown hides. Drag a picture to move its line to another
+place in the note: a bar shows where it goes, and Ctrl+Z moves it back. A
+click on a picture shows its Markdown. PNG, JPEG, GIF, BMP and SVG files
+show. A picture
+on the web shows its text as a link that opens in the browser, because
+Wyrd does not download. Pasting pictures on Linux needs wl-clipboard on
+Wayland, or xclip on X11.
+
+## Drawings
+
+Ctrl+Shift+D, or "New drawing" in the command palette, puts an empty
+drawing after the line of the caret, 580 by 320 px, and you draw on it in
+the note. Draw with the mouse: the pen draws, the eraser takes away each
+line that it touches, and the tools under the drawing pick one of five
+colors and three widths. Ctrl+Z and Ctrl+Shift+Z undo and redo, and P and
+E pick the pen and the eraser. Drag the bottom edge to make the drawing
+taller or shorter.
+
+Each line goes to the file at once. Escape, the check button or a click on
+the text ends the edit, and the drawing shows as a picture again. A new
+drawing goes into the attachments folder as `drawing-<date>-<time>.svg`.
+When its edit ends without lines, it goes away again.
+
+A click on a drawing in a note edits it in place. The expand button opens
+it in a large window, where Done, Ctrl+S, Escape and a click beside it
+save, and Discard drops the changes made there. The SVG keeps its lines in
+a hidden block, thus other apps, such as Obsidian, GitHub and browsers,
+show it as a picture, and Wyrd can still edit it. A click on another
+picture shows its Markdown, as before. Drag a drawing that is not in edit
+to move it, as any picture.
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+K | Command palette |
+| Ctrl+N | New note |
+| Ctrl+O | Open folder |
+| Ctrl+A | Select the whole note, while you edit |
+| Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic and underline, on and off |
+| Ctrl+Shift+B | Show or hide the sidebar |
+| Ctrl+Shift+D | New drawing |
+| F2 | Rename the open note |
+| Ctrl+W | Close tab |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next and previous tab |
+
+On macOS, Cmd takes the place of Ctrl, except in Ctrl+Tab.
+
+A right click on a note in the sidebar opens a menu. "Rename" turns the
+title into an input: Enter or a click elsewhere renames the file, and Escape
+stops. A rename gives a safe file name that no other note in its folder
+has, as a save does. "Delete" asks for a confirmation in a dialog, then
+moves the file to the trash of the system, so you can get it back. The
+command palette has "New folder" too.
+
+Tabs get narrower as more open. At their smallest width, the tab strip
+scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
+
+## Layout
+
+- `src/wyrd.nim`: the window, the commands and `run`.
+- `src/wyrd/workspace.nim`: the app state (notes, tabs, focus requests) and
+  the procs that change it.
+- `src/wyrd/store.nim`: the note files and their folders: list, load,
+  save, rename.
+- `src/wyrd/state.nim`: the recent folders, the tabs and the creation times
+  of the notes, in SQLite.
+- `src/wyrd/folders.nim`: the short form and the name of a folder path.
+- `src/wyrd/markup.nim`: reads the Markdown of a note and gives the marks
+  that style it in the editor, and the Enter rules of lists.
+- `src/wyrd/editor.nim`: a note as a page: the title and one text area with
+  marks.
+- `src/wyrd/tabbar.nim`: the tabs.
+- `src/wyrd/sidebar.nim`: the sidebar components: the tree, its menus and
+  its drags.
+- `src/wyrd/theme.nim`: the colors and fonts of the Azoth design.
+- `src/wyrd/icons.nim`: the Azoth icons.
+- `tests/samples.nim`: the sample notes that the tests use.
+- `assets/`: the fonts (OFL), and `limbourg-february.jpg`, February from
+  the Très Riches Heures of the Duke of Berry by the Limbourg brothers, a
+  detail. The top and the bottom of the sidebar show parts of it in
+  halftone dots, which Limnen makes while the file loads.
+  `scribe.jpg` is a former sidebar image, not in use: a scribe from a scan
+  of "The Art and Practice of Typography" on archive.org
+  (`artpracticeoftyp00gres`).

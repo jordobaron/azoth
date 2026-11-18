@@ -1,0 +1,94 @@
+## The look of Wyrd, from the Azoth design system: dark grounds, warm grey
+## ink and one gilt accent. The fonts come with the app in `assets/fonts`.
+
+import std/os
+import limnen
+
+const
+  assetsDir* = currentSourcePath.parentDir.parentDir.parentDir / "assets"
+  fontsDir* = assetsDir / "fonts"
+  sidebarArt* = assetsDir / "limbourg-february.jpg"
+    ## February, a detail of the Très Riches Heures of the Duke of Berry, by
+    ## the Limbourg brothers. The sidebar shows its snow in halftone dots.
+  sidebarArtOpacity* = 0.85'f32
+  topArtCrop* = Rect(x: 0, y: 0, w: 1, h: 0.2211)
+    ## The sky, the hills and the man with the donkey.
+  bottomArtCrop* = Rect(x: 0.2991, y: 0.6801, w: 0.7009, h: 0.3199)
+    ## The crows and the fence.
+  # The snow gives the dots, and the dark parts give none. The dots are 5
+  # pixels apart in the design, thus the cells differ with the zoom.
+  topArtHalftone* = Halftone(cell: 8, paper: 0.36, ink: 1, dotScale: 0.33,
+                             brightness: 1)
+  bottomArtHalftone* = Halftone(cell: 5.6, paper: 0.36, ink: 1,
+                                dotScale: 0.33, brightness: 1)
+
+  displayFont* = "Grenze Gotisch"
+  sansFont* = "Inter Variable"
+  monoFont* = "JetBrains Mono"
+
+  sidebarWidth* = 300'f32
+  topArtHeight* = 80'f32
+  bottomArtHeight* = 160'f32
+  readingWidth* = 680'f32
+  bodySize* = 16'f32
+  bodyLineHeight* = 1.7'f32
+
+let
+  bgSunken* = hex"#111111"
+  bgBase* = hex"#161616"
+  bgPanel* = hex"#131313"
+  bgField* = hex"#141414"
+  surface1* = hex"#1c1c1c"
+  surface4* = hex"#222222"
+  surface6* = hex"#262626"
+  surfaceButton* = hex"#282828"
+  surfaceActive* = hex"#2c2c2c"
+  surfaceOption* = hex"#2e2e2e"
+  lineFaint* = hex"#1f1f1f"
+  line* = hex"#262626"
+  lineEdge* = hex"#242424"
+  lineRaised* = hex"#2c2c2c"
+  linePopover* = hex"#363636"
+  lineControl* = hex"#343434"
+  inkStrong* = hex"#f2f2f2"
+  ink* = hex"#e6e6e6"
+  inkSoft* = hex"#d4d4d4"
+  inkMuted* = hex"#bdbdbd"
+  inkSubtle* = hex"#9a9a9a"
+  inkFaint* = hex"#8a8a8a"
+  gilt* = hex"#c9a45c"
+  madder* = hex"#c48a78" ## For actions that remove something.
+  onAccent* = hex"#0a0a0a" ## Text on gilt or madder.
+  threadHover* = rgba(48, 48, 48, 0.45)
+  threadSelected* = rgba(56, 56, 56, 0.6)
+  popoverShadows* = @[shadow(0, 18, 40, rgba(0, 0, 0, 0.6))]
+
+let codeColors* = [
+  SyntaxKind.Keyword: gilt, String: hex"#a9b388", Escape: madder,
+  Comment: hex"#6e6e6e", Number: madder, Constant: madder,
+  Function: inkStrong, Type: hex"#8fa6b8", Property: transparent,
+  Variable: transparent, Operator: inkSubtle, Punctuation: inkSubtle,
+  Tag: gilt, Attribute: hex"#8fa6b8"]
+  ## Gilt keywords, sage strings, madder numbers and steel types.
+
+proc makeAzoth(): Theme =
+  ## The Azoth look for Limnen's own widgets: fields, buttons, popovers and
+  ## the command palette.
+  result = themeFrom(Palette(background: bgBase, surface: hex"#222222",
+                             field: bgField, control: hex"#282828",
+                             line: line, ink: ink, inkFaint: inkFaint,
+                             accent: gilt))
+  result.font = sansFont
+  result.button.radius = 7
+  result.button.hoverBackground = hex"#2e2e2e"
+  result.field.borderColor = lineFaint
+  result.field.focusBorderColor = hex"#333333"
+  result.field.radius = 8
+  result.menu.borderColor = hex"#363636"
+  result.menu.radius = 12
+  result.menu.shadows = @[shadow(0, 18, 40, rgba(0, 0, 0, 0.6))]
+  result.menu.selected = hex"#2c2c2c"
+  result.syntax = codeColors
+
+let azoth* = makeAzoth()
+

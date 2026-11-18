@@ -1,0 +1,95 @@
+## Wyrd: Markdown notes with links between them. The notes are the `.md`
+## files in a folder that the user opens.
+
+import std/options
+import limnen
+import wyrd/[drawingeditor, editor, icons, sidebar, tabbar, theme, workspace]
+
+const devBuild = defined(dev)
+  ## `nimble run -d:dev` shows the frame times in a corner. Nimble builds
+  ## with `-d:release` always, thus that define cannot tell a dev build.
+
+var paletteOpen = false
+var sidebarOpen = true
+
+proc commandsFor*(ws: Workspace): seq[Command] = @[
+  command("Open command palette", proc () = paletteOpen = true,
+          shortcut"Mod+K"),
+  command("Toggle sidebar", proc () = sidebarOpen = not sidebarOpen,
+          shortcut"Mod+Shift+B"),
+  command("New note", proc () = ws.newNote(), shortcut"Mod+N"),
+  command("New folder", proc () =
+    sidebarOpen = true
+    ws.startNewFolder("")),
+  command("Open folder", proc () = ws.openFolderDialog(), shortcut"Mod+O"),
+  command("Rename note", (proc () =
+    if ws.current >= 0: startRename(ws.note(ws.current))), shortcut"F2"),
+  command("Delete note", proc () =
+    if ws.current >= 0: askDelete(ws.current)),
+  command("New drawing", proc () = ws.newDrawing(), shortcut"Mod+Shift+D"),
+  command("Close tab", proc () = ws.close(ws.current), shortcut"Mod+W"),
+  command("Next tab", proc () = ws.cycle(1), shortcut"Ctrl+Tab",
+          repeat = true),
+  command("Previous tab", proc () = ws.cycle(-1), shortcut"Ctrl+Shift+Tab",
+          repeat = true)]
+
+proc EmptyPage(ws: Workspace): Widget =
+  ## Without a folder, the button opens one. Else it makes a note.
+  let folder = ws.dir.len > 0
+  let action = if folder: (proc () = ws.newNote())
+               else: (proc () = ws.openFolderDialog())
+  gui:
+    Column(grow = 1, align = Center, justify = Center, gap = 16):
+      Text(text = (if folder: "No note open" else: "No folder open"),
+           size = 15, color = inkFaint)
+      Button(onClick = action,
+             height = 34, padding = insets(0, 14), gap = 6, radius = 8,
+             background = surface1, hoverBackground = surface6,
+             pressBackground = surface1, borderWidth = 1,
+             borderColor = lineRaised):
+        Icon((if folder: IconName.Plus else: IconName.Folder), 14, ink,
+             stroke = 2)
+        Text(text = (if folder: "New note" else: "Open folder…"), size = 13,
+             weight = FontWeight.Medium, color = ink)
+
+proc app*(ws: Workspace, commands: seq[Command]): Widget =
+  ws.saveDue()
+  ws.showCurrent()
+  gui:
+    Window(title = "Wyrd", size = (1280, 820), background = bgBase,
+           textFont = sansFont, textColor = ink, commands = commands,
+           onDrop = (proc (paths: seq[string], pos: Option[Vec2]) =
+             ws.appendDropped(paths))):
+      if paletteOpen:
+        CommandPalette(commands = commands,
+                       onClose = proc () = paletteOpen = false)
+      if modalOpen():
+        DrawingEditor()
+      Stack(grow = 1):
+        Row(align = Stretch):
+          if sidebarOpen:
+            Sidebar(ws)
+          Box(width = 1, shrink = 0, background = lineEdge)
+          Column(grow = 1):
+            TabBar(ws)
+            if ws.current < 0:
+              EmptyPage(ws)
+            else:
+              ScrollView(grow = 1):
+                Column(width = percent(100), maxWidth = readingWidth,
+                       alignSelf = Center, grow = 1,
+                       padding = insets(72, 48, 0, 48)):
+                  NoteEditor(ws, ws.note(ws.current))
+        when devBuild:
+          # The monitor takes no input, so clicks go to the app below it.
+          Column(align = End, justify = End, padding = 16):
+            PerfMonitor()
+
+when isMainModule:
+  import wyrd/state
+
+  let ws = newWorkspace(openState(stateFile()))
+  let commands = commandsFor(ws)
+  addFontDir(fontsDir)
+  run(proc (): Widget = app(ws, commands), theme = azoth)
+  ws.saveAll()

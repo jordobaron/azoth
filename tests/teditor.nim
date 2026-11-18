@@ -1,0 +1,384 @@
+import std/[options, os, sequtils, strutils, unittest]
+import limnen
+import limnen/core/interaction
+import wyrd/[drawingeditor, drawings, editor, markup, theme, workspace]
+import ./ui
+
+let dir = getTempDir() / "wyrd-teditor"
+
+suite "editor":
+  var ui: Ui
+
+  setup:
+    ui = newUi(dir)
+  teardown:
+    endDrawing()
+    removeDir(dir)
+
+  proc areas(): seq[TextArea] =
+    ## The title, then the body.
+    findAll(ui.last, result)
+
+  proc body(): string = ui.ws.note(ui.ws.current).body
+
+  proc show(text: string) =
+    ## Shows a note with `text` in its body, without the focus.
+    ui.ws.setBody(ui.ws.current, text)
+    ui.frame()
+
+  proc texts(): seq[string] = ui.glyphRuns.mapIt(it.text)
+
+  test "select all, then a click, keeps the body and its look":
+    let before = body()
+    ui.ws.focusBody(ui.ws.current)
+    ui.frame()
+    ui.pressKey(Key.A, {primaryModifier})
+    check areas()[1].buffer.selectedText == before
+    ui.click(ui.pointOn("Separate chaining"))
+    check not areas()[1].buffer.hasSelection
+    check body() == before
+    let heading = ui.glyphRuns.filterIt(it.text == "Separate chaining")
+    check heading.len == 1
+    check heading[0].size == headingSize(2)
+
+  test "the markup shows only near the caret":
+    show("a **b** c")
+    check "**" notin texts()
+    ui.ws.focusBody(ui.ws.current, 0)
+    ui.frame()
+    check "**" notin texts()
+    ui.pressKey(Key.Right)
+    ui.pressKey(Key.Right)
+    ui.frame()
+    check texts().count("**") == 2
+
+  test "Enter adds lines, and the caret stays after a heading mark":
+    show("")
+    ui.ws.focusBody(ui.ws.current, 0)
+    for text in ["#", " ", "T"]: ui.typeText(text)
+    check body() == "# T"
+    check areas()[1].buffer.caret == 3
+    ui.pressKey(Key.Enter)
+    ui.pressKey(Key.Enter)
+    ui.typeText("b")
+    check body() == "# T\n\nb"
+
+  test "Enter in a list starts the next item, and ends an empty one":
+    show("- one")
+    ui.ws.focusBody(ui.ws.current, 5)
+    ui.pressKey(Key.Enter)
+    ui.typeText("two")
+    check body() == "- one\n- two"
+    ui.pressKey(Key.Enter)
+    ui.pressKey(Key.Enter)
+    check body() == "- one\n- two\n"
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "- one\n- two\n- "
+
+  test "a drag from the first line to the third selects across them":
+    show("one\n\n## two\n\nthree")
+    ui.moveTo(ui.pointOn("one"))
+    ui.send(InputEvent(kind: iePress))
+    ui.moveTo(ui.pointOn("three") + vec2(20, 0))
+    ui.send(InputEvent(kind: ieRelease))
+    let selected = areas()[1].buffer.selectedText
+    check selected.startsWith("one\n\n## two\n\nth")
+
+  test "a click on a wiki link opens the note":
+    show("See [[Load factor]] here.")
+    ui.click(ui.pointOn("Load factor"))
+    check ui.ws.note(ui.ws.current).title == "Load factor"
+
+  test "Up on the first line moves to the title, and Enter comes back":
+    ui.ws.focusBody(ui.ws.current, 0)
+    ui.frame()
+    check areas()[1].focused
+    ui.pressKey(Key.Up)
+    ui.frame()
+    check areas()[0].focused
+    ui.pressKey(Key.Enter)
+    ui.frame()
+    check areas()[1].focused
+    check areas()[1].buffer.caret == 0
+
+  test "Down on the last line moves to the end of the note":
+    show("one\ntwo three")
+    ui.ws.focusBody(ui.ws.current, 6)
+    ui.frame()
+    ui.pressKey(Key.Down)
+    check areas()[1].buffer.caret == "one\ntwo three".len
+    check areas()[1].focused
+    check body() == "one\ntwo three"
+
+  test "Tab nests a list item and keeps the focus in the note":
+    show("- one\n- two")
+    ui.ws.focusBody(ui.ws.current, 11)
+    ui.pressKey(Key.Tab)
+    ui.frame()
+    check body() == "- one\n  - two"
+    check areas()[1].focused
+    ui.pressKey(Key.Tab, {Modifier.Shift})
+    check body() == "- one\n- two"
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "- one\n  - two"
+
+  test "a new fence closes, and Down at the end of the note leaves the code":
+    show("")
+    ui.ws.focusBody(ui.ws.current, 0)
+    for text in ["`", "`", "`"]: ui.typeText(text)
+    ui.pressKey(Key.Enter)
+    ui.typeText("x")
+    check body() == "```\nx\n```"
+    ui.pressKey(Key.Down)
+    ui.pressKey(Key.Down)
+    ui.typeText("after")
+    check body() == "```\nx\n```\nafter"
+
+  test "the primary modifier with B, I or U formats the selection":
+    show("word")
+    ui.ws.focusBody(ui.ws.current, 0)
+    ui.pressKey(Key.End, {Modifier.Shift})
+    ui.pressKey(Key.B, {primaryModifier})
+    check body() == "**word**"
+    check areas()[1].buffer.selectedText == "word"
+    ui.pressKey(Key.I, {primaryModifier})
+    check body() == "***word***"
+    ui.pressKey(Key.B, {primaryModifier})
+    check body() == "*word*"
+    ui.pressKey(Key.U, {primaryModifier})
+    check body() == "*<u>word</u>*"
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "*word*"
+
+  test "the primary modifier with Shift and B toggles the sidebar":
+    proc searchFields(): int =
+      var fields: seq[TextField]
+      findAll(ui.last, fields)
+      fields.countIt(it.placeholder == "Search")
+    ui.frame()
+    check searchFields() == 1
+    ui.pressKey(Key.B, {primaryModifier, Modifier.Shift})
+    ui.frame()
+    check searchFields() == 0
+    ui.pressKey(Key.B, {primaryModifier, Modifier.Shift})
+    ui.frame()
+    check searchFields() == 1
+
+  test "pictures dropped on the body go after the line under the pointer":
+    show("one\ntwo")
+    let picture = assetsDir / "limbourg-february.jpg"
+    ui.moveTo(ui.pointOn("one"))
+    ui.send(InputEvent(kind: ieDrop, paths: @[picture]))
+    check body() == "one\n![](attachments/limbourg-february.jpg)\ntwo"
+    check fileExists(dir / "attachments" / "limbourg-february.jpg")
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "one\ntwo"
+
+  test "an image dragged from a browser links to its address":
+    show("one")
+    ui.moveTo(ui.pointOn("one"))
+    ui.send(InputEvent(kind: ieDrop,
+                       paths: @["https://example.com/pictures/cat.png"]))
+    check body() == "one\n![cat.png](https://example.com/pictures/cat.png)"
+    check not dirExists(dir / "attachments")
+
+  test "a picture drags to another line, and undo moves it back":
+    let picture = dir / "red.svg"
+    writeFile(picture, "<svg xmlns=\"http://www.w3.org/2000/svg\" " &
+              "width=\"400\" height=\"200\"><rect width=\"400\" " &
+              "height=\"200\" fill=\"red\"/></svg>")
+    let text = "one\n![](" & picture & ")\ntwo"
+    show(text)
+    var box: Rect
+    for cmd in paint(ui.last).cmds:
+      if cmd.kind == dcImage and cmd.rect.x > sidebarWidth: box = cmd.rect
+    check box.h > 100
+    ui.moveTo(box.center)
+    ui.send(InputEvent(kind: iePress))
+    ui.moveTo(box.center + vec2(0, 40))
+    ui.moveTo(ui.pointOn("two") + vec2(0, 30))
+    ui.send(InputEvent(kind: ieRelease))
+    check body() == "one\ntwo\n![](" & picture & ")"
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == text
+
+  proc canvas(): Canvas =
+    var found: seq[Canvas]
+    findAll(ui.last, found)
+    if found.len > 0: found[0] else: nil
+
+  proc drawStroke() =
+    ## Draws a line across the middle of the canvas.
+    ui.frame()
+    let f = canvas().frame
+    let y = f.y + f.h / 2
+    ui.moveTo(vec2(f.x + f.w * 0.2, y))
+    ui.send(InputEvent(kind: iePress))
+    for k in 1 .. 10:
+      ui.moveTo(vec2(f.x + f.w * (0.2 + 0.06 * float32(k)),
+                     y + float32(k mod 3) * 4))
+    ui.send(InputEvent(kind: ieRelease))
+
+  proc pictureBox(): Rect =
+    for cmd in paint(ui.last).cmds:
+      if cmd.kind == dcImage and cmd.rect.x > sidebarWidth: result = cmd.rect
+
+  proc toolButtons(): seq[Button] =
+    ## The buttons under the canvas in the note, from left to right.
+    let f = canvas().frame
+    var all: seq[Button]
+    findAll(ui.last, all)
+    for button in all:
+      if button.frame.y >= f.y + f.h: result.add button
+
+  proc shapes(path: string): int = readDrawing(path).get.shapes.len
+
+  proc oneStroke(path: string) =
+    ## An old drawing, without a size.
+    createDir(path.parentDir)
+    writeDrawing(path, Drawing(shapes: @[Shape(
+      kind: ShapeKind.Stroke, points: @[vec2(0, 0), vec2(200, 100)],
+      color: ink, width: 4)]))
+
+  proc editAt(path: string): Rect =
+    ## Shows a note with the drawing at `path`, and clicks it. Gives the box
+    ## of its picture before the click.
+    oneStroke(path)
+    show("x\n![](attachments/d.svg)\ny")
+    result = pictureBox()
+    ui.click(result.center)
+    ui.frame()
+
+  test "a click on a drawing edits it in place, and each line saves":
+    let path = dir / "attachments" / "d.svg"
+    let box = editAt(path)
+    check drawingOpen() and not modalOpen()
+    check canvas().frame == box
+    drawStroke()
+    check path.shapes == 2
+    # An old drawing gets a frame of the size of its picture.
+    check readDrawing(path).get.size == vec2(box.w, box.h)
+    ui.frame()
+    check canvas().frame == box
+    check body() == "x\n![](attachments/d.svg)\ny"
+
+  test "Escape ends the edit, and the picture shows again":
+    let path = dir / "attachments" / "d.svg"
+    let box = editAt(path)
+    drawStroke()
+    ui.pressKey(Key.Escape)
+    check not drawingOpen()
+    ui.frame()
+    check canvas().isNil
+    check pictureBox() == box
+
+  test "Done and a click on the text end the edit":
+    let path = dir / "attachments" / "d.svg"
+    discard editAt(path)
+    ui.click(toolButtons()[^1].frame.center)
+    check not drawingOpen()
+    ui.frame()
+    ui.click(pictureBox().center)
+    ui.frame()
+    check drawingOpen()
+    ui.click(ui.pointOn("y"))
+    check not drawingOpen()
+
+  test "keys in the drawing do not change the note":
+    let path = dir / "attachments" / "d.svg"
+    discard editAt(path)
+    for k in [Key.Backspace, Key.Enter, Key.Tab, Key.Delete]: ui.pressKey(k)
+    ui.typeText("q")
+    check body() == "x\n![](attachments/d.svg)\ny"
+    check drawingOpen()
+
+  test "undo in place takes away the last line, in the file too":
+    let path = dir / "attachments" / "d.svg"
+    discard editAt(path)
+    drawStroke()
+    check path.shapes == 2
+    ui.pressKey(Key.Z, {primaryModifier})
+    check path.shapes == 1
+    ui.pressKey(Key.Z, {primaryModifier, Modifier.Shift})
+    check path.shapes == 2
+    ui.frame()
+    check canvas().drawing.shapes.len == 2
+
+  test "a drag on the bottom edge makes the drawing taller":
+    let path = dir / "attachments" / "d.svg"
+    let box = editAt(path)
+    ui.moveTo(vec2(box.center.x, box.y + box.h - 3))
+    ui.send(InputEvent(kind: iePress))
+    ui.moveTo(vec2(box.center.x, box.y + box.h + 30))
+    ui.moveTo(vec2(box.center.x, box.y + box.h + 60))
+    ui.send(InputEvent(kind: ieRelease))
+    check readDrawing(path).get.size.y == box.h + 60
+    ui.frame()
+    check canvas().frame.h == box.h + 60
+
+  test "Expand opens the drawing in a modal, and Done saves it":
+    let path = dir / "attachments" / "d.svg"
+    discard editAt(path)
+    ui.click(toolButtons()[^2].frame.center)
+    ui.frame()
+    check modalOpen()
+    drawStroke()
+    check path.shapes == 1
+    ui.click(ui.pointOn("Done"))
+    check not drawingOpen()
+    check path.shapes == 2
+
+  test "Discard in the modal keeps the drawing as it was":
+    let path = dir / "attachments" / "d.svg"
+    discard editAt(path)
+    drawStroke()
+    ui.click(toolButtons()[^2].frame.center)
+    drawStroke()
+    ui.click(ui.pointOn("Discard"))
+    check not drawingOpen()
+    check path.shapes == 2
+
+  test "a new drawing goes after the line of the caret, in place":
+    show("one\ntwo")
+    ui.ws.focusBody(ui.ws.current, 1)
+    ui.frame()
+    ui.ws.newDrawing()
+    ui.frame()
+    check drawingOpen() and not modalOpen()
+    let lines = body().splitLines
+    check lines.len == 3 and lines[0] == "one" and lines[2] == "two"
+    check lines[1].startsWith("![](attachments/drawing-")
+    let path = dir / lines[1][4 .. ^2]
+    check canvas().frame.w == 580 and canvas().frame.h == 320
+    drawStroke()
+    check path.shapes == 1
+    check readDrawing(path).get.size == vec2(580, 320)
+    ui.pressKey(Key.Escape)
+    check not drawingOpen()
+    ui.frame()
+    check areas()[1].buffer.caret == 3
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "one\ntwo"
+
+  test "a new drawing without lines goes away":
+    show("one")
+    ui.ws.newDrawing()
+    ui.frame()
+    check body().startsWith("one\n![](attachments/drawing-")
+    ui.pressKey(Key.Escape)
+    check not drawingOpen()
+    check body() == "one"
+    var files: seq[string]
+    for file in walkFiles(dir / "attachments" / "*.svg"): files.add file
+    check files.len == 0
+
+  test "a click on another picture shows its Markdown":
+    let picture = dir / "red.svg"
+    writeFile(picture, "<svg xmlns=\"http://www.w3.org/2000/svg\" " &
+              "width=\"400\" height=\"200\"><rect width=\"400\" " &
+              "height=\"200\" fill=\"red\"/></svg>")
+    let text = "x\n![](" & picture & ")\ny"
+    show(text)
+    ui.click(pictureBox().center)
+    check not drawingOpen()
+    check areas()[1].buffer.caret == text.find("\ny")

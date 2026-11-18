@@ -1,0 +1,50 @@
+## The Azoth icons: round strokes on a 24 px grid.
+
+import limnen
+
+type IconName* {.pure.} = enum
+  Plus, Search, Folder, Settings, Close, Check, ChevronDown, ChevronUp,
+  Pencil, Trash, Eraser, Undo, Redo, Expand, ChevronRight, File, FilePlus,
+  FolderPlus
+
+const shapes: array[IconName, string] = [
+  "<path d='M12 5v14M5 12h14'/>",
+  "<circle cx='11' cy='11' r='6'/><path d='M20 20l-4.5-4.5'/>",
+  "<path d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5" &
+    "a2 2 0 0 1-2-2z'/>",
+  "<path d='M4 7h10M18 7h2M4 17h4M12 17h8'/><circle cx='16' cy='7' r='2'/>" &
+    "<circle cx='10' cy='17' r='2'/>",
+  "<path d='M6 6l12 12M18 6L6 18'/>",
+  "<path d='M5 12l5 5 9-10'/>",
+  "<path d='M6 9l6 6 6-6'/>",
+  "<path d='M6 15l6-6 6 6'/>",
+  "<path d='M4 20h4L18.5 9.5a2.8 2.8 0 0 0-4-4L4 16z'/>" &
+    "<path d='M13.5 6.5l4 4'/>",
+  "<path d='M4 7h16M10 11v6M14 11v6M9 7V4h6v3'/>" &
+    "<path d='M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12'/>",
+  "<path d='M8 20h12'/><path d='M4.7 14.7l9.6-9.6a2 2 0 0 1 2.8 0l2.8 " &
+    "2.8a2 2 0 0 1 0 2.8L12 18.6 8.6 20 4.7 16.1a1 1 0 0 1 0-1.4z'/>" &
+    "<path d='M9.5 9.9l5.6 5.6'/>",
+  "<path d='M9 14L4 9l5-5'/><path d='M4 9h10.5a5.5 5.5 0 0 1 0 11H11'/>",
+  "<path d='M15 14l5-5-5-5'/><path d='M20 9H9.5a5.5 5.5 0 0 0 0 11H13'/>",
+  "<path d='M14 4h6v6M10 20H4v-6M20 4l-6 6M4 20l6-6'/>",
+  "<path d='M9 6l6 6-6 6'/>",
+  "<path d='M6 3h9l4 4v14H6z'/><path d='M15 3v4h4'/>",
+  "<path d='M6 3h9l4 4v14H6z'/><path d='M15 3v4h4'/>" &
+    "<path d='M12.5 11v6M9.5 14h6'/>",
+  "<path d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5" &
+    "a2 2 0 0 1-2-2z'/><path d='M12 10.5v5M9.5 13h5'/>"]
+
+func defaultStroke(size: float32): float32 =
+  ## Small icons get thicker strokes, so they stay legible.
+  if size <= 12: 2.2 elif size <= 16: 1.8 else: 1.6
+
+proc Icon*(name: IconName, size: float32, color: Color,
+           stroke = 0'f32): Widget =
+  ## The strokes are white, and `tint` gives them their color.
+  let width = if stroke > 0: stroke else: defaultStroke(size)
+  let svg = "<svg width='24' height='24' viewBox='0 0 24 24' fill='none' " &
+    "stroke='#ffffff' stroke-width='" & $width & "' stroke-linecap='round' " &
+    "stroke-linejoin='round'>" & shapes[name] & "</svg>"
+  gui:
+    Image(svg = svg, width = size, height = size, tint = color, shrink = 0)

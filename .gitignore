@@ -1,0 +1,7 @@
+# Build output
+nimcache/
+/wyrd
+/tests/bin/
+
+# Written by nimble for the local checkout of Limnen
+/nimble.paths
