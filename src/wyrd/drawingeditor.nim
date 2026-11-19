@@ -2,7 +2,7 @@
 ## in its place, with the tools under it, and each change goes to its file.
 ## Expand opens the same drawing in a modal with more room and the shapes.
 
-import std/[math, options, sequtils, strutils]
+import std/[options, sequtils, strutils]
 import limnen
 import ./[drawings, icons, log, store, theme, workspace]
 
