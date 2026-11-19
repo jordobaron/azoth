@@ -5,9 +5,9 @@
 
 import std/[algorithm, options, os, sequtils, sets, strutils, tables, times]
 import limnen
-import ./[folders, log, state, store, view]
+import ./[folders, log, settings, state, store, view]
 
-export view
+export settings, view
 
 
 const
@@ -40,6 +40,7 @@ type
       ## The note whose title the user types, or `noNote`. Its file keeps
       ## the old name until the edit ends.
     query*: string ## The text of the search field.
+    settings*: EditorSettings
     focus*: FocusRequest
     view*: View ## The menus, the inputs and the drawing in edit.
     shown: NoteId ## The note that `showCurrent` read last.
@@ -235,8 +236,14 @@ proc retry*(ws: Workspace, id: NoteId) =
   if ws.unsaved(i): ws.saveNow(i)
   elif not ws.notes[i].loaded: ws.read(i)
 
+proc focusBody*(ws: Workspace, id: NoteId, caret = 0)
+
 proc focusTitle*(ws: Workspace, id: NoteId, caret = -1) =
   ## Moves the focus to the title of the note, with the caret at `caret`.
+  ## A hidden title gives the focus to the start of the body.
+  if not ws.settings.showTitle:
+    ws.focusBody(id)
+    return
   ws.focus = FocusRequest(note: id, title: true, caret: caret,
                           serial: focusRequest())
 
@@ -552,11 +559,16 @@ proc openFolder*(ws: Workspace, dir: string) =
   ws.saved = ws.tabsNow
   ws.state.saveTabs(dir, ws.saved)
 
+proc saveSettings*(ws: Workspace) =
+  ## Keeps the settings for the next start.
+  ws.state.saveSettings(ws.settings)
+
 proc newWorkspace*(state: State): Workspace =
   ## Opens the newest of the recent folders that still exist. Without one,
   ## no folder is open.
   result = Workspace(current: noNote, shown: noNote, titleEdit: noNote,
-                     state: state, view: newView())
+                     state: state, view: newView(),
+                     settings: state.loadSettings)
   for path in state.recentFolders:
     if dirExists(path): result.folders.add path
   if result.folders.len > 0: result.openFolder(result.folders[0])

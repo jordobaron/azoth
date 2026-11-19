@@ -21,6 +21,9 @@ type
     deleting*: NoteId ## The note that waits for a confirmation.
     deletingFolder*: string ## The folder that waits for a confirmation.
     dropOver*: Option[string] ## The folder under a drag. "" is the top.
+    hoveredFooter*: string
+      ## The button of the footer under the pointer: "folder", "settings"
+      ## or "".
 
   DrawingEdit* = ref object
     ## A drawing in edit, in place in its note or in a modal.
@@ -36,10 +39,23 @@ type
     onEmpty*: proc ()
       ## Called when the edit ends and the drawing has no shapes.
 
+  SettingsSection* {.pure.} = enum
+    Editor, About
+
+  SettingsView* = ref object
+    open*: bool
+    section*: SettingsSection
+    lineHeight*: Option[string]
+      ## The text of the line height field while it has the focus. The
+      ## setting takes it when it is a valid number.
+    exported*: string ## Where Export logs put the log, or "".
+    exportError*: string ## Why Export logs failed, or "".
+
   View* = ref object
     paletteOpen*: bool
     sidebarOpen*: bool
     sidebar*: SidebarView
+    settings*: SettingsView
     hoveredTab*: NoteId ## The note whose tab is under the pointer.
     drawing*: DrawingEdit ## The drawing in edit, or nil.
     body*: tuple[id: NoteId, area: TextArea]
@@ -49,5 +65,6 @@ type
 
 proc newView*(): View =
   View(sidebarOpen: true, hoveredTab: noNote, body: (noNote, nil),
+       settings: SettingsView(),
        sidebar: SidebarView(menuNote: noNote, renaming: noNote,
                             deleting: noNote))

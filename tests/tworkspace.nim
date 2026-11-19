@@ -134,6 +134,13 @@ suite "edits and saves":
     check ws.focusOf(ws.current, title = false).serial == 0
     check ws.tabs.find(ws.current) == 1
 
+  test "a hidden title gives its focus to the start of the body":
+    let ws = fresh()
+    ws.settings.showTitle = false
+    ws.focusTitle(ws.current, caret = 3)
+    check not ws.focus.title
+    check ws.focus.caret == 0
+
   test "a link to a missing note makes it":
     let ws = fresh()
     ws.openLink("hash MAPS")

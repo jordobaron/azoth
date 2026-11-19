@@ -38,6 +38,34 @@ suite "log":
     logLine "[limnen] after"
     check readFile(path).splitLines.len == 3
 
+  test "an export copies the log, with the date in its name":
+    let dest = getTempDir() / "wyrd-tlog-export"
+    expect IOError:
+      discard exportLog(dest)
+    keepLog(path)
+    info("exported")
+    let copy = exportLog(dest)
+    check copy.parentDir == dest
+    check copy.extractFilename.startsWith("wyrd-")
+    check readFile(copy) == readFile(path)
+    removeDir(dest)
+
+  test "Linux finds the Downloads folder in the XDG user folders":
+    when not defined(linux):
+      skip()
+    else:
+      let config = getTempDir() / "wyrd-tlog-config"
+      let before = getEnv("XDG_CONFIG_HOME")
+      createDir(config)
+      writeFile(config / "user-dirs.dirs",
+                "# A comment\nXDG_DOWNLOAD_DIR=\"$HOME/Fetched\"\n")
+      putEnv("XDG_CONFIG_HOME", config)
+      check downloadsDir() == getHomeDir() / "Fetched"
+      removeFile(config / "user-dirs.dirs")
+      check downloadsDir() == getHomeDir() / "Downloads"
+      putEnv("XDG_CONFIG_HOME", before)
+      removeDir(config)
+
   test "a large log starts again":
     createDir(path.parentDir)
     writeFile(path, 'x'.repeat(300 * 1024))

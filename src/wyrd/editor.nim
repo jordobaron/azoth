@@ -7,7 +7,7 @@ import limnen/core/imageloader
 import ./[attachments, drawingeditor, drawings, log, markup, store, textedits,
           theme, workspace]
 
-const titleSize = 30'f32
+const titleSize = 30'f32 ## At the body size of the design.
 
 proc follow(ws: Workspace, link: string) =
   if link.startsWith(wikiScheme): ws.openLink(link[wikiScheme.len .. ^1])
@@ -24,7 +24,8 @@ proc Title(ws: Workspace, note: Note): Widget =
   gui:
     TextArea(key = "title " & $id, text = note.title, width = percent(100),
              autoHeight = true, rows = 1, lineHeight = 1.15,
-             textSize = titleSize, textFont = sansFont,
+             textSize = titleSize * ws.settings.textScale,
+             textFont = ws.settings.bodyFont,
              textWeight = FontWeight.SemiBold,
              textColor = inkStrong, background = transparent,
              borderWidth = 0, padding = 0, radius = 0,
@@ -245,15 +246,16 @@ proc Body(ws: Workspace, note: Note): Widget =
     ws.endDrawing()
   let drawing = ws.inlineEdit(id)
   let exists = proc (link: string): bool = ws.findLink(link, id) != noNote
+  let scale = ws.settings.textScale
   let marks = proc (text: string, selection: Selection): TextMarks =
     noteMarks(text, selection, exists = exists,
-              pictures = proc (target: string): Picture =
-                ws.pictureOf(target))
+              pictures = (proc (target: string): Picture =
+                ws.pictureOf(target)), scale = scale)
   let built = gui:
     TextArea(key = "body " & $id, text = note.body,
              placeholder = "Start writing", placeholderColor = inkFaint,
              width = percent(100), autoHeight = true, rows = 1, grow = 1,
-             lineHeight = bodyLineHeight, background = transparent,
+             lineHeight = ws.settings.lineHeight, background = transparent,
              borderWidth = 0, padding = 0, radius = 0, decorate = marks,
              focusSerial = request.serial, initialCaret = request.caret,
              onChange = (proc (s: string) = ws.setBody(id, s))):
@@ -277,7 +279,7 @@ proc FileError(ws: Workspace, note: Note): Widget =
   gui:
     Row(align = Center, gap = 12, padding = insets(10, 10, 10, 14),
         radius = 8, background = surface1, borderWidth = 1,
-        borderColor = lineRaised):
+        borderColor = lineRaised, textFont = sansFont):
       Column(grow = 1, gap = 2):
         Text(text = (if note.loaded: "Wyrd can't save this note"
                      else: "Wyrd can't read this note"),
@@ -292,10 +294,11 @@ proc FileError(ws: Workspace, note: Note): Widget =
 
 proc NoteEditor*(ws: Workspace, note: Note): Widget =
   gui:
-    Column(grow = 1, gap = 18, textFont = sansFont, textSize = bodySize,
-           textColor = ink):
+    Column(grow = 1, gap = 18, textFont = ws.settings.bodyFont,
+           textSize = ws.settings.fontSize, textColor = ink):
       if note.error.len > 0:
         FileError(ws, note)
-      Box(padding = insets(0, 0, 6, 0)):
-        Title(ws, note)
+      if ws.settings.showTitle:
+        Box(padding = insets(0, 0, 6, 0)):
+          Title(ws, note)
       Body(ws, note)

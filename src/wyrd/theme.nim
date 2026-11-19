@@ -25,6 +25,8 @@ let
     ## The sky, the hills and the man with the donkey.
   bottomArt* = assetsDir / "limbourg-february-bottom.jpg"
     ## The crows and the fence.
+  appIcon* = assetsDir / "icon.png"
+    ## `packaging/icon/wyrd.png` at 128 px, for the About section.
 
 const
   sidebarArtOpacity* = 0.8'f32
@@ -53,6 +55,7 @@ let
   bgField* = hex"#141414"
   surface1* = hex"#1c1c1c"
   surface4* = hex"#222222"
+  surface5* = hex"#232323"
   surface6* = hex"#262626"
   surfaceButton* = hex"#282828"
   surfaceActive* = hex"#2c2c2c"
@@ -61,6 +64,7 @@ let
   line* = hex"#262626"
   lineEdge* = hex"#242424"
   lineRaised* = hex"#2c2c2c"
+  lineStrong* = hex"#333333"
   linePopover* = hex"#363636"
   lineControl* = hex"#343434"
   inkStrong* = hex"#f2f2f2"
@@ -72,9 +76,14 @@ let
   gilt* = hex"#c9a45c"
   madder* = hex"#c48a78" ## For actions that remove something.
   onAccent* = hex"#0a0a0a" ## Text on gilt or madder.
+  diffAdd* = hex"#8fbf9f" ## The mark of a step that went well.
   threadHover* = rgba(48, 48, 48, 0.45)
   threadSelected* = rgba(56, 56, 56, 0.6)
+  threadSelectedHover* = rgba(64, 64, 64, 0.66)
   popoverShadows* = @[shadow(0, 18, 40, rgba(0, 0, 0, 0.6))]
+  artShadows* = @[shadow(0, 1, 2, rgba(0, 0, 0, 0.9)),
+                  shadow(0, 0, 6, rgba(0, 0, 0, 0.75))]
+    ## Keep the text and the icons over the sidebar art legible.
 
 let codeColors* = [
   SyntaxKind.Keyword: gilt, String: hex"#a9b388", Escape: madder,

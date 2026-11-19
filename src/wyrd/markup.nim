@@ -586,10 +586,13 @@ proc addPicture(marks: var Marks, text: string, line: MdLine,
 
 proc noteMarks*(text: string, selection: Selection,
                 exists: proc (title: string): bool = nil,
-                pictures: proc (target: string): Picture = nil): TextMarks =
+                pictures: proc (target: string): Picture = nil,
+                scale = 1'f32): TextMarks =
   ## Gives the marks of the Markdown in `text`. `exists` tells if a note
   ## with a title exists. The links to notes that do not exist are fainter.
   ## `pictures` finds the picture of an image line, which shows below it.
+  ## `scale` multiplies the sizes of headings and code, for a body text of
+  ## another size than `bodySize`.
   var marks = Marks(selection: selection, exists: exists)
   let lines = parseLines(text)
   var row = 0
@@ -627,4 +630,5 @@ proc noteMarks*(text: string, selection: Selection,
                                         last: lines[last].first,
                                         bar: lineControl)
     inc row
-  marks.found
+  result = marks.found
+  for mark in result.text.mitems: mark.size *= scale

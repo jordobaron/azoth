@@ -1,9 +1,9 @@
 ## The state of Wyrd between runs, in SQLite through the Debby ORM: the
-## recent folders, the open tabs of each folder and the creation times of
-## the notes. A note goes by its key, its path from the folder without
-## ".md", thus notes in different folders can have one title. An error in
-## the database goes to stderr. Then the state does not persist, but the
-## notes still work.
+## recent folders, the open tabs of each folder, the creation times of the
+## notes and the settings. A note goes by its key, its path from the folder
+## without ".md", thus notes in different folders can have one title. An
+## error in the database goes to stderr. Then the state does not persist,
+## but the notes still work.
 
 import std/[options, os, tables, times]
 import debby/sqlite
@@ -30,6 +30,11 @@ type
     folderId*: int
     title*: string ## The key of the note, as in `OpenTab`.
     createdAt*: float64 ## The Unix time.
+
+  Setting* = ref object
+    id*: int
+    name*: string
+    content*: string ## The value as text. Its module reads it.
 
   State* = ref object
     db: Db
@@ -66,6 +71,7 @@ proc openState*(path: string): State =
     result.db.createIndexIfNotExists(OpenTab, "folderId")
     result.db.ensureTable(NoteRecord)
     result.db.createIndexIfNotExists(NoteRecord, "folderId")
+    result.db.ensureTable(Setting)
     result.ready = true
   except DbError, OSError, IOError:
     fail("open the state in " & path)
@@ -212,3 +218,21 @@ proc noteDeleted*(s: State, path, key: string) =
                folder.id, key)
   except DbError:
     fail("forget the record of " & key)
+
+proc settings*(s: State): Table[string, string] =
+  ## The saved settings, by name.
+  if not s.ready: return
+  try:
+    for row in s.db.filter(Setting): result[row.name] = row.content
+  except DbError:
+    fail("read the settings")
+
+proc saveSetting*(s: State, name, value: string) =
+  if not s.ready: return
+  try:
+    let found = s.db.filter(Setting, it.name == name)
+    let row = if found.len > 0: found[0] else: Setting(name: name)
+    row.content = value
+    s.db.upsert(row)
+  except DbError:
+    fail("save the setting " & name)

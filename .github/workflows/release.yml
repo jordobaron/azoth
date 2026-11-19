@@ -71,7 +71,8 @@ jobs:
         working-directory: wyrd
         run: |
           nimble setup -y
-          nim c -d:release -d:strip -o:build/wyrd src/wyrd.nim
+          nim c -d:release -d:strip -d:wyrdVersion="$VERSION" \
+            -o:build/wyrd src/wyrd.nim
 
       - name: Package
         working-directory: wyrd
@@ -127,7 +128,8 @@ jobs:
         working-directory: wyrd
         run: |
           nimble setup -y
-          nim c -d:release -d:strip -o:build/wyrd src/wyrd.nim
+          nim c -d:release -d:strip -d:wyrdVersion="$VERSION" \
+            -o:build/wyrd src/wyrd.nim
 
       - name: Package
         working-directory: wyrd
@@ -201,7 +203,8 @@ jobs:
             -O coff -o build/wyrd_res.o
           # -mwindows gives a program without a console. Nim 2.4.0 fails to
           # compile with --app:gui, because dyncalls.nim calls MessageBoxA.
-          nim c -d:release -d:strip --passL:-mwindows \
+          nim c -d:release -d:strip -d:wyrdVersion="$VERSION" \
+            --passL:-mwindows \
             --passL:"$(cygpath -m "$PWD/build/wyrd_res.o")" \
             -o:build/wyrd.exe src/wyrd.nim
 

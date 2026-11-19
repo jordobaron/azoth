@@ -22,6 +22,14 @@ suite "state":
     check s.savedTabs("/a") == some((@["Three", "One"], "One"))
     check s.savedTabs("/b") == some((@["Other"], "Other"))
 
+  test "a setting keeps its last value":
+    let s = openState(":memory:")
+    check s.settings.len == 0
+    s.saveSetting("fontSize", "18")
+    s.saveSetting("typeface", "Georgia")
+    s.saveSetting("fontSize", "20")
+    check s.settings == {"fontSize": "20", "typeface": "Georgia"}.toTable
+
   test "a forgotten folder loses its tabs":
     let s = openState(":memory:")
     s.touchFolder("/a")

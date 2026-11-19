@@ -3,7 +3,7 @@
 ## `keepLog`, they go to a file too, with Limnen's lines and the info lines,
 ## because a Windows app has no console.
 
-import std/[os, times]
+import std/[os, strutils, times]
 import limnen/core/diagnostics
 
 const maxLogSize = 256 * 1024 ## Bytes. A larger log starts again.
@@ -39,3 +39,27 @@ proc warn*(message: string) =
 proc fail*(action: string) =
   ## Reports the exception that is handled now, as "cannot <action>: why".
   warn("cannot " & action & ": " & getCurrentExceptionMsg())
+
+proc downloadsDir*(): string =
+  ## The Downloads folder of the user. Linux reads its name from the XDG
+  ## user folders.
+  result = getHomeDir() / "Downloads"
+  when defined(linux):
+    let config = getEnv("XDG_CONFIG_HOME", getHomeDir() / ".config")
+    try:
+      for line in lines(config / "user-dirs.dirs"):
+        if line.startsWith("XDG_DOWNLOAD_DIR="):
+          let value = line["XDG_DOWNLOAD_DIR=".len .. ^1].strip(chars = {'"'})
+          result = value.replace("$HOME", getHomeDir().strip(
+            leading = false, chars = {'/'}))
+    except IOError, OSError:
+      discard
+
+proc exportLog*(dir = downloadsDir()): string =
+  ## Copies the log file to `dir` with the date in its name, and gives its
+  ## path. Raises an `IOError` or an `OSError` when it cannot.
+  if logPath.len == 0 or not fileExists(logPath):
+    raise newException(IOError, "Wyrd has no log yet")
+  createDir(dir)
+  result = dir / ("wyrd-" & now().format("yyyy-MM-dd-HHmmss") & ".log")
+  copyFile(logPath, result)

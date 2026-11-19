@@ -3,8 +3,8 @@
 
 import std/options
 import limnen
-import wyrd/[attachments, drawingeditor, editor, icons, sidebar, store, tabbar,
-            theme, workspace]
+import wyrd/[attachments, drawingeditor, editor, icons, settingsdialog, sidebar,
+            store, tabbar, theme, workspace]
 
 const devBuild = defined(dev)
   ## `nimble run -d:dev` shows the frame times in a corner. Nimble builds
@@ -21,6 +21,7 @@ proc commandsFor*(ws: Workspace): seq[Command] = @[
     ws.view.sidebarOpen = true
     ws.startNewFolder("")),
   command("Open folder", proc () = ws.openFolderDialog(), shortcut"Mod+O"),
+  command("Settings", proc () = ws.openSettings(), shortcut"Mod+,"),
   command("Rename note", (proc () =
     if ws.current != noNote: ws.startRename(ws.note(ws.current))),
           shortcut"F2"),
@@ -65,6 +66,8 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
                        onClose = proc () = ws.view.paletteOpen = false)
       if ws.modalOpen():
         DrawingEditor(ws)
+      if ws.view.settings.open:
+        SettingsDialog(ws)
       Stack(grow = 1):
         Row(align = Stretch):
           if ws.view.sidebarOpen:

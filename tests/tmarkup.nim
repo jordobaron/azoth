@@ -102,6 +102,15 @@ suite "reveal":
     check shown(text, at(8)) == "a b c"
     check shown(text, some((low: 0, high: 9))) == text
 
+  test "a scale makes the headings and the code larger with the body":
+    let text = "# Head\nSome `code`\n```\nblock\n```"
+    let plain = noteMarks(text, away).text
+    let scaled = noteMarks(text, away, scale = 1.5).text
+    check plain.len == scaled.len
+    check plain.anyIt(it.size == headingSize(1))
+    for i in 0 ..< plain.len:
+      check scaled[i].size == plain[i].size * 1.5
+
   test "heading and quote marks show while the caret is on the line":
     let text = "# Head\n> quote"
     check shown(text) == "Head\nquote"

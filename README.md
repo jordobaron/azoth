@@ -45,14 +45,29 @@ the top. `[[Folder/Title]]` names the folder. A link to a missing note
 makes it in the folder of the linking note, or in the folder that the link
 names.
 
-Wyrd keeps the recent folders, the tabs and the creation time of each note
-in SQLite, through the [Debby](https://github.com/treeform/debby) ORM, in
+Wyrd keeps the recent folders, the tabs, the creation time of each note and
+the settings in SQLite, through the [Debby](https://github.com/treeform/debby) ORM, in
 `~/.local/state/wyrd/state.db` (`$XDG_STATE_HOME`). A save replaces the file
 of a note, so the file system forgets that time. For a note that Wyrd sees
 for the first time, it is the earlier of the birth time of the file and its
 last change. At the next start, the last folder opens with its tabs, and
 the folder of the open note shows its contents. On Windows, Debby needs
 `sqlite3_64.dll` next to the program.
+
+## Settings
+
+The button with the sliders at the bottom of the sidebar, or Ctrl+, opens
+the settings.
+Editor sets the size of the text from 14 to 24 px, its line height from 1
+to 3, its typeface, and whether the title shows above the note. The size
+of the headings and of the code follows the size of the text. A typeface
+that the system does not have shows the text in Inter. Without the title,
+a new note puts the caret in its body, and the sidebar renames notes.
+
+About shows the version, and "Export logs" copies `wyrd.log` to the
+Downloads folder, with the date in its name. Wyrd writes the log in the
+folder of its state: what it opened and saved, and the errors that it
+lived with. The state keeps the settings.
 
 ## Running
 
@@ -193,6 +208,7 @@ to move it, as any picture.
 | Ctrl+K | Command palette |
 | Ctrl+N | New note |
 | Ctrl+O | Open folder |
+| Ctrl+, | Settings |
 | Ctrl+A | Select the whole note, while you edit |
 | Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic and underline, on and off |
 | Ctrl+Shift+B | Show or hide the sidebar |
@@ -225,8 +241,11 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   links that the user drops or pastes.
 - `src/wyrd/store.nim`: the note files and their folders: list, load,
   save, rename.
-- `src/wyrd/state.nim`: the recent folders, the tabs and the creation times
-  of the notes, in SQLite.
+- `src/wyrd/state.nim`: the recent folders, the tabs, the creation times
+  of the notes and the settings, in SQLite.
+- `src/wyrd/settings.nim`: the settings of the editor, and how they load
+  and save.
+- `src/wyrd/settingsdialog.nim`: the settings modal and the version.
 - `src/wyrd/folders.nim`: the short form and the name of a folder path.
 - `src/wyrd/markup.nim`: reads the Markdown of a note and gives the marks
   that style it in the editor.
@@ -234,7 +253,8 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   and the line moves.
 - `src/wyrd/drawings.nim` and `src/wyrd/drawingeditor.nim`: drawings in
   SVG files, and their editor in the note and in a modal.
-- `src/wyrd/log.nim`: reports the errors that Wyrd lives with.
+- `src/wyrd/log.nim`: reports what Wyrd did and the errors that it lives
+  with, in `wyrd.log`, and exports that file.
 - `src/wyrd/editor.nim`: a note as a page: the title and one text area with
   marks.
 - `src/wyrd/tabbar.nim`: the tabs.
@@ -251,4 +271,5 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   `limbourg-february-bottom.jpg` is 673×359 at (287, 763).
   `scribe.jpg` is a former sidebar image, not in use: a scribe from a scan
   of "The Art and Practice of Typography" on archive.org
-  (`artpracticeoftyp00gres`).
+  (`artpracticeoftyp00gres`). `icon.png` is `packaging/icon/wyrd.png` at
+  128 px, for the About section.

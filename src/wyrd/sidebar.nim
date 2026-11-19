@@ -461,27 +461,48 @@ proc RecentFolders(ws: Workspace): Widget =
         Text(text = "Open folder…", size = 13, weight = FontWeight.Medium,
              color = ink)
 
+proc hoverFooter(bar: SidebarView, name: string): proc (inside: bool) =
+  result = proc (inside: bool) =
+    if inside: bar.hoveredFooter = name
+    elif bar.hoveredFooter == name: bar.hoveredFooter = ""
+
+proc openSettings*(ws: Workspace) =
+  ws.view.sidebar.recentsOpen = false
+  ws.view.settings.open = true
+
 proc Footer(ws: Workspace): Widget =
+  ## The buttons lie over the art, thus their content has a dark glow.
   let bar = ws.view.sidebar
+  let folderInk = if bar.recentsOpen or bar.hoveredFooter == "folder":
+                    inkStrong
+                  else: inkMuted
+  let settingsInk = if bar.hoveredFooter == "settings": inkStrong
+                    else: inkMuted
   gui:
     Row(align = Center, gap = 8, padding = insets(12, 14),
         borderWidth = insets(1, 0, 0, 0), borderColor = lineFaint):
       if bar.recentsOpen:
         RecentFolders(ws)
       Button(onClick = (proc () = bar.recentsOpen = not bar.recentsOpen),
+             onHover = bar.hoverFooter("folder"),
              grow = 1, justify = Start, height = 40, padding = insets(0, 10),
-             gap = 10, radius = 8,
+             gap = 10, radius = 8, textShadows = artShadows,
              background = (if bar.recentsOpen: threadSelected
                            else: transparent),
-             hoverBackground = threadHover, pressBackground = threadHover):
-        Icon(IconName.Folder, 17, inkMuted)
+             hoverBackground = (if bar.recentsOpen: threadSelected
+                                else: threadHover),
+             pressBackground = threadSelected):
+        Icon(IconName.Folder, 17, folderInk, shadows = artShadows)
         Text(text = (if ws.dir.len > 0: shortPath(ws.dir) else: "No folder"),
-             size = 13, color = inkMuted, grow = 1, maxLines = 1)
+             size = 13, color = folderInk, grow = 1, maxLines = 1)
         Icon(if bar.recentsOpen: IconName.ChevronUp else: IconName.ChevronDown,
-             14, inkMuted)
-      Button(width = 36, height = 36, padding = 0, background = transparent,
-             hoverBackground = surface6, pressBackground = surface6):
-        Icon(IconName.Settings, 18, inkMuted)
+             14, folderInk, shadows = artShadows)
+      Button(key = "settings", onClick = (proc () = ws.openSettings()),
+             onHover = bar.hoverFooter("settings"),
+             width = 36, height = 36, shrink = 0, padding = 0, radius = 8,
+             background = transparent, hoverBackground = threadHover,
+             pressBackground = threadSelected):
+        Icon(IconName.Settings, 18, settingsInk, shadows = artShadows)
 
 proc Sidebar*(ws: Workspace): Widget =
   let bar = ws.view.sidebar

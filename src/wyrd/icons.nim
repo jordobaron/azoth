@@ -39,12 +39,13 @@ func defaultStroke(size: float32): float32 =
   ## Small icons get thicker strokes, so they stay legible.
   if size <= 12: 2.2 elif size <= 16: 1.8 else: 1.6
 
-proc Icon*(name: IconName, size: float32, color: Color,
-           stroke = 0'f32): Widget =
+proc Icon*(name: IconName, size: float32, color: Color, stroke = 0'f32,
+           shadows: seq[Shadow] = @[]): Widget =
   ## The strokes are white, and `tint` gives them their color.
   let width = if stroke > 0: stroke else: defaultStroke(size)
   let svg = "<svg width='24' height='24' viewBox='0 0 24 24' fill='none' " &
     "stroke='#ffffff' stroke-width='" & $width & "' stroke-linecap='round' " &
     "stroke-linejoin='round'>" & shapes[name] & "</svg>"
   gui:
-    Image(svg = svg, width = size, height = size, tint = color, shrink = 0)
+    Image(svg = svg, width = size, height = size, tint = color, shrink = 0,
+          shadows = shadows)
