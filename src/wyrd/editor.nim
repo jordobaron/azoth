@@ -271,10 +271,31 @@ proc Body(ws: Workspace, note: Note): Widget =
   ws.view.body = (id, area)
   area
 
+proc FileError(ws: Workspace, note: Note): Widget =
+  ## Tells why the file of the note did not read or save.
+  let id = note.id
+  gui:
+    Row(align = Center, gap = 12, padding = insets(10, 10, 10, 14),
+        radius = 8, background = surface1, borderWidth = 1,
+        borderColor = lineRaised):
+      Column(grow = 1, gap = 2):
+        Text(text = (if note.loaded: "Wyrd can't save this note"
+                     else: "Wyrd can't read this note"),
+             size = 13, weight = FontWeight.Medium, color = madder)
+        Text(text = note.error, size = 12, maxLines = 2, color = inkSubtle)
+      Button(onClick = (proc () = ws.retry(id)),
+             height = 28, shrink = 0, padding = insets(0, 12), radius = 6,
+             background = surfaceButton, hoverBackground = surface6,
+             pressBackground = surfaceButton):
+        Text(text = "Try again", size = 12, weight = FontWeight.Medium,
+             color = ink)
+
 proc NoteEditor*(ws: Workspace, note: Note): Widget =
   gui:
     Column(grow = 1, gap = 18, textFont = sansFont, textSize = bodySize,
            textColor = ink):
+      if note.error.len > 0:
+        FileError(ws, note)
       Box(padding = insets(0, 0, 6, 0)):
         Title(ws, note)
       Body(ws, note)

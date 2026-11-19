@@ -380,6 +380,55 @@ suite "reading notes":
     check readFile(dir / "Hash maps (conflict).md") == "Mine\n"
     check ws.tabs[1] == copy
 
+  test "a failed save tries again twice, then the note shows the error":
+    let ws = fresh()
+    let id = ws.current
+    ws.showCurrent()
+    ws.setBody(id, "Kept")
+    removeDir(dir)
+    for i in 1 .. saveTries + 2:
+      ws.saveDue(monoSeconds() + saveDelay)
+      check ws.note(id).failures == min(i, saveTries)
+      check (ws.note(id).error.len > 0) == (i >= saveTries)
+    check ws.note(id).dirty
+    createDir(dir)
+    ws.setBody(id, "Kept again")
+    check ws.note(id).error.len > 0
+    ws.saveDue(monoSeconds() + saveDelay)
+    check ws.note(id).failures == 0
+    check ws.note(id).error == ""
+    check readFile(dir / "Hash maps.md") == "Kept again\n"
+
+  test "Try again saves at once":
+    let ws = fresh()
+    let id = ws.current
+    ws.showCurrent()
+    ws.setBody(id, "Kept")
+    removeDir(dir)
+    for i in 1 .. saveTries: ws.saveDue(monoSeconds() + saveDelay)
+    createDir(dir)
+    ws.retry(id)
+    check not ws.note(id).dirty
+    check ws.note(id).error == ""
+    check readFile(dir / "Hash maps.md") == "Kept\n"
+
+  test "a note that does not read shows the error, and reads only when " &
+       "it comes on screen again":
+    let ws = fresh()
+    let id = ws.findKey("Load factor")
+    let text = readFile(dir / "Load factor.md")
+    removeFile(dir / "Load factor.md")
+    ws.show(id)
+    check not ws.note(id).loaded
+    check ws.note(id).error.len > 0
+    writeFile(dir / "Load factor.md", text)
+    ws.showCurrent()
+    check not ws.note(id).loaded
+    ws.show(ws.findKey("Hash maps"))
+    ws.show(id)
+    check ws.note(id).loaded
+    check ws.note(id).error == ""
+
   test "a note that does not read does not save over its file":
     # Windows has no permission that stops the reads of a file.
     when defined(windows):

@@ -10,7 +10,11 @@ import ./[folders, log, state, store, view]
 export view
 
 
-const saveDelay = 1.0 ## Seconds without an edit before a note saves.
+const
+  saveDelay* = 1.0 ## Seconds without an edit before a note saves.
+  saveTries* = 3
+    ## The failed saves of a note before it shows the error. Then it waits
+    ## for the next edit or "Try again".
 
 type
   FocusRequest* = object
@@ -95,12 +99,14 @@ proc reveal*(ws: Workspace, folder: string) =
     at = at.parentFolder
 
 proc read(ws: Workspace, i: int) =
-  ## Reads the text of the note. After an error the note stays unread, and
-  ## it does not save over its file.
+  ## Reads the text of the note. After an error the note stays unread and
+  ## shows the error, and it does not save over its file.
   try:
     ws.notes[i].load()
+    ws.notes[i].error = ""
   except IOError, OSError:
     fail("read " & ws.notes[i].title)
+    ws.notes[i].error = getCurrentExceptionMsg()
 
 proc keepBoth(ws: Workspace, i: int)
 
@@ -111,13 +117,14 @@ func unsaved(ws: Workspace, i: int): bool =
 proc saveNow(ws: Workspace, i: int, keepName = false) =
   ## Writes the note, and ends the edit of its title. With `keepName`, the
   ## title stays in edit and the file keeps its name. After an error it
-  ## tries again after the delay. A file that changed outside Wyrd stays,
-  ## and Wyrd's text goes to a new note.
+  ## tries again after the delay, `saveTries` times in all. A file that
+  ## changed outside Wyrd stays, and Wyrd's text goes to a new note.
   # A note that did not show has no text yet. Only its title can change,
   # thus its save reads the file first and is a rename.
   if not ws.notes[i].loaded: ws.read(i)
   if not ws.notes[i].loaded:
-    warn("cannot save " & ws.notes[i].title & ": its file did not read")
+    # The note shows the error of the read, thus the save does not try again.
+    ws.notes[i].failures = saveTries
     return
   if ws.notes[i].changedOutside:
     ws.keepBoth(i)
@@ -132,23 +139,23 @@ proc saveNow(ws: Workspace, i: int, keepName = false) =
                                              ws.notes[i].folder)
   let before = ws.notes[i].path.splitFile.name
   try:
-    if not rename:
-      ws.notes[i].saveText()
-      info("saved " & ws.notes[i].path & ", " & $ws.notes[i].body.len &
-           " bytes")
-      return
-    ws.notes[i].save(ws.dir)
-    info("saved " & ws.notes[i].path & ", " & $ws.notes[i].body.len &
-         " bytes")
-    # A new title renames the file, and the note keeps its creation time.
-    if ws.notes[i].path.len > 0 and before.len > 0 and
-        before != ws.notes[i].title:
-      ws.state.noteRenamed(ws.dir, joinFolder(ws.notes[i].folder, before),
-                           ws.notes[i].key)
+    if rename: ws.notes[i].save(ws.dir) else: ws.notes[i].saveText()
   except IOError, OSError:
     fail("save " & ws.notes[i].title)
-    ws.notes[i].editedAt = monoSeconds()
-    wakeAfter(saveDelay)
+    inc ws.notes[i].failures
+    if ws.notes[i].failures >= saveTries:
+      ws.notes[i].error = getCurrentExceptionMsg()
+    else:
+      ws.notes[i].editedAt = monoSeconds()
+      wakeAfter(saveDelay)
+    return
+  ws.notes[i].failures = 0
+  ws.notes[i].error = ""
+  info("saved " & ws.notes[i].path & ", " & $ws.notes[i].body.len & " bytes")
+  # A new title renames the file, and the note keeps its creation time.
+  if rename and before.len > 0 and before != ws.notes[i].title:
+    ws.state.noteRenamed(ws.dir, joinFolder(ws.notes[i].folder, before),
+                         ws.notes[i].key)
 
 proc keepBoth(ws: Workspace, i: int) =
   ## The file of the note changed outside Wyrd after Wyrd read it. The note
@@ -203,7 +210,8 @@ proc saveDue*(ws: Workspace, now = monoSeconds()) =
   if ws.titleEdit notin [noNote, ws.current]: ws.endTitleEdit(ws.titleEdit)
   # A save can add a note for a change outside Wyrd. It needs no save.
   for i in 0 ..< ws.notes.len:
-    if ws.notes[i].dirty and now - ws.notes[i].editedAt >= saveDelay:
+    if ws.notes[i].dirty and ws.notes[i].failures < saveTries and
+        now - ws.notes[i].editedAt >= saveDelay:
       ws.saveNow(i, keepName = ws.notes[i].id == ws.titleEdit)
   ws.saveTabs()
 
@@ -216,7 +224,16 @@ proc saveAll*(ws: Workspace) =
 proc touch(ws: Workspace, id: NoteId) =
   ws.note(id).dirty = true
   ws.note(id).editedAt = monoSeconds()
+  # After the last failed try, each edit gives the save one more try.
+  ws.note(id).failures = min(ws.note(id).failures, saveTries - 1)
   wakeAfter(saveDelay)
+
+proc retry*(ws: Workspace, id: NoteId) =
+  ## Saves the changes of the note at once, or reads its file again when it
+  ## did not read. For "Try again" after an error.
+  let i = ws.find(id)
+  if ws.unsaved(i): ws.saveNow(i)
+  elif not ws.notes[i].loaded: ws.read(i)
 
 proc focusTitle*(ws: Workspace, id: NoteId, caret = -1) =
   ## Moves the focus to the title of the note, with the caret at `caret`.
@@ -310,8 +327,8 @@ proc newNote*(ws: Workspace, title = "Untitled", folder = "") =
   let now = getTime()
   ws.notes.add Note(id: id, title: ws.notes.uniqueTitle(fileTitle(title), id,
                                                         folder),
-                    folder: folder, loaded: true, modified: now,
-                    created: now)
+                    folder: folder, loaded: true, dirty: true,
+                    modified: now, created: now)
   ws.saveNow(ws.notes.high)
   ws.state.noteCreated(ws.dir, ws.notes[^1].key, now.toUnixFloat)
   ws.reveal(folder)
@@ -552,7 +569,9 @@ proc showCurrent*(ws: Workspace) =
     ws.shown = noNote
     return
   let i = ws.find(ws.current)
-  if ws.shown == ws.current and ws.notes[i].loaded: return
+  # A note that did not read waits until it comes on screen again.
+  if ws.shown == ws.current and
+      (ws.notes[i].loaded or ws.notes[i].error.len > 0): return
   ws.shown = ws.current
   let note = ws.notes[i]
   if note.dirty: return

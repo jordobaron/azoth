@@ -24,6 +24,10 @@ type
     created*: Time ## When the note came into being.
     dirty*: bool ## True when the note has changes that are not saved.
     editedAt*: float64 ## The time of the last change, from `monoSeconds`.
+    failures*: int ## The failed saves after the last good one.
+    error*: string
+      ## Why the last read or save of the file failed, or "". The note shows
+      ## it.
 
 const
   unsafeChars = {'/', '\\', ':', '*', '?', '"', '<', '>', '|'}

@@ -30,7 +30,9 @@ proc Tab(ws: Workspace, note: Note): Widget =
         Text(text = note.title, size = 13, maxLines = 1,
              weight = (if selected: FontWeight.Medium
                        else: FontWeight.Regular),
-             color = (if selected or hot: inkStrong else: inkMuted))
+             color = (if note.error.len > 0: madder
+                      elif selected or hot: inkStrong
+                      else: inkMuted))
       Button(onClick = (proc () = ws.close(id)),
              width = 24, height = 24, shrink = 0, padding = 0, radius = 6,
              background = transparent, hoverBackground = surface6,

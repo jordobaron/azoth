@@ -63,6 +63,19 @@ suite "editor":
     ui.pressKey(Key.Z, {primaryModifier})
     check body() == "- [ ] buy milk"
 
+  test "after the last failed save the note shows the error, and Try " &
+       "again saves it":
+    show("Kept")
+    removeDir(dir)
+    for i in 1 .. saveTries: ui.ws.saveDue(monoSeconds() + saveDelay)
+    ui.frame()
+    check "Wyrd can't save this note" in texts()
+    createDir(dir)
+    ui.click(ui.pointOn("Try again"))
+    ui.frame()
+    check "Wyrd can't save this note" notin texts()
+    check readFile(dir / "Hash maps.md") == "Kept\n"
+
   test "Enter adds lines, and the caret stays after a heading mark":
     show("")
     ui.ws.focusBody(ui.ws.current, 0)
