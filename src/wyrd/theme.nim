@@ -44,7 +44,7 @@ const
   sidebarWidth* = 300'f32
   topArtHeight* = 80'f32
   bottomArtHeight* = 160'f32
-  readingWidth* = 680'f32
+  readingWidth* = 900'f32
   bodySize* = 16'f32
   bodyLineHeight* = 1.7'f32
 

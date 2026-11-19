@@ -507,6 +507,15 @@ suite "editor":
     # The bar is over the paper, above the drawing.
     check done.y + done.h < canvas().frame.y
 
+  test "on a large screen, the bar of the modal stays narrow":
+    ui.size = (2560, 1440)
+    openModal(dir / "attachments" / "d.svg")
+    let first = ui.last.withKey("tool:select").frame
+    let done = ui.last.withKey("tool:done").frame
+    let span = done.x + done.w - first.x
+    check span > 900 and span < 960
+    check abs(first.x + span / 2 - 1280) < 1
+
   test "the paper of the modal has dots":
     openModal(dir / "attachments" / "d.svg")
     let dots = paint(ui.last).cmds.countIt(

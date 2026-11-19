@@ -14,6 +14,7 @@ export testing
 
 type Ui* = ref object of TestUi
   ws*: Workspace
+  size*: tuple[width, height: int] ## The window, 1280 by 820 at the start.
 
 var context: OffscreenContext
 
@@ -28,10 +29,11 @@ proc newUi*(dir: string): Ui =
   let ws = newWorkspace(openState(":memory:"))
   ws.openFolder(dir)
   let commands = commandsFor(ws)
-  result = Ui(ws: ws, view: proc (): Widget = app(ws, commands),
-              layoutFrame: proc (root, last: Widget,
-                                 prepare: proc (root: Widget)) =
-    discard context.renderToBitmap(root, 1280, 820, last = last,
-                                   prepare = prepare))
+  let ui = Ui(ws: ws, size: (1280, 820),
+              view: proc (): Widget = app(ws, commands))
+  ui.layoutFrame = proc (root, last: Widget, prepare: proc (root: Widget)) =
+    discard context.renderToBitmap(root, ui.size.width, ui.size.height,
+                                   last = last, prepare = prepare)
+  result = ui
   # The first frame shows the current note, thus it reads its text.
   result.frame()

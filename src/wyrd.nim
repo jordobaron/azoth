@@ -57,7 +57,8 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
   ws.saveDue()
   ws.showCurrent()
   gui:
-    Window(title = "Wyrd", size = (1280, 820), background = bgBase,
+    Window(title = "Wyrd", size = (1280, 820), minSize = (720, 480),
+           background = bgBase,
            textFont = sansFont, textColor = ink, commands = commands,
            onDrop = (proc (paths: seq[string], pos: Option[Vec2]) =
              ws.appendDropped(paths))):

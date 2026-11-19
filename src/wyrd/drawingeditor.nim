@@ -33,6 +33,8 @@ const
     (tool: CanvasTool.Arrow, icon: IconName.Arrow, key: shortcut"A"),
     (tool: CanvasTool.Text, icon: IconName.Text, key: shortcut"T")]
   textSizes = [16'f32, 20, 28] ## For each of the widths.
+  modalBarWidth = 960'f32
+    ## On a large screen, the bar keeps its tools near each other.
 
 let
   swatches = [ink, gilt, madder, hex"#a9b388", hex"#8fa6b8"]
@@ -295,9 +297,9 @@ proc ModalTools(e: DrawingEdit, done, drop, clear: proc ()): Widget =
   ## The bar over the top of the canvas, with the shapes too.
   let style = modalStyle
   gui:
-    Row(align = Center, padding = insets(5, 4), background = surface4,
-        borderWidth = 1, borderColor = linePopover, radius = 12,
-        shadows = popoverShadows):
+    Row(width = percent(100), maxWidth = modalBarWidth, align = Center,
+        padding = insets(5, 4), background = surface4, borderWidth = 1,
+        borderColor = linePopover, radius = 12, shadows = popoverShadows):
       Cell: PickTool(e, CanvasTool.Select, IconName.Pointer, style)
       Cell: PickTool(e, CanvasTool.Pen, IconName.Pen, style)
       Cell: PickTool(e, CanvasTool.Eraser, IconName.Eraser, style)
@@ -379,12 +381,12 @@ proc DrawingEditor*(ws: Workspace): Widget =
     if e.drawing.shapes.len > 0: e.change(Drawing(size: e.drawing.size))
   gui:
     Modal(onDismiss = done, background = rgba(0, 0, 0, 0.6)):
-      Stack(width = percent(94), height = percent(92), background = bgBase,
+      Stack(width = percent(90), height = percent(88), background = bgBase,
             borderWidth = 1, borderColor = linePopover, radius = 14,
             shadows = popoverShadows,
             commands = e.drawingCommands(done, shapes = true)):
         DotGrid(color = rgba(255, 255, 255, 0.075), step = 22)
         Column(padding = insets(84, 48, 48, 48)):
           EditCanvas(e, key = drawingKey, grow = 1)
-        Column(padding = 16):
+        Column(padding = 16, align = Center):
           ModalTools(e, done, drop, clear)
