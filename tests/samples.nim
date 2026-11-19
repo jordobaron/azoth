@@ -120,6 +120,7 @@ proc seedNotes*(dir: string) =
   for i, sample in sampleNotes:
     let path = dir / sample.title & ".md"
     writeFile(path, sample.body & "\n")
-    # The first sample is the newest, thus it opens in the first tab.
-    let age = initDuration(days = sample.daysAgo, minutes = i)
+    # The first sample is the newest, thus it opens in the first tab. It is
+    # a minute old, thus a note of a test is newer on a coarse clock too.
+    let age = initDuration(days = sample.daysAgo, minutes = i + 1)
     setLastModificationTime(path, now - age)
