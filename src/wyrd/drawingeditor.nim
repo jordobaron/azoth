@@ -295,7 +295,7 @@ proc drawingCommands(e: DrawingEdit, done: proc (),
             repeat = true),
     command("Redo", proc () = e.redo(), shortcut"Mod+Y", repeat = true),
     command("Select", e.pick(CanvasTool.Select), shortcut"V"),
-    command("Pen", e.pick(CanvasTool.Pen), shortcut"P"),
+    command("Pen", e.pick(CanvasTool.Pen), shortcut"B"),
     command("Eraser", e.pick(CanvasTool.Eraser), shortcut"E"),
     command("Save drawing", done, shortcut"Mod+S"),
     command("Save drawing", done, shortcut"Mod+Enter")]

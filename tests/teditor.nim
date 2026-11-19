@@ -379,6 +379,8 @@ suite "editor":
     check ui.ws.view.drawing.tool == CanvasTool.Ellipse
     ui.pressKey(Key.A)
     check ui.ws.view.drawing.tool == CanvasTool.Arrow
+    ui.pressKey(Key.B)
+    check ui.ws.view.drawing.tool == CanvasTool.Pen
     ui.click(ui.last.withKey("tool:done").frame.center)
     let shapes = readDrawing(path).get.shapes
     check shapes.len == 2 and shapes[1].kind == ShapeKind.Rectangle
