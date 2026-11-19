@@ -303,6 +303,7 @@ proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
       Box(borderWidth = 1, borderColor = lineControl, radius = 6):
         Canvas(drawing = e.drawing, tool = e.tool, color = e.color,
                strokeWidth = e.width, resizable = true, autofocus = true,
+               movable = true,
                onChange = proc (drawing: Drawing) = e.change(drawing))
       InlineTools(e, done)
 
@@ -325,7 +326,7 @@ proc DrawingEditor*(ws: Workspace): Widget =
         Column(padding = insets(84, 48, 48, 48)):
           Canvas(key = drawingKey, grow = 1, autofocus = true,
                  drawing = e.drawing, tool = e.tool, color = e.color,
-                 strokeWidth = e.width,
+                 strokeWidth = e.width, movable = true,
                  onChange = proc (drawing: Drawing) = e.change(drawing))
         Column(padding = 16):
           ModalTools(e, done, drop, clear)

@@ -373,7 +373,8 @@ suite "editor":
     check ui.ws.view.drawing.tool == CanvasTool.Rectangle
     ui.frame()
     let f = canvas().frame
-    ui.drag(f.center, f.center + vec2(80, 40))
+    let corner = f.pos + vec2(f.w * 0.6, f.h * 0.2)
+    ui.drag(corner, corner + vec2(80, 40))
     ui.pressKey(Key.O)
     check ui.ws.view.drawing.tool == CanvasTool.Ellipse
     ui.pressKey(Key.A)
@@ -381,6 +382,28 @@ suite "editor":
     ui.click(ui.last.withKey("tool:done").frame.center)
     let shapes = readDrawing(path).get.shapes
     check shapes.len == 2 and shapes[1].kind == ShapeKind.Rectangle
+
+  test "a drag on a line moves it, and an arrow attaches to a box":
+    let path = dir / "attachments" / "d.svg"
+    openModal(path)
+    let before = canvas().drawing.shapes[0].points
+    # The sample line goes through the middle of the drawing.
+    let f = canvas().frame
+    ui.drag(f.center, f.center + vec2(0, 30))
+    ui.frame()
+    check canvas().drawing.shapes.len == 1
+    check canvas().drawing.shapes[0].points != before
+    ui.ws.view.drawing.tool = CanvasTool.Rectangle
+    ui.frame()
+    let corner = f.pos + vec2(f.w * 0.6, f.h * 0.1)
+    ui.drag(corner, corner + vec2(100, 60))
+    ui.ws.view.drawing.tool = CanvasTool.Arrow
+    ui.frame()
+    ui.drag(f.pos + vec2(f.w * 0.3, f.h * 0.85), corner + vec2(50, 63))
+    ui.frame()
+    let shapes = canvas().drawing.shapes
+    check shapes.len == 3
+    check shapes[2].ends[1] == Anchor(shape: shapes[1].id, side: Side.Bottom)
 
   test "the bar of the modal gives each tool a column of the same width":
     openModal(dir / "attachments" / "d.svg")
