@@ -30,7 +30,9 @@ const
     (tool: CanvasTool.Ellipse, icon: IconName.Ellipse, key: shortcut"O"),
     (tool: CanvasTool.Diamond, icon: IconName.Diamond, key: shortcut"D"),
     (tool: CanvasTool.Line, icon: IconName.Line, key: shortcut"L"),
-    (tool: CanvasTool.Arrow, icon: IconName.Arrow, key: shortcut"A")]
+    (tool: CanvasTool.Arrow, icon: IconName.Arrow, key: shortcut"A"),
+    (tool: CanvasTool.Text, icon: IconName.Text, key: shortcut"T")]
+  textSizes = [16'f32, 20, 28] ## For each of the widths.
 
 let
   swatches = [ink, gilt, madder, hex"#a9b388", hex"#8fa6b8"]
@@ -65,7 +67,8 @@ proc startDrawing*(ws: Workspace, path: string, drawing: Drawing,
                    noteId: NoteId, onEmpty: proc () = nil) =
   ## Edits the drawing of the file at `path` in place, in the note.
   ws.view.drawing = DrawingEdit(path: path, drawing: drawing, noteId: noteId,
-                                color: ink, width: 4, onEmpty: onEmpty)
+                                color: ink, width: 4, onEmpty: onEmpty,
+                                font: ws.settings.bodyFont)
 
 proc endDrawing*(ws: Workspace) =
   ## Ends the edit. The drawing in place saved each change.
@@ -76,7 +79,7 @@ proc endDrawing*(ws: Workspace) =
 
 proc save(e: DrawingEdit) =
   try:
-    writeDrawing(e.path, e.drawing)
+    writeDrawing(e.path, e.drawing, e.font)
   except IOError, OSError:
     fail("save the drawing")
 
@@ -130,6 +133,11 @@ proc pick(e: DrawingEdit, tool: CanvasTool): proc () =
   result = proc () = e.tool = tool
 
 func toolName(tool: CanvasTool): string = toLowerAscii($tool)
+
+proc textSize(e: DrawingEdit): float32 =
+  ## The width buttons also choose the size of text.
+  let k = widths.find(e.width)
+  textSizes[if k >= 0: k else: 1]
 
 proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
                 selected: bool, action: proc (), style: ToolStyle,
@@ -303,7 +311,7 @@ proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
       Box(borderWidth = 1, borderColor = lineControl, radius = 6):
         Canvas(drawing = e.drawing, tool = e.tool, color = e.color,
                strokeWidth = e.width, resizable = true, autofocus = true,
-               selectable = true,
+               selectable = true, font = e.font, textSize = e.textSize,
                onChange = proc (drawing: Drawing) = e.change(drawing))
       InlineTools(e, done)
 
@@ -326,7 +334,8 @@ proc DrawingEditor*(ws: Workspace): Widget =
         Column(padding = insets(84, 48, 48, 48)):
           Canvas(key = drawingKey, grow = 1, autofocus = true,
                  drawing = e.drawing, tool = e.tool, color = e.color,
-                 strokeWidth = e.width, selectable = true,
+                 strokeWidth = e.width, selectable = true, font = e.font,
+                 textSize = e.textSize,
                  onChange = proc (drawing: Drawing) = e.change(drawing))
         Column(padding = 16):
           ModalTools(e, done, drop, clear)

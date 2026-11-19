@@ -5,7 +5,7 @@ import limnen
 type IconName* {.pure.} = enum
   Plus, Search, Folder, Settings, Close, Check, ChevronDown, ChevronUp,
   Pencil, Trash, Eraser, Undo, Redo, Expand, ChevronRight, File, FilePlus,
-  FolderPlus, Pen, Rectangle, Ellipse, Diamond, Line, Arrow
+  FolderPlus, Pen, Rectangle, Ellipse, Diamond, Line, Arrow, Text
 
 const shapes: array[IconName, string] = [
   "<path d='M12 5v14M5 12h14'/>",
@@ -38,7 +38,8 @@ const shapes: array[IconName, string] = [
   "<ellipse cx='12' cy='12' rx='8.5' ry='6.5'/>",
   "<path d='M12 3.5l8.5 8.5-8.5 8.5L3.5 12z'/>",
   "<path d='M5 19L19 5'/>",
-  "<path d='M5 19L19 5M10 5h9v9'/>"]
+  "<path d='M5 19L19 5M10 5h9v9'/>",
+  "<path d='M5 7V5h14v2M12 5v14M9 19h6'/>"]
 
 func defaultStroke(size: float32): float32 =
   ## Small icons get thicker strokes, so they stay legible.

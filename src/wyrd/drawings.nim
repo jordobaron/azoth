@@ -17,12 +17,13 @@ proc readDrawing*(path: string): Option[Drawing] =
   try: drawingFromSvg(readFile(path))
   except IOError, OSError: none(Drawing)
 
-proc writeDrawing*(path: string, drawing: Drawing) =
+proc writeDrawing*(path: string, drawing: Drawing, font = "") =
   ## Writes the drawing as an SVG, through a file beside it, thus a crash
-  ## does not leave half a file. The note shows the new picture in the next
-  ## frame. Raises `IOError` or `OSError`.
+  ## does not leave half a file. Its text is in the font family `font`. The
+  ## note shows the new picture in the next frame. Raises `IOError` or
+  ## `OSError`.
   let temp = path & ".tmp"
-  writeFile(temp, drawing.toSvg)
+  writeFile(temp, drawing.toSvg(font = font))
   moveFile(temp, path)
   reloadImage(path)
 

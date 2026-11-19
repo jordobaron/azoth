@@ -405,6 +405,30 @@ suite "editor":
     check shapes.len == 3
     check shapes[2].ends[1] == Anchor(shape: shapes[1].id, side: Side.Bottom)
 
+  test "the text tool writes the label of a box, in the font of the notes":
+    let path = dir / "attachments" / "d.svg"
+    openModal(path)
+    check ui.ws.view.drawing.font == ui.ws.settings.bodyFont
+    ui.ws.view.drawing.tool = CanvasTool.Rectangle
+    ui.frame()
+    let f = canvas().frame
+    let corner = f.pos + vec2(f.w * 0.6, f.h * 0.1)
+    ui.drag(corner, corner + vec2(120, 60))
+    ui.pressKey(Key.T)
+    # A key sends its text too. The shortcut drops it.
+    ui.typeText("t")
+    check ui.ws.view.drawing.tool == CanvasTool.Text
+    ui.click(corner + vec2(60, 30))
+    ui.typeText("Cache")
+    # Escape ends the edit, and the modal stays.
+    ui.pressKey(Key.Escape)
+    check ui.ws.modalOpen()
+    ui.click(ui.last.withKey("tool:done").frame.center)
+    let shapes = readDrawing(path).get.shapes
+    check shapes[^1].kind == ShapeKind.Rectangle
+    check shapes[^1].text == "Cache" and shapes[^1].textSize == 20
+    check readFile(path).count("<path") > shapes.len
+
   test "keys act on the selected shape before the modal":
     openModal(dir / "attachments" / "d.svg")
     # The sample line goes through the middle of the drawing.
@@ -430,7 +454,7 @@ suite "editor":
     check step > pen.w
     # A line between two groups adds its pixel to the step.
     check abs(rectangle.x - eraser.x - step - 1) < 0.01
-    check abs(done.x - pen.x - 19 * step - 5) < 0.01
+    check abs(done.x - pen.x - 20 * step - 5) < 0.01
     # The bar is over the paper, above the drawing.
     check done.y + done.h < canvas().frame.y
 
