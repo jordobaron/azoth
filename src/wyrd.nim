@@ -90,9 +90,11 @@ when isMainModule:
   import wyrd/[log, state]
 
   keepLog(stateFile().parentDir / "wyrd.log")
+  info("started")
   let ws = newWorkspace(openState(stateFile()))
   let commands = commandsFor(ws)
   addFontDir(fontsDir)
   run(proc (): Widget = app(ws, commands), theme = azoth)
   ws.saveAll()
   ws.state.close()
+  info("closed")

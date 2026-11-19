@@ -134,8 +134,12 @@ proc saveNow(ws: Workspace, i: int, keepName = false) =
   try:
     if not rename:
       ws.notes[i].saveText()
+      info("saved " & ws.notes[i].path & ", " & $ws.notes[i].body.len &
+           " bytes")
       return
     ws.notes[i].save(ws.dir)
+    info("saved " & ws.notes[i].path & ", " & $ws.notes[i].body.len &
+         " bytes")
     # A new title renames the file, and the note keeps its creation time.
     if ws.notes[i].path.len > 0 and before.len > 0 and
         before != ws.notes[i].title:
@@ -512,6 +516,7 @@ proc openFolder*(ws: Workspace, dir: string) =
   let saved = ws.state.savedTabs(dir)
   ws.state.touchFolder(dir)
   let listing = readFolder(dir)
+  info("opened " & dir & ", " & $listing.notes.len & " notes")
   ws.notes = listing.notes
   ws.subfolders = listing.folders
   ws.expanded.clear()

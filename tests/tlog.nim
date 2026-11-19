@@ -1,4 +1,5 @@
 import std/[os, strutils, unittest]
+import limnen/core/diagnostics
 import wyrd/log
 
 let path = getTempDir() / "wyrd-tlog" / "wyrd.log"
@@ -23,6 +24,19 @@ suite "log":
     check lines.len == 3
     check lines[0].endsWith(" first")
     check lines[1].endsWith(" cannot save Ideas: the disk is full")
+
+  test "info lines and Limnen's lines go to the file too":
+    info("not kept")
+    keepLog(path)
+    info("saved a note")
+    logLine "[limnen] GPU: test"
+    let lines = readFile(path).splitLines
+    check lines.len == 3
+    check lines[0].endsWith(" [wyrd] saved a note")
+    check lines[1].endsWith(" [limnen] GPU: test")
+    keepLog("")
+    logLine "[limnen] after"
+    check readFile(path).splitLines.len == 3
 
   test "a large log starts again":
     createDir(path.parentDir)
