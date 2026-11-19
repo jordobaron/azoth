@@ -34,6 +34,7 @@ type
     tool*: CanvasTool
     color*: Color
     width*: float32
+    hovered*: string ## The tool under the pointer. Its icon is brighter.
     inModal*: bool
     modalStart*: Drawing ## The drawing when the modal opened.
     onEmpty*: proc ()

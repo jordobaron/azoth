@@ -1,18 +1,43 @@
 ## The drawing editor. A click on a drawing in a note turns it into a canvas
 ## in its place, with the tools under it, and each change goes to its file.
-## Expand opens the same drawing in a modal with more room.
+## Expand opens the same drawing in a modal with more room and the shapes.
 
-import std/options
+import std/[math, options, strutils]
 import limnen
-import ./[drawings, icons, log, sidebar, store, theme, workspace]
+import ./[drawings, icons, log, store, theme, workspace]
+
+type
+  ToolStyle = object
+    ## The buttons in the note are a little smaller than in the modal.
+    size, radius, iconSize: float32
+    selectedInk: Color
+    colorDot: bool ## The selected width shows the color of the pen.
+
+  DotGrid = ref object of Widget
+    ## Dots on a square grid, as on dotted paper. The grid is centered, and
+    ## no dot is nearer to an edge than half of a step.
+    color: Color
+    step: float32
 
 const
   drawingKey* = "drawing" ## The key of the drawing in the body.
   newDrawingSize* = vec2(580, 320)
     ## A little narrower than the text, thus a new drawing does not scale.
   widths = [2'f32, 4, 8]
+  dotRadius = 1.3'f32
+  shapeTools = [
+    (tool: CanvasTool.Rectangle, icon: IconName.Rectangle, key: shortcut"R"),
+    (tool: CanvasTool.Ellipse, icon: IconName.Ellipse, key: shortcut"O"),
+    (tool: CanvasTool.Diamond, icon: IconName.Diamond, key: shortcut"D"),
+    (tool: CanvasTool.Line, icon: IconName.Line, key: shortcut"L"),
+    (tool: CanvasTool.Arrow, icon: IconName.Arrow, key: shortcut"A")]
 
-let swatches = [ink, gilt, madder, hex"#a9b388", hex"#8fa6b8"]
+let
+  swatches = [ink, gilt, madder, hex"#a9b388", hex"#8fa6b8"]
+  inlineStyle = ToolStyle(size: 32, radius: 7, iconSize: 17,
+                          selectedInk: inkStrong)
+  modalStyle = ToolStyle(size: 34, radius: 8, iconSize: 18,
+                         selectedInk: gilt, colorDot: true)
 
 proc drawingOpen*(ws: Workspace): bool = not ws.view.drawing.isNil
 
@@ -84,71 +109,187 @@ proc closeModal(ws: Workspace, keep: bool) =
   if not keep: e.drawing = e.modalStart
   ws.endDrawing()
 
-proc ToolButton(icon: IconName, selected: bool, action: proc (),
+method paint(g: DotGrid, list: var DrawList) =
+  let f = g.frame
+  let half = g.step / 2
+  let columns = floor((f.w / 2 - half) / g.step)
+  let rows = floor((f.h / 2 - half) / g.step)
+  let first = f.pos + f.size * 0.5 - vec2(columns, rows) * g.step
+  for row in 0 .. int(rows) * 2:
+    for column in 0 .. int(columns) * 2:
+      let p = first + vec2(float32(column), float32(row)) * g.step
+      list.addRect(rect(p.x - dotRadius, p.y - dotRadius, 2 * dotRadius,
+                        2 * dotRadius), g.color, radius = corners(dotRadius))
+
+proc hover(e: DrawingEdit, name: string): proc (inside: bool) =
+  result = proc (inside: bool) =
+    if inside: e.hovered = name
+    elif e.hovered == name: e.hovered = ""
+
+proc pick(e: DrawingEdit, tool: CanvasTool): proc () =
+  result = proc () = e.tool = tool
+
+func toolName(tool: CanvasTool): string = toLowerAscii($tool)
+
+proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
+                selected: bool, action: proc (), style: ToolStyle,
                 enabled = true): Widget =
-  let color = if selected: inkStrong elif enabled: inkMuted else: inkFaint
+  let hovered = enabled and e.hovered == name
+  let color = if selected: style.selectedInk
+              elif hovered: inkStrong
+              elif enabled: inkMuted
+              else: inkFaint
+  let hover = if selected: surfaceActive
+              elif enabled: threadHover
+              else: transparent
   gui:
-    Button(onClick = action, width = 32, height = 32, shrink = 0,
-           padding = 0, radius = 7,
+    Button(key = "tool:" & name, onClick = action, onHover = e.hover(name),
+           width = style.size, height = style.size, shrink = 0, padding = 0,
+           radius = style.radius,
            background = (if selected: surfaceActive else: transparent),
-           hoverBackground = surface6, pressBackground = surface6):
-      Icon(icon, 16, color)
+           hoverBackground = hover,
+           pressBackground = (if enabled: surfaceActive else: transparent)):
+      Icon(icon, style.iconSize, color)
+
+proc PickTool(e: DrawingEdit, tool: CanvasTool, icon: IconName,
+              style: ToolStyle): Widget =
+  ToolButton(e, tool.toolName, icon, e.tool == tool, e.pick(tool), style)
 
 proc Swatch(e: DrawingEdit, color: Color): Widget =
+  ## The ring of the selected color is on the edge of the button.
   let selected = e.color == color
   gui:
-    Button(onClick = (proc () = e.color = color), width = 28, height = 28,
-           shrink = 0, padding = 0, radius = 14, background = transparent,
-           hoverBackground = surface6, pressBackground = surface6,
-           borderWidth = (if selected: 1.5 else: 0), borderColor = inkMuted):
-      Box(width = 14, height = 14, radius = 7, background = color)
+    Row(padding = insets(0, 2), shrink = 0):
+      Button(onClick = (proc () = e.color = color), width = 28, height = 28,
+             shrink = 0, padding = 0, radius = 14, background = transparent,
+             hoverBackground = transparent, pressBackground = transparent,
+             borderWidth = (if selected: 1.5 else: 0),
+             borderColor = inkMuted):
+        Box(width = 14, height = 14, radius = 7, background = color)
 
-proc WidthButton(e: DrawingEdit, width: float32): Widget =
+proc ModalSwatch(e: DrawingEdit, color: Color): Widget =
+  ## A gap parts the ring of the selected color from its dot.
+  let selected = e.color == color
+  gui:
+    Button(onClick = (proc () = e.color = color), width = 34, height = 34,
+           shrink = 0, padding = 0, radius = 8, background = transparent,
+           hoverBackground = transparent, pressBackground = transparent):
+      Box(width = 23, height = 23, radius = 11.5, justify = Center,
+          align = Center, borderWidth = (if selected: 1.5 else: 0),
+          borderColor = inkMuted):
+        Box(width = 16, height = 16, radius = 8, background = color,
+            borderWidth = 1, borderColor = rgba(0, 0, 0, 0.25))
+
+proc WidthButton(e: DrawingEdit, width: float32, style: ToolStyle): Widget =
+  let name = "width " & $width
   let selected = e.width == width
   let dot = width + 2
+  let color = if selected and style.colorDot: e.color
+              elif selected or e.hovered == name: inkStrong
+              else: inkMuted
   gui:
-    Button(onClick = (proc () = e.width = width), width = 32, height = 32,
-           shrink = 0, padding = 0, radius = 7,
+    Button(onClick = (proc () = e.width = width), onHover = e.hover(name),
+           width = style.size, height = style.size, shrink = 0, padding = 0,
+           radius = style.radius,
            background = (if selected: surfaceActive else: transparent),
-           hoverBackground = surface6, pressBackground = surface6):
-      Box(width = dot, height = dot, radius = dot / 2,
-          background = (if selected: inkStrong else: inkMuted))
+           hoverBackground = (if selected: surfaceActive else: threadHover),
+           pressBackground = surfaceActive):
+      Box(width = dot, height = dot, radius = dot / 2, background = color)
 
 proc Divider(): Widget =
   gui:
-    Box(width = 1, height = 20, shrink = 0, background = lineControl)
+    Row(padding = insets(0, 2), shrink = 0):
+      Box(width = 1, height = 20, background = lineControl)
 
-proc Tools(e: DrawingEdit): Widget =
-  ## The tools of both views: pen and eraser, colors, widths, undo and redo.
+proc InlineTools(e: DrawingEdit, done: proc ()): Widget =
+  ## Pen and eraser, colors, widths, undo and redo, then expand and done.
+  let style = inlineStyle
   gui:
     Row(gap = 4, align = Center, shrink = 0):
-      ToolButton(IconName.Pencil, e.tool == CanvasTool.Pen,
-                 proc () = e.tool = CanvasTool.Pen)
-      ToolButton(IconName.Eraser, e.tool == CanvasTool.Eraser,
-                 proc () = e.tool = CanvasTool.Eraser)
+      PickTool(e, CanvasTool.Pen, IconName.Pen, style)
+      PickTool(e, CanvasTool.Eraser, IconName.Eraser, style)
       Divider()
       for color in swatches:
         Swatch(e, color)
       Divider()
       for width in widths:
-        WidthButton(e, width)
+        WidthButton(e, width, style)
       Divider()
-      ToolButton(IconName.Undo, false, proc () = e.undo(),
+      ToolButton(e, "undo", IconName.Undo, false, proc () = e.undo(), style,
                  enabled = e.history.canUndo)
-      ToolButton(IconName.Redo, false, proc () = e.redo(),
+      ToolButton(e, "redo", IconName.Redo, false, proc () = e.redo(), style,
                  enabled = e.history.canRedo)
+      Divider()
+      ToolButton(e, "expand", IconName.Expand, false, proc () = e.expand(),
+                 style)
+      ToolButton(e, "done", IconName.Check, false, done, style)
 
-proc drawingCommands(e: DrawingEdit, done: proc ()): seq[Command] =
+proc Cell(): Widget =
+  ## A column of the bar in the modal. All columns have the same width.
+  gui:
+    Row(grow = 1, justify = Center, align = Center)
+
+proc Separator(): Widget =
+  gui:
+    Box(width = 1, height = 20, shrink = 0, background = linePopover)
+
+proc DoneButton(done: proc ()): Widget =
+  let hover = lerp(gilt, surface4, 0.1)
+  gui:
+    Button(key = "tool:done", onClick = done, width = 34, height = 34,
+           shrink = 0, padding = 0, radius = 8, background = gilt,
+           hoverBackground = hover, pressBackground = hover):
+      Icon(IconName.Check, 18, onAccent, stroke = 2.2)
+
+proc ModalTools(e: DrawingEdit, done, drop, clear: proc ()): Widget =
+  ## The bar over the top of the canvas, with the shapes too.
+  let style = modalStyle
+  gui:
+    Row(align = Center, padding = insets(5, 4), background = surface4,
+        borderWidth = 1, borderColor = linePopover, radius = 12,
+        shadows = popoverShadows):
+      Cell: PickTool(e, CanvasTool.Pen, IconName.Pen, style)
+      Cell: PickTool(e, CanvasTool.Eraser, IconName.Eraser, style)
+      Separator()
+      for shape in shapeTools:
+        Cell: PickTool(e, shape.tool, shape.icon, style)
+      Separator()
+      for color in swatches:
+        Cell: ModalSwatch(e, color)
+      Separator()
+      for width in widths:
+        Cell: WidthButton(e, width, style)
+      Separator()
+      Cell:
+        ToolButton(e, "undo", IconName.Undo, false, proc () = e.undo(),
+                   style, enabled = e.history.canUndo)
+      Cell:
+        ToolButton(e, "redo", IconName.Redo, false, proc () = e.redo(),
+                   style, enabled = e.history.canRedo)
+      Cell:
+        ToolButton(e, "clear", IconName.Trash, false, clear, style,
+                   enabled = e.drawing.shapes.len > 0)
+      Separator()
+      Cell: ToolButton(e, "discard", IconName.Close, false, drop, style)
+      Cell: DoneButton(done)
+
+proc drawingCommands(e: DrawingEdit, done: proc (),
+                     shapes = false): seq[Command] =
   ## The keys of both views. They work while the focus is in the view, and
-  ## the canvas takes the focus when the view opens.
-  @[command("Undo", proc () = e.undo(), shortcut"Mod+Z", repeat = true),
+  ## the canvas takes the focus when the view opens. Only the modal has
+  ## the shapes.
+  result = @[
+    command("Undo", proc () = e.undo(), shortcut"Mod+Z", repeat = true),
     command("Redo", proc () = e.redo(), shortcut"Mod+Shift+Z",
             repeat = true),
     command("Redo", proc () = e.redo(), shortcut"Mod+Y", repeat = true),
-    command("Pen", proc () = e.tool = CanvasTool.Pen, shortcut"P"),
-    command("Eraser", proc () = e.tool = CanvasTool.Eraser, shortcut"E"),
+    command("Pen", e.pick(CanvasTool.Pen), shortcut"P"),
+    command("Eraser", e.pick(CanvasTool.Eraser), shortcut"E"),
     command("Save drawing", done, shortcut"Mod+S"),
     command("Save drawing", done, shortcut"Mod+Enter")]
+  if shapes:
+    for shape in shapeTools:
+      result.add command($shape.tool, e.pick(shape.tool), shape.key)
 
 proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
   ## The drawing in its place in the note. The tools go under it, thus the
@@ -163,35 +304,28 @@ proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
         Canvas(drawing = e.drawing, tool = e.tool, color = e.color,
                strokeWidth = e.width, resizable = true, autofocus = true,
                onChange = proc (drawing: Drawing) = e.change(drawing))
-      Row(gap = 4, align = Center):
-        Tools(e)
-        Divider()
-        ToolButton(IconName.Expand, false, proc () = e.expand())
-        ToolButton(IconName.Check, false, done)
+      InlineTools(e, done)
 
 proc DrawingEditor*(ws: Workspace): Widget =
-  ## The drawing in a modal. Escape and a click beside it save it too, thus
-  ## it is not lost. Discard is the only way out without a save.
+  ## The drawing in a modal, on dotted paper, with the tools in a bar over
+  ## it. Escape and a click beside it save it too, thus it is not lost.
+  ## Discard is the only way out without a save.
   let e = ws.view.drawing
   let done = proc () = ws.closeModal(keep = true)
+  let drop = proc () = ws.closeModal(keep = false)
   let clear = proc () =
     if e.drawing.shapes.len > 0: e.change(Drawing(size: e.drawing.size))
   gui:
-    Modal(onDismiss = done):
-      Column(width = percent(94), height = percent(92), padding = 12,
-             gap = 10, background = surface4, borderWidth = 1,
-             borderColor = linePopover, radius = 14,
-             shadows = popoverShadows, commands = e.drawingCommands(done)):
-        Row(gap = 4, align = Center, shrink = 0):
-          Tools(e)
-          ToolButton(IconName.Trash, false, clear,
-                     enabled = e.drawing.shapes.len > 0)
-          Spacer(grow = 1)
-          DialogButton("Discard", surfaceButton, surfaceOption, lineControl,
-                       ink, proc () = ws.closeModal(keep = false))
-          DialogButton("Done", gilt, lerp(gilt, white, 0.12), gilt,
-                       onAccent, done)
-        Canvas(key = drawingKey, grow = 1, autofocus = true,
-               drawing = e.drawing, tool = e.tool, color = e.color,
-               strokeWidth = e.width, background = bgBase,
-               onChange = proc (drawing: Drawing) = e.change(drawing))
+    Modal(onDismiss = done, background = rgba(0, 0, 0, 0.6)):
+      Stack(width = percent(94), height = percent(92), background = bgBase,
+            borderWidth = 1, borderColor = linePopover, radius = 14,
+            shadows = popoverShadows,
+            commands = e.drawingCommands(done, shapes = true)):
+        DotGrid(color = rgba(255, 255, 255, 0.075), step = 22)
+        Column(padding = insets(84, 48, 48, 48)):
+          Canvas(key = drawingKey, grow = 1, autofocus = true,
+                 drawing = e.drawing, tool = e.tool, color = e.color,
+                 strokeWidth = e.width,
+                 onChange = proc (drawing: Drawing) = e.change(drawing))
+        Column(padding = 16):
+          ModalTools(e, done, drop, clear)

@@ -347,7 +347,7 @@ suite "editor":
     check ui.ws.modalOpen()
     drawStroke()
     check path.shapes == 1
-    ui.click(ui.pointOn("Done"))
+    ui.click(ui.last.withKey("tool:done").frame.center)
     check not ui.ws.drawingOpen()
     check path.shapes == 2
 
@@ -357,9 +357,50 @@ suite "editor":
     drawStroke()
     ui.click(toolButtons()[^2].frame.center)
     drawStroke()
-    ui.click(ui.pointOn("Discard"))
+    ui.click(ui.last.withKey("tool:discard").frame.center)
     check not ui.ws.drawingOpen()
     check path.shapes == 2
+
+  proc openModal(path: string) =
+    discard editAt(path)
+    ui.click(toolButtons()[^2].frame.center)
+    ui.frame()
+
+  test "the modal draws the shapes, and a key picks each one":
+    let path = dir / "attachments" / "d.svg"
+    openModal(path)
+    ui.click(ui.last.withKey("tool:rectangle").frame.center)
+    check ui.ws.view.drawing.tool == CanvasTool.Rectangle
+    ui.frame()
+    let f = canvas().frame
+    ui.drag(f.center, f.center + vec2(80, 40))
+    ui.pressKey(Key.O)
+    check ui.ws.view.drawing.tool == CanvasTool.Ellipse
+    ui.pressKey(Key.A)
+    check ui.ws.view.drawing.tool == CanvasTool.Arrow
+    ui.click(ui.last.withKey("tool:done").frame.center)
+    let shapes = readDrawing(path).get.shapes
+    check shapes.len == 2 and shapes[1].kind == ShapeKind.Rectangle
+
+  test "the bar of the modal gives each tool a column of the same width":
+    openModal(dir / "attachments" / "d.svg")
+    let pen = ui.last.withKey("tool:pen").frame
+    let eraser = ui.last.withKey("tool:eraser").frame
+    let rectangle = ui.last.withKey("tool:rectangle").frame
+    let done = ui.last.withKey("tool:done").frame
+    let step = eraser.x - pen.x
+    check step > pen.w
+    # A line between two groups adds its pixel to the step.
+    check abs(rectangle.x - eraser.x - step - 1) < 0.01
+    check abs(done.x - pen.x - 19 * step - 5) < 0.01
+    # The bar is over the paper, above the drawing.
+    check done.y + done.h < canvas().frame.y
+
+  test "the paper of the modal has dots":
+    openModal(dir / "attachments" / "d.svg")
+    let dots = paint(ui.last).cmds.countIt(
+      it.kind == dcRect and it.rect.w == 2.6'f32)
+    check dots > 500
 
   test "a new drawing goes after the line of the caret, in place":
     show("one\ntwo")
