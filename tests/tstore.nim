@@ -30,7 +30,11 @@ suite "notes on disk":
     check readFile(dir / "Renamed.md") == "New text\n"
     check not note.dirty
     check readFolder(dir).notes.len == 6
-    check not fileExists(dir / "." & "Renamed.md.tmp")
+    check not fileExists(dir / ".Renamed.md.tmp")
+
+  test "the save writes its temporary file in the folder of the note":
+    check tempPath(dir / "Ideas.md") == dir / ".Ideas.md.tmp"
+    check tempPath(dir / "Work" / "Plan.md") == dir / "Work" / ".Plan.md.tmp"
 
   test "the creation time is the earlier of the birth and the last change":
     seedNotes(dir)

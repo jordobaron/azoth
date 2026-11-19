@@ -182,9 +182,14 @@ func uniqueTitle*(notes: openArray[Note], title: string, id: NoteId,
     result = title & " " & $n
     inc n
 
+func tempPath*(path: string): string =
+  ## The file that a save writes first, in the folder of `path`. Wyrd can
+  ## write there, and the move stays on one drive.
+  path.parentDir / ("." & path.extractFilename & ".tmp")
+
 proc writeText(note: var Note, path: string) =
   # A move replaces the file in one step, thus a crash keeps the old text.
-  let temp = path.parentDir / "." & path.extractFilename & ".tmp"
+  let temp = tempPath(path)
   writeFile(temp, note.body.strip(leading = false) & "\n")
   moveFile(temp, path)
   note.path = path
