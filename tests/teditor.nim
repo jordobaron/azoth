@@ -405,6 +405,21 @@ suite "editor":
     check shapes.len == 3
     check shapes[2].ends[1] == Anchor(shape: shapes[1].id, side: Side.Bottom)
 
+  test "keys act on the selected shape before the modal":
+    openModal(dir / "attachments" / "d.svg")
+    # The sample line goes through the middle of the drawing.
+    let f = canvas().frame
+    ui.click(f.center)
+    ui.pressKey(Key.Escape)
+    check ui.ws.modalOpen()
+    ui.click(f.center)
+    ui.pressKey(Key.Delete)
+    ui.frame()
+    check ui.ws.modalOpen()
+    check canvas().drawing.shapes.len == 0
+    ui.pressKey(Key.Escape)
+    check not ui.ws.drawingOpen()
+
   test "the bar of the modal gives each tool a column of the same width":
     openModal(dir / "attachments" / "d.svg")
     let pen = ui.last.withKey("tool:pen").frame
