@@ -7,3 +7,5 @@ nimcache/
 
 # Written by nimble for the local checkout of Limnen
 /nimble.paths
+nimble.develop
+nimbledeps

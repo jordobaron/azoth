@@ -3,8 +3,11 @@
 ## `keepLog`, they go to a file too, with Limnen's lines and the info lines,
 ## because a Windows app has no console.
 
-import std/[os, strutils, times]
+import std/[os, times]
 import limnen/core/diagnostics
+
+when defined(linux):
+  import std/strutils
 
 const maxLogSize = 256 * 1024 ## Bytes. A larger log starts again.
 
