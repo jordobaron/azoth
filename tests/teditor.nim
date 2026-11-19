@@ -565,11 +565,18 @@ suite "editor":
     openModal(dir / "attachments" / "d.svg")
     check canvas().frame.size == vec2(1400 - 96, 900 - 132)
 
-  test "the paper of the modal has dots":
+  test "the page of the modal has dots, and the margins beside it have none":
     openModal(dir / "attachments" / "d.svg")
-    let dots = paint(ui.last).cmds.countIt(
+    let f = canvas().frame
+    let size = canvas().drawing.size
+    let scale = min(f.w / size.x, f.h / size.y)
+    let page = rect(f.x + (f.w - size.x * scale) / 2,
+                    f.y + (f.h - size.y * scale) / 2, size.x * scale,
+                    size.y * scale)
+    let dots = paint(ui.last).cmds.filterIt(
       it.kind == dcRect and it.rect.w == 2.6'f32)
-    check dots > 500
+    check dots.len > 500
+    check dots.allIt(it.rect in page)
 
   test "a new drawing goes after the line of the caret, in place":
     show("one\ntwo")

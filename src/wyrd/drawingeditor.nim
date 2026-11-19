@@ -12,19 +12,12 @@ type
     size, radius, iconSize: float32
     selectedInk: Color
 
-  DotGrid = ref object of Widget
-    ## Dots on a square grid, as on dotted paper. The grid is centered, and
-    ## no dot is nearer to an edge than half of a step.
-    color: Color
-    step: float32
-
 const
   drawingKey* = "drawing" ## The key of the drawing in the body.
   newDrawingSize* = vec2(580, 320)
     ## A little narrower than the text, thus a new drawing does not scale.
   widths = [2'f32, 4, 8] ## The widths in the note, as the note shows them.
   lineWidths = 1'f32 .. 16'f32 ## The range of the slider in the modal.
-  dotRadius = 1.3'f32
   shapeTools = [
     (tool: CanvasTool.Rectangle, icon: IconName.Rectangle, key: shortcut"R"),
     (tool: CanvasTool.Ellipse, icon: IconName.Ellipse, key: shortcut"O"),
@@ -120,18 +113,6 @@ proc closeModal(ws: Workspace, keep: bool) =
   if keep and e.drawing != e.modalStart: e.save()
   if not keep: e.drawing = e.modalStart
   ws.endDrawing()
-
-method paint(g: DotGrid, list: var DrawList) =
-  let f = g.frame
-  let half = g.step / 2
-  let columns = floor((f.w / 2 - half) / g.step)
-  let rows = floor((f.h / 2 - half) / g.step)
-  let first = f.pos + f.size * 0.5 - vec2(columns, rows) * g.step
-  for row in 0 .. int(rows) * 2:
-    for column in 0 .. int(columns) * 2:
-      let p = first + vec2(float32(column), float32(row)) * g.step
-      list.addRect(rect(p.x - dotRadius, p.y - dotRadius, 2 * dotRadius,
-                        2 * dotRadius), g.color, radius = corners(dotRadius))
 
 proc pick(e: DrawingEdit, tool: CanvasTool): proc () =
   result = proc () = e.tool = tool
@@ -372,11 +353,12 @@ proc drawingCommands(e: DrawingEdit, done: proc (),
       result.add command($shape.tool, e.pick(shape.tool), shape.key)
 
 proc EditCanvas(e: DrawingEdit, key = "", grow = 0'f32,
-                resizable = false): Widget =
+                resizable = false, dotColor = transparent): Widget =
   ## The canvas of both views. Each change goes into the history.
   gui:
     Canvas(key = key, grow = grow, resizable = resizable, autofocus = true,
-           drawing = e.drawing, tool = e.tool, color = e.color,
+           dotColor = dotColor, drawing = e.drawing, tool = e.tool,
+           color = e.color,
            strokeWidth = e.lineWidth, font = e.font, textSize = e.textSize,
            pageScale = e.noteScale,
            selection = e.selection,
@@ -397,8 +379,8 @@ proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
       InlineTools(e, done)
 
 proc DrawingEditor*(ws: Workspace): Widget =
-  ## The drawing in a modal, on dotted paper, with the tools in a bar over
-  ## it. Escape and a click beside it save it too, thus it is not lost.
+  ## The drawing in a modal, with dots on its page and the tools in a bar
+  ## over it. Escape and a click beside it save it too, thus it is not lost.
   ## Discard is the only way out without a save.
   let e = ws.view.drawing
   let done = proc () = ws.closeModal(keep = true)
@@ -414,8 +396,8 @@ proc DrawingEditor*(ws: Workspace): Widget =
             radius = 14,
             shadows = popoverShadows,
             commands = e.drawingCommands(done, shapes = true)):
-        DotGrid(color = rgba(255, 255, 255, 0.075), step = 22)
         Column(padding = insets(84, 48, 48, 48)):
-          EditCanvas(e, key = drawingKey, grow = 1)
+          EditCanvas(e, key = drawingKey, grow = 1,
+                     dotColor = rgba(255, 255, 255, 0.075))
         Column(padding = 16, align = Center):
           ModalTools(e, done, drop, clear)
