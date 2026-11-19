@@ -389,6 +389,7 @@ suite "editor":
     let before = canvas().drawing.shapes[0].points
     # The sample line goes through the middle of the drawing.
     let f = canvas().frame
+    ui.click(ui.last.withKey("tool:select").frame.center)
     ui.drag(f.center, f.center + vec2(0, 30))
     ui.frame()
     check canvas().drawing.shapes.len == 1
@@ -431,6 +432,8 @@ suite "editor":
 
   test "keys act on the selected shape before the modal":
     openModal(dir / "attachments" / "d.svg")
+    ui.pressKey(Key.V)
+    check ui.ws.view.drawing.tool == CanvasTool.Select
     # The sample line goes through the middle of the drawing.
     let f = canvas().frame
     ui.click(f.center)
@@ -443,6 +446,16 @@ suite "editor":
     check canvas().drawing.shapes.len == 0
     ui.pressKey(Key.Escape)
     check not ui.ws.drawingOpen()
+
+  test "the pen draws over a line, and does not move it":
+    let path = dir / "attachments" / "d.svg"
+    openModal(path)
+    let before = canvas().drawing.shapes[0].points
+    let f = canvas().frame
+    ui.drag(f.center, f.center + vec2(0, 30))
+    ui.frame()
+    check canvas().drawing.shapes.len == 2
+    check canvas().drawing.shapes[0].points == before
 
   test "the bar of the modal gives each tool a column of the same width":
     openModal(dir / "attachments" / "d.svg")

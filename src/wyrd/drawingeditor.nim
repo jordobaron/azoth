@@ -210,10 +210,12 @@ proc Divider(): Widget =
       Box(width = 1, height = 20, background = lineControl)
 
 proc InlineTools(e: DrawingEdit, done: proc ()): Widget =
-  ## Pen and eraser, colors, widths, undo and redo, then expand and done.
+  ## Select, pen and eraser, colors, widths, undo and redo, then expand and
+  ## done.
   let style = inlineStyle
   gui:
     Row(gap = 4, align = Center, shrink = 0):
+      PickTool(e, CanvasTool.Select, IconName.Pointer, style)
       PickTool(e, CanvasTool.Pen, IconName.Pen, style)
       PickTool(e, CanvasTool.Eraser, IconName.Eraser, style)
       Divider()
@@ -256,6 +258,7 @@ proc ModalTools(e: DrawingEdit, done, drop, clear: proc ()): Widget =
     Row(align = Center, padding = insets(5, 4), background = surface4,
         borderWidth = 1, borderColor = linePopover, radius = 12,
         shadows = popoverShadows):
+      Cell: PickTool(e, CanvasTool.Select, IconName.Pointer, style)
       Cell: PickTool(e, CanvasTool.Pen, IconName.Pen, style)
       Cell: PickTool(e, CanvasTool.Eraser, IconName.Eraser, style)
       Separator()
@@ -291,6 +294,7 @@ proc drawingCommands(e: DrawingEdit, done: proc (),
     command("Redo", proc () = e.redo(), shortcut"Mod+Shift+Z",
             repeat = true),
     command("Redo", proc () = e.redo(), shortcut"Mod+Y", repeat = true),
+    command("Select", e.pick(CanvasTool.Select), shortcut"V"),
     command("Pen", e.pick(CanvasTool.Pen), shortcut"P"),
     command("Eraser", e.pick(CanvasTool.Eraser), shortcut"E"),
     command("Save drawing", done, shortcut"Mod+S"),
@@ -311,7 +315,7 @@ proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
       Box(borderWidth = 1, borderColor = lineControl, radius = 6):
         Canvas(drawing = e.drawing, tool = e.tool, color = e.color,
                strokeWidth = e.width, resizable = true, autofocus = true,
-               selectable = true, font = e.font, textSize = e.textSize,
+               font = e.font, textSize = e.textSize,
                onChange = proc (drawing: Drawing) = e.change(drawing))
       InlineTools(e, done)
 
@@ -334,7 +338,7 @@ proc DrawingEditor*(ws: Workspace): Widget =
         Column(padding = insets(84, 48, 48, 48)):
           Canvas(key = drawingKey, grow = 1, autofocus = true,
                  drawing = e.drawing, tool = e.tool, color = e.color,
-                 strokeWidth = e.width, selectable = true, font = e.font,
+                 strokeWidth = e.width, font = e.font,
                  textSize = e.textSize,
                  onChange = proc (drawing: Drawing) = e.change(drawing))
         Column(padding = 16):
