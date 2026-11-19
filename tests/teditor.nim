@@ -459,6 +459,40 @@ suite "editor":
     check canvas().drawing.shapes.len == 2
     check canvas().drawing.shapes[0].points == before
 
+  test "a color and a width go to the selected shapes, and to new ones":
+    openModal(dir / "attachments" / "d.svg")
+    ui.click(ui.last.withKey("tool:select").frame.center)
+    # The sample line goes through the middle of the drawing.
+    ui.click(canvas().frame.center)
+    check ui.ws.view.drawing.selection == @[0]
+    ui.click(ui.last.withKey("color:1").frame.center)
+    ui.frame()
+    check canvas().drawing.shapes[0].color == gilt
+    check ui.ws.view.drawing.color == gilt
+    ui.click(ui.last.withKey("tool:width 8.0").frame.center)
+    ui.frame()
+    check canvas().drawing.shapes[0].width == 8
+    # Undo can change the order of the shapes, thus the selection goes.
+    ui.pressKey(Key.Z, {primaryModifier})
+    ui.frame()
+    check ui.ws.view.drawing.selection.len == 0
+    check canvas().drawing.shapes[0].width == 4
+
+  test "a drag on the paper selects the shapes, and Delete takes them":
+    openModal(dir / "attachments" / "d.svg")
+    ui.ws.view.drawing.tool = CanvasTool.Rectangle
+    ui.frame()
+    let f = canvas().frame
+    ui.drag(f.pos + vec2(f.w * 0.6, f.h * 0.6), f.pos + vec2(f.w * 0.8,
+                                                             f.h * 0.8))
+    ui.pressKey(Key.V)
+    # The box starts in the margin beside the page.
+    ui.drag(f.pos + vec2(4, 4), f.pos + f.size - vec2(4, 4))
+    check ui.ws.view.drawing.selection == @[0, 1]
+    ui.pressKey(Key.Delete)
+    ui.frame()
+    check canvas().drawing.shapes.len == 0
+
   test "the bar of the modal gives each tool a column of the same width":
     openModal(dir / "attachments" / "d.svg")
     let pen = ui.last.withKey("tool:pen").frame

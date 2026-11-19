@@ -93,12 +93,18 @@ proc change(e: DrawingEdit, drawing: Drawing) =
   e.show(drawing)
 
 proc undo(e: DrawingEdit) =
+  ## Undo and redo can change the order of the shapes, thus the selection
+  ## goes.
   let before = e.history.undo(e.drawing)
-  if before.isSome: e.show(before.get)
+  if before.isSome:
+    e.selection = @[]
+    e.show(before.get)
 
 proc redo(e: DrawingEdit) =
   let after = e.history.redo(e.drawing)
-  if after.isSome: e.show(after.get)
+  if after.isSome:
+    e.selection = @[]
+    e.show(after.get)
 
 proc expand(e: DrawingEdit) =
   e.inModal = true
@@ -139,6 +145,47 @@ proc textSize(e: DrawingEdit): float32 =
   let k = widths.find(e.width)
   textSizes[if k >= 0: k else: 1]
 
+proc chosen(e: DrawingEdit): seq[int] =
+  ## The selected shapes, while the select tool is on.
+  if e.tool != CanvasTool.Select: return
+  for k in e.selection:
+    if k in 0 ..< e.drawing.shapes.len: result.add k
+
+proc shownColor(e: DrawingEdit): Color =
+  ## The color of the selected shapes when they share one, else the color
+  ## of new shapes.
+  result = e.color
+  let chosen = e.chosen
+  if chosen.len == 0: return
+  let first = e.drawing.shapes[chosen[0]].color
+  for k in chosen:
+    if e.drawing.shapes[k].color != first: return
+  result = first
+
+proc shownWidth(e: DrawingEdit): float32 =
+  ## The width of the lines of the selected shapes, as `shownColor` does.
+  result = e.width
+  var first = -1'f32
+  for k in e.chosen:
+    let shape = e.drawing.shapes[k]
+    if shape.kind == ShapeKind.Text: continue
+    if first < 0: first = shape.width
+    elif shape.width != first: return
+  if first >= 0: result = first
+
+proc pickColor(e: DrawingEdit, color: Color) =
+  ## A color is for new shapes, and for the selected ones.
+  e.color = color
+  let chosen = e.chosen
+  if chosen.len > 0: e.change(e.drawing.withColor(chosen, color))
+
+proc pickWidth(e: DrawingEdit, width: float32) =
+  e.width = width
+  let chosen = e.chosen
+  if chosen.len > 0:
+    e.change(e.drawing.withWidth(chosen, width).withTextSize(chosen,
+                                                             e.textSize))
+
 proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
                 selected: bool, action: proc (), style: ToolStyle,
                 enabled = true): Widget =
@@ -163,23 +210,25 @@ proc PickTool(e: DrawingEdit, tool: CanvasTool, icon: IconName,
               style: ToolStyle): Widget =
   ToolButton(e, tool.toolName, icon, e.tool == tool, e.pick(tool), style)
 
-proc Swatch(e: DrawingEdit, color: Color): Widget =
+proc Swatch(e: DrawingEdit, color: Color, name: string): Widget =
   ## The ring of the selected color is on the edge of the button.
-  let selected = e.color == color
+  let selected = e.shownColor == color
   gui:
     Row(padding = insets(0, 2), shrink = 0):
-      Button(onClick = (proc () = e.color = color), width = 28, height = 28,
+      Button(key = "color:" & name, onClick = (proc () = e.pickColor(color)),
+             width = 28, height = 28,
              shrink = 0, padding = 0, radius = 14, background = transparent,
              hoverBackground = transparent, pressBackground = transparent,
              borderWidth = (if selected: 1.5 else: 0),
              borderColor = inkMuted):
         Box(width = 14, height = 14, radius = 7, background = color)
 
-proc ModalSwatch(e: DrawingEdit, color: Color): Widget =
+proc ModalSwatch(e: DrawingEdit, color: Color, name: string): Widget =
   ## A gap parts the ring of the selected color from its dot.
-  let selected = e.color == color
+  let selected = e.shownColor == color
   gui:
-    Button(onClick = (proc () = e.color = color), width = 34, height = 34,
+    Button(key = "color:" & name, onClick = (proc () = e.pickColor(color)),
+           width = 34, height = 34,
            shrink = 0, padding = 0, radius = 8, background = transparent,
            hoverBackground = transparent, pressBackground = transparent):
       Box(width = 23, height = 23, radius = 11.5, justify = Center,
@@ -190,13 +239,14 @@ proc ModalSwatch(e: DrawingEdit, color: Color): Widget =
 
 proc WidthButton(e: DrawingEdit, width: float32, style: ToolStyle): Widget =
   let name = "width " & $width
-  let selected = e.width == width
+  let selected = e.shownWidth == width
   let dot = width + 2
-  let color = if selected and style.colorDot: e.color
+  let color = if selected and style.colorDot: e.shownColor
               elif selected or e.hovered == name: inkStrong
               else: inkMuted
   gui:
-    Button(onClick = (proc () = e.width = width), onHover = e.hover(name),
+    Button(key = "tool:" & name, onClick = (proc () = e.pickWidth(width)),
+           onHover = e.hover(name),
            width = style.size, height = style.size, shrink = 0, padding = 0,
            radius = style.radius,
            background = (if selected: surfaceActive else: transparent),
@@ -219,8 +269,8 @@ proc InlineTools(e: DrawingEdit, done: proc ()): Widget =
       PickTool(e, CanvasTool.Pen, IconName.Pen, style)
       PickTool(e, CanvasTool.Eraser, IconName.Eraser, style)
       Divider()
-      for color in swatches:
-        Swatch(e, color)
+      for i, color in swatches:
+        Swatch(e, color, $i)
       Divider()
       for width in widths:
         WidthButton(e, width, style)
@@ -265,8 +315,8 @@ proc ModalTools(e: DrawingEdit, done, drop, clear: proc ()): Widget =
       for shape in shapeTools:
         Cell: PickTool(e, shape.tool, shape.icon, style)
       Separator()
-      for color in swatches:
-        Cell: ModalSwatch(e, color)
+      for i, color in swatches:
+        Cell: ModalSwatch(e, color, $i)
       Separator()
       for width in widths:
         Cell: WidthButton(e, width, style)
@@ -315,7 +365,8 @@ proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
       Box(borderWidth = 1, borderColor = lineControl, radius = 6):
         Canvas(drawing = e.drawing, tool = e.tool, color = e.color,
                strokeWidth = e.width, resizable = true, autofocus = true,
-               font = e.font, textSize = e.textSize,
+               font = e.font, textSize = e.textSize, selection = e.selection,
+               onSelect = (proc (s: seq[int]) = e.selection = s),
                onChange = proc (drawing: Drawing) = e.change(drawing))
       InlineTools(e, done)
 
@@ -327,6 +378,7 @@ proc DrawingEditor*(ws: Workspace): Widget =
   let done = proc () = ws.closeModal(keep = true)
   let drop = proc () = ws.closeModal(keep = false)
   let clear = proc () =
+    e.selection = @[]
     if e.drawing.shapes.len > 0: e.change(Drawing(size: e.drawing.size))
   gui:
     Modal(onDismiss = done, background = rgba(0, 0, 0, 0.6)):
@@ -339,7 +391,8 @@ proc DrawingEditor*(ws: Workspace): Widget =
           Canvas(key = drawingKey, grow = 1, autofocus = true,
                  drawing = e.drawing, tool = e.tool, color = e.color,
                  strokeWidth = e.width, font = e.font,
-                 textSize = e.textSize,
+                 textSize = e.textSize, selection = e.selection,
+                 onSelect = (proc (s: seq[int]) = e.selection = s),
                  onChange = proc (drawing: Drawing) = e.change(drawing))
         Column(padding = 16):
           ModalTools(e, done, drop, clear)
