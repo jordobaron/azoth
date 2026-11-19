@@ -10,8 +10,10 @@ suite "settings":
     check fresh.lineHeight == bodyLineHeight
     check fresh.typeface == ""
     check fresh.showTitle
+    check fresh.width == EditorWidth.Normal
     let changed = EditorSettings(fontSize: 20, lineHeight: 2.25,
-                                 typeface: "Georgia", showTitle: false)
+                                 typeface: "Georgia", showTitle: false,
+                                 width: EditorWidth.Wide)
     s.saveSettings(changed)
     check s.loadSettings == changed
 
@@ -34,6 +36,15 @@ suite "settings":
     check EditorSettings(typeface: "No Such Family").bodyFont == sansFont
     check EditorSettings(typeface: " JetBrains Mono ").bodyFont ==
       "JetBrains Mono"
+
+  test "each width gives the widest column of a note":
+    check EditorSettings().textWidth == px(readingWidth)
+    check EditorSettings(width: EditorWidth.Wide).textWidth ==
+      px(wideReadingWidth)
+    check EditorSettings(width: EditorWidth.Full).textWidth == percent(100)
+    let s = openState(":memory:")
+    s.saveSetting("width", "Huge")
+    check s.loadSettings.width == EditorWidth.Normal
 
   test "the text scale follows the size against the design":
     check EditorSettings().textScale == 1

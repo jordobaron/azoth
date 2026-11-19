@@ -3,7 +3,7 @@
 ## formats, and Alt with an arrow moves lines. Each edit is a `TextEdit`
 ## that the editor applies as one undo step.
 
-import std/[options, parseutils, strutils]
+import std/[math, options, parseutils, strutils]
 import limnen/core/textmarks
 import ./markup
 
@@ -334,3 +334,22 @@ func toggleTask*(text: string, box, caret, anchor: int): Option[TextEdit] =
   let mark = if text[box + 1] == ' ': "x" else: " "
   some TextEdit(first: box + 1, stop: box + 2, insert: mark, caret: caret,
                 anchor: anchor)
+
+func keptAt(at: int, replaced: Slice[int], delta: int): int =
+  ## The place of the byte `at` after an edit that replaced the bytes of
+  ## `replaced` and changed the length by `delta`.
+  if at > replaced.b: at + delta else: min(at, replaced.a)
+
+func resizeImage*(text: string, first: int, width: float32,
+                  caret, anchor: int): Option[TextEdit] =
+  ## Gives the image on the line at byte `first` the width `width`, as
+  ## "![alt|600](target)" does. The selection keeps its place in the text.
+  for line in parseLines(text):
+    if line.first != first: continue
+    let size = text.imageSize(line)
+    if size.a < 0: return
+    let insert = "|" & $int(round(width))
+    let delta = insert.len - size.len
+    return some(TextEdit(first: size.a, stop: size.b + 1, insert: insert,
+                         caret: caret.keptAt(size, delta),
+                         anchor: anchor.keptAt(size, delta)))

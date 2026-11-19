@@ -70,6 +70,28 @@ proc Switch(on: bool, action: proc ()): Widget =
       Box(width = 18, height = 18, radius = 9,
           background = (if on: onAccent else: inkMuted))
 
+proc WidthChoice(ws: Workspace, width: EditorWidth): Widget =
+  ## One option of the row of widths. The selected one is raised.
+  let selected = ws.settings.width == width
+  gui:
+    Button(key = "width " & $width, height = 26, shrink = 0,
+           padding = insets(0, 12), radius = 6,
+           background = (if selected: surface6 else: transparent),
+           hoverBackground = (if selected: surface6 else: surface5),
+           pressBackground = surface6,
+           onClick = proc () =
+             ws.settings.width = width
+             ws.saveSettings()):
+      Text(text = $width, size = 12.5, weight = FontWeight.Medium,
+           color = (if selected: inkStrong else: inkMuted))
+
+proc WidthChoices(ws: Workspace): Widget =
+  gui:
+    Row(gap = 2, padding = 2, shrink = 0, radius = 8, background = bgField,
+        borderWidth = 1, borderColor = lineRaised):
+      for width in EditorWidth:
+        WidthChoice(ws, width)
+
 proc EditorSection(ws: Workspace): Widget =
   let view = ws.view.settings
   let changed = proc () = ws.saveSettings()
@@ -103,6 +125,8 @@ proc EditorSection(ws: Workspace): Widget =
               onChange = proc (text: string) =
                 ws.settings.typeface = text
                 changed())
+      SettingRow("Width"):
+        WidthChoices(ws)
       SettingRow("Display title", last = true):
         Switch(key = "display title", ws.settings.showTitle, proc () =
           ws.settings.showTitle = not ws.settings.showTitle

@@ -215,6 +215,21 @@ suite "pictures":
     check near.lines.filterIt(it.image.len > 0).len == 1
     check near.text.allIt(not it.hidden or it.stop <= 2 or it.first >= 17)
 
+  test "a size after a bar gives the width, and the picture follows it":
+    proc width(text: string): float32 =
+      text.imageWidth(parseLines(text)[0])
+    check width("![cat|300](cat.png)") == 300
+    check width("![|120x80](cat.png)") == 120
+    check width("![[cat.png|250]]") == 250
+    check width("![a|b](cat.png)") == 0
+    check width("![cat](cat.png)") == 0
+    check width("text") == 0
+    proc pictures(target: string): Picture =
+      ("/notes/cat.png", vec2(400, 300), "")
+    let marks = noteMarks("![cat|200](cat.png)", away, pictures = pictures)
+    check marks.lines[0].layout.figure == vec2(200, 150)
+    check marks.lines[0].centered
+
   test "a picture with a child names the child in its line mark":
     proc pictures(target: string): Picture =
       ("/notes/d.svg", vec2(300, 200), "drawing")

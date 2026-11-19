@@ -1,4 +1,4 @@
-import std/[options, os, sequtils, strutils, unittest]
+import std/[math, options, os, sequtils, strutils, unittest]
 import limnen
 import wyrd/[drawingeditor, drawings, editor, markup, theme, workspace]
 import ./ui
@@ -285,6 +285,31 @@ suite "editor":
     check canvas().frame == box
     check body() == "x\n![](attachments/d.svg)\ny"
 
+  test "a drag on a side resizes a picture, and the drawing keeps the size":
+    let path = dir / "attachments" / "d.svg"
+    oneStroke(path)
+    show("x\n![](attachments/d.svg)\ny")
+    let box = pictureBox()
+    let column = ui.ws.view.body.area.frame
+    # The caret keeps 1 px at the end of each line.
+    check abs(box.center.x - column.center.x) <= 0.5
+    ui.moveTo(vec2(box.x + box.w - 4, box.center.y))
+    ui.send(press())
+    ui.moveTo(vec2(box.x + box.w + 26, box.center.y))
+    ui.send(release())
+    let width = round(box.w + 60)
+    check body() == "x\n![|" & $int(width) & "](attachments/d.svg)\ny"
+    ui.frame()
+    check abs(pictureBox().w - width) < 0.01
+    check abs(pictureBox().center.x - column.center.x) <= 0.5
+    ui.click(pictureBox().center)
+    ui.frame()
+    check abs(canvas().frame.w - width) < 0.5
+    # A width is the width that the note shows.
+    drawStroke()
+    let page = ui.ws.view.drawing.drawing
+    check abs(page.shapes[^1].width * width / page.size.x - 4) < 0.01
+
   test "Escape ends the edit, and the picture shows again":
     let path = dir / "attachments" / "d.svg"
     let box = editAt(path)
@@ -459,6 +484,18 @@ suite "editor":
     check canvas().drawing.shapes.len == 2
     check canvas().drawing.shapes[0].points == before
 
+  proc slide(widths: openArray[float32]) =
+    ## Drags the thumb of the width slider of the modal through `widths`.
+    var sliders: seq[Slider]
+    findAll(ui.last, sliders)
+    let f = sliders[0].frame
+    proc at(width: float32): Vec2 =
+      vec2(f.x + 6 + (width - 1) / 15 * (f.w - 12), f.center.y)
+    ui.moveTo(at(widths[0]))
+    ui.send(press())
+    for width in widths: ui.moveTo(at(width))
+    ui.send(release())
+
   test "a color and a width go to the selected shapes, and to new ones":
     openModal(dir / "attachments" / "d.svg")
     ui.click(ui.last.withKey("tool:select").frame.center)
@@ -469,10 +506,11 @@ suite "editor":
     ui.frame()
     check canvas().drawing.shapes[0].color == gilt
     check ui.ws.view.drawing.color == gilt
-    ui.click(ui.last.withKey("tool:width 8.0").frame.center)
+    slide([6'f32, 7, 8])
     ui.frame()
     check canvas().drawing.shapes[0].width == 8
-    # Undo can change the order of the shapes, thus the selection goes.
+    # One drag on the slider is one undo step. Undo can change the order
+    # of the shapes, thus the selection goes.
     ui.pressKey(Key.Z, {primaryModifier})
     ui.frame()
     check ui.ws.view.drawing.selection.len == 0
@@ -503,7 +541,13 @@ suite "editor":
     check step > pen.w
     # A line between two groups adds its pixel to the step.
     check abs(rectangle.x - eraser.x - step - 1) < 0.01
-    check abs(done.x - pen.x - 20 * step - 5) < 0.01
+    # The width slider is wider than a column. The tools after it keep
+    # the step.
+    let undo = ui.last.withKey("tool:undo").frame
+    let redo = ui.last.withKey("tool:redo").frame
+    let drop = ui.last.withKey("tool:discard").frame
+    check abs(redo.x - undo.x - step) < 0.01
+    check abs(done.x - drop.x - step) < 0.01
     # The bar is over the paper, above the drawing.
     check done.y + done.h < canvas().frame.y
 
@@ -515,6 +559,11 @@ suite "editor":
     let span = done.x + done.w - first.x
     check span > 900 and span < 960
     check abs(first.x + span / 2 - 1280) < 1
+
+  test "on a large screen, the modal stops at its largest size":
+    ui.size = (2560, 1440)
+    openModal(dir / "attachments" / "d.svg")
+    check canvas().frame.size == vec2(1400 - 96, 900 - 132)
 
   test "the paper of the modal has dots":
     openModal(dir / "attachments" / "d.svg")

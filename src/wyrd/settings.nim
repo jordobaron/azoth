@@ -5,13 +5,19 @@ import std/[math, strutils, tables]
 import limnen
 import ./[state, theme]
 
-type EditorSettings* = object
-  fontSize*: float32 = bodySize
-  lineHeight*: float32 = bodyLineHeight
-  typeface*: string
-    ## A family name. "" or a family that the system does not have gives
-    ## the sans font of Wyrd.
-  showTitle*: bool = true
+type
+  EditorWidth* {.pure.} = enum
+    ## How wide the text of a note gets. Full takes all of the window.
+    Normal, Wide, Full
+
+  EditorSettings* = object
+    fontSize*: float32 = bodySize
+    lineHeight*: float32 = bodyLineHeight
+    typeface*: string
+      ## A family name. "" or a family that the system does not have gives
+      ## the sans font of Wyrd.
+    showTitle*: bool = true
+    width*: EditorWidth
 
 const
   minFontSize* = 14'f32
@@ -41,12 +47,14 @@ proc loadSettings*(s: State): EditorSettings =
   if not height.isNaN: result.lineHeight = height
   result.typeface = saved.getOrDefault("typeface")
   result.showTitle = saved.getOrDefault("showTitle") != "false"
+  result.width = parseEnum(saved.getOrDefault("width"), EditorWidth.Normal)
 
 proc saveSettings*(s: State, settings: EditorSettings) =
   s.saveSetting("fontSize", $settings.fontSize)
   s.saveSetting("lineHeight", $settings.lineHeight)
   s.saveSetting("typeface", settings.typeface)
   s.saveSetting("showTitle", $settings.showTitle)
+  s.saveSetting("width", $settings.width)
 
 proc bodyFont*(settings: EditorSettings): string =
   ## The family of the text of the notes.
@@ -54,6 +62,13 @@ proc bodyFont*(settings: EditorSettings): string =
   if family.len == 0: return sansFont
   if family notin families: families[family] = hasFontFamily(family)
   if families[family]: family else: sansFont
+
+func textWidth*(settings: EditorSettings): Length =
+  ## The widest that the column of a note gets.
+  case settings.width
+  of EditorWidth.Normal: px(readingWidth)
+  of EditorWidth.Wide: px(wideReadingWidth)
+  of EditorWidth.Full: percent(100)
 
 func textScale*(settings: EditorSettings): float32 =
   ## The size of the text against the size that the design uses.

@@ -130,6 +130,23 @@ suite "formats":
     check format("```\ncode\n```", 4, 8, Format.Bold) == "none"
 
 
+suite "resizing pictures":
+  proc resized(text: string, first: int, width: float32,
+               caret = 0): string =
+    let edit = resizeImage(text, first, width, caret, caret)
+    if edit.isNone: "none" else: text.applied(edit.get)
+
+  test "the size goes after a bar in the alt text or the wikilink":
+    check resized("a\n![cat](cat.png)", 2, 300) == "|a\n![cat|300](cat.png)"
+    check resized("![|120](c.png)", 0, 240.4) == "|![|240](c.png)"
+    check resized("![[cat.png|90]]", 0, 200) == "|![[cat.png|200]]"
+    check resized("![a|b](cat.png)", 0, 50) == "|![a|b|50](cat.png)"
+    check resized("a\nb", 2, 50) == "none"
+
+  test "the caret keeps its place in the text":
+    check resized("![](c.png)\nab", 0, 300, caret = 13) ==
+      "![|300](c.png)\nab|"
+
 suite "moving lines":
   proc moved(text: string, first, target: int): string =
     let edit = moveLine(text, first, target)

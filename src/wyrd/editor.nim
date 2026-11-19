@@ -141,7 +141,10 @@ proc openFigure(ws: Workspace, id: NoteId,
       let drawing = if path.len > 0: readDrawing(path) else: none(Drawing)
       if drawing.isNone: return false
       # An old drawing has no size. Its frame is the size of its picture.
-      ws.startDrawing(path, framed(drawing.get), id)
+      let framed = framed(drawing.get)
+      let width = imageWidth(text, line)
+      let scale = if width > 0: width / framed.size.x else: 1
+      ws.startDrawing(path, framed, id, scale = scale)
       return true
 
 proc pastePictures(ws: Workspace, id: NoteId, b: TextBuffer): bool =
@@ -270,6 +273,10 @@ proc Body(ws: Workspace, note: Note): Widget =
     let edit = moveLine(area.buffer.text, first, target)
     if edit.isSome: ws.apply(id, area.buffer, edit.get)
   area.onFigureClick = ws.openFigure(id, area)
+  area.onResizeFigure = proc (first: int, width: float32) =
+    let b = area.buffer
+    let edit = resizeImage(b.text, first, width, b.caret, b.anchor)
+    if edit.isSome: ws.apply(id, b, edit.get)
   ws.view.body = (id, area)
   area
 

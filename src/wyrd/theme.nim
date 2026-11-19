@@ -44,7 +44,8 @@ const
   sidebarWidth* = 300'f32
   topArtHeight* = 80'f32
   bottomArtHeight* = 160'f32
-  readingWidth* = 900'f32
+  readingWidth* = 900'f32 ## The widest text of a note, at Normal width.
+  wideReadingWidth* = 1300'f32
   bodySize* = 16'f32
   bodyLineHeight* = 1.7'f32
 

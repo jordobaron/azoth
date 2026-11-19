@@ -80,7 +80,7 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
               EmptyPage(ws)
             else:
               ScrollView(grow = 1):
-                Column(width = percent(100), maxWidth = readingWidth,
+                Column(width = percent(100), maxWidth = ws.settings.textWidth,
                        alignSelf = Center, grow = 1,
                        padding = insets(72, 48, 0, 48)):
                   NoteEditor(ws, ws.note(ws.current))

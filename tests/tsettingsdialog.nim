@@ -88,6 +88,21 @@ suite "settings dialog":
     ui.frame()
     check runsOf("Separate chaining")[0].font.family == "JetBrains Mono"
 
+  test "the width choices make the column of a note wider":
+    ui.size = (2560, 1440)
+    showSettings()
+    ui.click(center("width Wide"))
+    check ui.ws.settings.width == EditorWidth.Wide
+    ui.pressKey(Key.Escape)
+    ui.frame()
+    # The column keeps 48 px of space at each side of the text.
+    check ui.ws.view.body.area.frame.w == wideReadingWidth - 96
+    showSettings()
+    ui.click(center("width Full"))
+    ui.pressKey(Key.Escape)
+    ui.frame()
+    check ui.ws.view.body.area.frame.w > 2000
+
   test "the switch hides the title, and a new note writes in the body":
     let titles = runsOf("Hash maps").len
     showSettings()

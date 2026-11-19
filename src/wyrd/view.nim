@@ -42,6 +42,13 @@ type
     tool*: CanvasTool
     color*: Color
     width*: float32
+      ## The width of new lines, as the note shows them. The text size
+      ## follows it.
+    noteScale*: float32 = 1
+      ## The logical pixels of the note for each unit of the drawing.
+    joins*: string
+      ## The kind of the last change. A change of the same kind joins it in
+      ## one undo step, as the moves of a slider do.
     font*: string ## The font family of the text in the drawing.
     selection*: seq[int] ## The shapes that the select tool selected.
     hovered*: string ## The tool under the pointer. Its icon is brighter.

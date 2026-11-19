@@ -568,18 +568,50 @@ func imageTarget*(text: string, line: MdLine): string =
   let space = result.find(' ')
   if space >= 0: result = result[0 ..< space]
 
+func widthIn(size: string): float32 =
+  ## The width of a size such as "600" or "600x400", else 0.
+  let s = size.strip
+  var width = 0
+  let digits = parseInt(s, width)
+  if digits == 0 or width <= 0: return 0
+  if digits < s.len and s[digits] notin {'x', 'X'}: return 0
+  float32(width)
+
+func imageSize*(text: string, line: MdLine): Slice[int] =
+  ## The bytes of the size of an image line, as "|600" in
+  ## "![alt|600](target)" or "![[target|600]]". Without a size, the empty
+  ## slice is where one goes. Gives -1 .. -2 for a line without an image.
+  result = -1 .. -2
+  if text.imageTarget(line).len == 0: return
+  let open = text.find("![", line.first)
+  let wiki = text[open + 2] == '['
+  let close = if wiki: text.find("]]", open) else: text.find("](", open)
+  let pipe = text.rfind('|', open + 2, close - 1)
+  result = close .. close - 1
+  if pipe >= 0 and text[pipe + 1 ..< close].widthIn > 0:
+    result = pipe .. close - 1
+
+func imageWidth*(text: string, line: MdLine): float32 =
+  ## The width that an image line gives its picture, else 0.
+  let size = text.imageSize(line)
+  if size.len > 1: text[size.a + 1 .. size.b].widthIn else: 0
+
 proc addPicture(marks: var Marks, text: string, line: MdLine,
                 picture: Picture): bool =
-  ## Shows the picture of an image line below it. Away from the caret the
-  ## Markdown hides, and the line shrinks to a sliver. Gives false when the
-  ## line shows no picture.
+  ## Shows the picture of an image line below it, in the middle, at the
+  ## width of the line when it has one. Away from the caret the Markdown
+  ## hides, and the line shrinks to a sliver. Gives false when the line
+  ## shows no picture.
   if picture.size.x <= 0 or picture.size.y <= 0: return false
   let shown = marks.selection.touches(line.first, line.stop)
-  var layout = LineLayout(figure: picture.size, spaceBelow: pictureGap)
+  let width = text.imageWidth(line)
+  let size = if width > 0: picture.size * (width / picture.size.x)
+             else: picture.size
+  var layout = LineLayout(figure: size, spaceBelow: pictureGap)
   if not shown: layout.lineHeight = 0.1
   marks.found.lines.add LineMark(first: line.first, last: line.first,
                                  layout: layout, image: picture.path,
-                                 child: picture.child)
+                                 child: picture.child, centered: true)
   if shown: marks.addInline(text, line)
   else: marks.add TextMark(first: line.first, stop: line.stop, hidden: true)
   true
