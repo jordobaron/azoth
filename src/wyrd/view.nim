@@ -6,6 +6,14 @@ import std/options
 import limnen
 import ./store
 
+template hoverSets*(field, value, away: untyped): proc (inside: bool) =
+  ## An `onHover` that keeps `value` in `field` while the pointer is on the
+  ## widget, and puts `away` there when it leaves. A proc cannot take a
+  ## field to change, thus this is a template.
+  proc (inside: bool) =
+    if inside: field = value
+    elif field == value: field = away
+
 type
   SidebarView* = ref object
     recentsOpen*: bool ## True while the recent folders show.

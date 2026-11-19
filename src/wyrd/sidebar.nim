@@ -400,11 +400,6 @@ proc openFolderDialog*(ws: Workspace) =
                   if path.len > 0: ws.openFolder(path)),
                title = "Open folder", start = ws.dir)
 
-proc hoverRecent(bar: SidebarView, path: string): proc (inside: bool) =
-  result = proc (inside: bool) =
-    if inside: bar.hoveredRecent = path
-    elif bar.hoveredRecent == path: bar.hoveredRecent = ""
-
 proc RecentRow(ws: Workspace, path: string): Widget =
   let bar = ws.view.sidebar
   let open = path == ws.dir
@@ -414,7 +409,7 @@ proc RecentRow(ws: Workspace, path: string): Widget =
     if not open: ws.openFolder(path)
   gui:
     Row(key = path, align = Center, gap = 2, padding = insets(0, 4, 0, 0),
-        radius = 8, onHover = bar.hoverRecent(path),
+        radius = 8, onHover = hoverSets(bar.hoveredRecent, path, ""),
         background = (if open: surfaceOption elif hot: surfaceActive
                       else: transparent)):
       Button(onClick = pick, grow = 1, justify = Start, gap = 10,
@@ -461,11 +456,6 @@ proc RecentFolders(ws: Workspace): Widget =
         Text(text = "Open folder…", size = 13, weight = FontWeight.Medium,
              color = ink)
 
-proc hoverFooter(bar: SidebarView, name: string): proc (inside: bool) =
-  result = proc (inside: bool) =
-    if inside: bar.hoveredFooter = name
-    elif bar.hoveredFooter == name: bar.hoveredFooter = ""
-
 proc openSettings*(ws: Workspace) =
   ws.view.sidebar.recentsOpen = false
   ws.view.settings.open = true
@@ -484,7 +474,7 @@ proc Footer(ws: Workspace): Widget =
       if bar.recentsOpen:
         RecentFolders(ws)
       Button(onClick = (proc () = bar.recentsOpen = not bar.recentsOpen),
-             onHover = bar.hoverFooter("folder"),
+             onHover = hoverSets(bar.hoveredFooter, "folder", ""),
              grow = 1, justify = Start, height = 40, padding = insets(0, 10),
              gap = 10, radius = 8, textShadows = artShadows,
              background = (if bar.recentsOpen: threadSelected
@@ -498,7 +488,7 @@ proc Footer(ws: Workspace): Widget =
         Icon(if bar.recentsOpen: IconName.ChevronUp else: IconName.ChevronDown,
              14, folderInk, shadows = artShadows)
       Button(key = "settings", onClick = (proc () = ws.openSettings()),
-             onHover = bar.hoverFooter("settings"),
+             onHover = hoverSets(bar.hoveredFooter, "settings", ""),
              width = 36, height = 36, shrink = 0, padding = 0, radius = 8,
              background = transparent, hoverBackground = threadHover,
              pressBackground = threadSelected):

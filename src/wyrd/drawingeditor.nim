@@ -2,7 +2,7 @@
 ## in its place, with the tools under it, and each change goes to its file.
 ## Expand opens the same drawing in a modal with more room and the shapes.
 
-import std/[math, options, strutils]
+import std/[math, options, sequtils, strutils]
 import limnen
 import ./[drawings, icons, log, store, theme, workspace]
 
@@ -92,19 +92,15 @@ proc change(e: DrawingEdit, drawing: Drawing) =
   e.history.record(e.drawing)
   e.show(drawing)
 
-proc undo(e: DrawingEdit) =
-  ## Undo and redo can change the order of the shapes, thus the selection
-  ## goes.
-  let before = e.history.undo(e.drawing)
-  if before.isSome:
-    e.selection = @[]
-    e.show(before.get)
+proc restore(e: DrawingEdit, drawing: Option[Drawing]) =
+  ## Shows a drawing of the history. It can have the shapes in another
+  ## order, thus the selection goes.
+  if drawing.isNone: return
+  e.selection = @[]
+  e.show(drawing.get)
 
-proc redo(e: DrawingEdit) =
-  let after = e.history.redo(e.drawing)
-  if after.isSome:
-    e.selection = @[]
-    e.show(after.get)
+proc undo(e: DrawingEdit) = e.restore(e.history.undo(e.drawing))
+proc redo(e: DrawingEdit) = e.restore(e.history.redo(e.drawing))
 
 proc expand(e: DrawingEdit) =
   e.inModal = true
@@ -130,11 +126,6 @@ method paint(g: DotGrid, list: var DrawList) =
       list.addRect(rect(p.x - dotRadius, p.y - dotRadius, 2 * dotRadius,
                         2 * dotRadius), g.color, radius = corners(dotRadius))
 
-proc hover(e: DrawingEdit, name: string): proc (inside: bool) =
-  result = proc (inside: bool) =
-    if inside: e.hovered = name
-    elif e.hovered == name: e.hovered = ""
-
 proc pick(e: DrawingEdit, tool: CanvasTool): proc () =
   result = proc () = e.tool = tool
 
@@ -151,27 +142,23 @@ proc chosen(e: DrawingEdit): seq[int] =
   for k in e.selection:
     if k in 0 ..< e.drawing.shapes.len: result.add k
 
+func sharedBy[T](values: openArray[T], fallback: T): T =
+  ## The value that all of `values` have, else `fallback`.
+  if values.len == 0: return fallback
+  for v in values:
+    if v != values[0]: return fallback
+  values[0]
+
 proc shownColor(e: DrawingEdit): Color =
   ## The color of the selected shapes when they share one, else the color
   ## of new shapes.
-  result = e.color
-  let chosen = e.chosen
-  if chosen.len == 0: return
-  let first = e.drawing.shapes[chosen[0]].color
-  for k in chosen:
-    if e.drawing.shapes[k].color != first: return
-  result = first
+  e.chosen.mapIt(e.drawing.shapes[it].color).sharedBy(e.color)
 
 proc shownWidth(e: DrawingEdit): float32 =
   ## The width of the lines of the selected shapes, as `shownColor` does.
-  result = e.width
-  var first = -1'f32
-  for k in e.chosen:
-    let shape = e.drawing.shapes[k]
-    if shape.kind == ShapeKind.Text: continue
-    if first < 0: first = shape.width
-    elif shape.width != first: return
-  if first >= 0: result = first
+  ## Text has no lines.
+  let lined = e.chosen.filterIt(e.drawing.shapes[it].kind != ShapeKind.Text)
+  lined.mapIt(e.drawing.shapes[it].width).sharedBy(e.width)
 
 proc pickColor(e: DrawingEdit, color: Color) =
   ## A color is for new shapes, and for the selected ones.
@@ -180,11 +167,13 @@ proc pickColor(e: DrawingEdit, color: Color) =
   if chosen.len > 0: e.change(e.drawing.withColor(chosen, color))
 
 proc pickWidth(e: DrawingEdit, width: float32) =
+  ## A width is for new shapes, and for the lines and the text of the
+  ## selected ones.
   e.width = width
   let chosen = e.chosen
-  if chosen.len > 0:
-    e.change(e.drawing.withWidth(chosen, width).withTextSize(chosen,
-                                                             e.textSize))
+  if chosen.len == 0: return
+  let wider = e.drawing.withWidth(chosen, width)
+  e.change(wider.withTextSize(chosen, e.textSize))
 
 proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
                 selected: bool, action: proc (), style: ToolStyle,
@@ -198,7 +187,8 @@ proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
               elif enabled: threadHover
               else: transparent
   gui:
-    Button(key = "tool:" & name, onClick = action, onHover = e.hover(name),
+    Button(key = "tool:" & name, onClick = action,
+           onHover = hoverSets(e.hovered, name, ""),
            width = style.size, height = style.size, shrink = 0, padding = 0,
            radius = style.radius,
            background = (if selected: surfaceActive else: transparent),
@@ -246,7 +236,7 @@ proc WidthButton(e: DrawingEdit, width: float32, style: ToolStyle): Widget =
               else: inkMuted
   gui:
     Button(key = "tool:" & name, onClick = (proc () = e.pickWidth(width)),
-           onHover = e.hover(name),
+           onHover = hoverSets(e.hovered, name, ""),
            width = style.size, height = style.size, shrink = 0, padding = 0,
            radius = style.radius,
            background = (if selected: surfaceActive else: transparent),
@@ -353,6 +343,17 @@ proc drawingCommands(e: DrawingEdit, done: proc (),
     for shape in shapeTools:
       result.add command($shape.tool, e.pick(shape.tool), shape.key)
 
+proc EditCanvas(e: DrawingEdit, key = "", grow = 0'f32,
+                resizable = false): Widget =
+  ## The canvas of both views. Each change goes into the history.
+  gui:
+    Canvas(key = key, grow = grow, resizable = resizable, autofocus = true,
+           drawing = e.drawing, tool = e.tool, color = e.color,
+           strokeWidth = e.width, font = e.font, textSize = e.textSize,
+           selection = e.selection,
+           onSelect = (proc (s: seq[int]) = e.selection = s),
+           onChange = proc (drawing: Drawing) = e.change(drawing))
+
 proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
   ## The drawing in its place in the note. The tools go under it, thus the
   ## drawing stays under the pointer when the edit starts. Escape, Done and
@@ -363,11 +364,7 @@ proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
            commands = e.drawingCommands(done) &
              command("Close drawing", done, shortcut"Escape")):
       Box(borderWidth = 1, borderColor = lineControl, radius = 6):
-        Canvas(drawing = e.drawing, tool = e.tool, color = e.color,
-               strokeWidth = e.width, resizable = true, autofocus = true,
-               font = e.font, textSize = e.textSize, selection = e.selection,
-               onSelect = (proc (s: seq[int]) = e.selection = s),
-               onChange = proc (drawing: Drawing) = e.change(drawing))
+        EditCanvas(e, resizable = true)
       InlineTools(e, done)
 
 proc DrawingEditor*(ws: Workspace): Widget =
@@ -388,11 +385,6 @@ proc DrawingEditor*(ws: Workspace): Widget =
             commands = e.drawingCommands(done, shapes = true)):
         DotGrid(color = rgba(255, 255, 255, 0.075), step = 22)
         Column(padding = insets(84, 48, 48, 48)):
-          Canvas(key = drawingKey, grow = 1, autofocus = true,
-                 drawing = e.drawing, tool = e.tool, color = e.color,
-                 strokeWidth = e.width, font = e.font,
-                 textSize = e.textSize, selection = e.selection,
-                 onSelect = (proc (s: seq[int]) = e.selection = s),
-                 onChange = proc (drawing: Drawing) = e.change(drawing))
+          EditCanvas(e, key = drawingKey, grow = 1)
         Column(padding = 16):
           ModalTools(e, done, drop, clear)

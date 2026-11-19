@@ -5,11 +5,6 @@
 import limnen
 import ./[icons, store, theme, workspace]
 
-proc hoverTab(ws: Workspace, id: NoteId): proc (inside: bool) =
-  result = proc (inside: bool) =
-    if inside: ws.view.hoveredTab = id
-    elif ws.view.hoveredTab == id: ws.view.hoveredTab = noNote
-
 proc Tab(ws: Workspace, note: Note): Widget =
   let id = note.id
   let selected = id == ws.current
@@ -21,7 +16,8 @@ proc Tab(ws: Workspace, note: Note): Widget =
         background = (if selected: bgBase elif hot: threadHover
                       else: transparent),
         borderWidth = (if selected: insets(1, 1, 0, 1) else: insets(0)),
-        borderColor = line, onHover = ws.hoverTab(id)):
+        borderColor = line,
+        onHover = hoverSets(ws.view.hoveredTab, id, noNote)):
       Button(onClick = (proc () = ws.open(id)),
              grow = 1, height = 36, justify = Start,
              padding = insets(0, 6, 0, 14), radius = 0,

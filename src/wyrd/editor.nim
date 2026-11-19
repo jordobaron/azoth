@@ -215,8 +215,8 @@ proc bodyLinks(ws: Workspace, id: NoteId,
     if not link.startsWith(taskScheme):
       ws.follow(link)
       return
-    var box = -1
-    discard parseInt(link, box, taskScheme.len)
+    var box: int
+    if parseInt(link, box, taskScheme.len) == 0: return
     let b = area.buffer
     let edit = toggleTask(b.text, box, b.caret, b.anchor)
     if edit.isSome: ws.apply(id, b, edit.get)
