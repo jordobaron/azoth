@@ -42,7 +42,8 @@ type
     tool*: CanvasTool
     color*: Color
     width*: float32
-      ## The width of new lines, as the note shows them. The text size
+      ## The width of new lines, in the units of the drawing. Thus a brush
+      ## draws the same line at any size of the picture. The text size
       ## follows it.
     noteScale*: float32 = 1
       ## The logical pixels of the note for each unit of the drawing.

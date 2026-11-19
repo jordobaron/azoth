@@ -305,10 +305,9 @@ suite "editor":
     ui.click(pictureBox().center)
     ui.frame()
     check abs(canvas().frame.w - width) < 0.5
-    # A width is the width that the note shows.
+    # A brush draws the same line at any size of the picture.
     drawStroke()
-    let page = ui.ws.view.drawing.drawing
-    check abs(page.shapes[^1].width * width / page.size.x - 4) < 0.01
+    check ui.ws.view.drawing.drawing.shapes[^1].width == 4
 
   test "Escape ends the edit, and the picture shows again":
     let path = dir / "attachments" / "d.svg"

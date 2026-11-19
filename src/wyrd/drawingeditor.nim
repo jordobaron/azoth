@@ -16,7 +16,7 @@ const
   drawingKey* = "drawing" ## The key of the drawing in the body.
   newDrawingSize* = vec2(580, 320)
     ## A little narrower than the text, thus a new drawing does not scale.
-  widths = [2'f32, 4, 8] ## The widths in the note, as the note shows them.
+  widths = [2'f32, 4, 8] ## In the units of the drawing.
   lineWidths = 1'f32 .. 16'f32 ## The range of the slider in the modal.
   shapeTools = [
     (tool: CanvasTool.Rectangle, icon: IconName.Rectangle, key: shortcut"R"),
@@ -119,14 +119,10 @@ proc pick(e: DrawingEdit, tool: CanvasTool): proc () =
 
 func toolName(tool: CanvasTool): string = toLowerAscii($tool)
 
-proc lineWidth(e: DrawingEdit): float32 =
-  ## The width of new lines in the units of the drawing.
-  e.width / e.noteScale
-
 proc textSize(e: DrawingEdit): float32 =
   ## The width also chooses the size of text: 2, 4 and 8 give 16, 20 and
-  ## 28 in the note.
-  (12 + 2 * e.width) / e.noteScale
+  ## 28.
+  12 + 2 * e.width
 
 proc chosen(e: DrawingEdit): seq[int] =
   ## The selected shapes, while the select tool is on.
@@ -147,12 +143,10 @@ proc shownColor(e: DrawingEdit): Color =
   e.chosen.mapIt(e.drawing.shapes[it].color).sharedBy(e.color)
 
 proc shownWidth(e: DrawingEdit): float32 =
-  ## The width of the lines of the selected shapes in the note, as
-  ## `shownColor` does. Text has no lines.
+  ## The width of the lines of the selected shapes, as `shownColor` does.
+  ## Text has no lines.
   let lined = e.chosen.filterIt(e.drawing.shapes[it].kind != ShapeKind.Text)
-  let inNote = lined.mapIt(
-    round(e.drawing.shapes[it].width * e.noteScale * 10) / 10)
-  inNote.sharedBy(e.width)
+  lined.mapIt(e.drawing.shapes[it].width).sharedBy(e.width)
 
 proc pickColor(e: DrawingEdit, color: Color) =
   ## A color is for new shapes, and for the selected ones.
@@ -166,7 +160,7 @@ proc pickWidth(e: DrawingEdit, width: float32, joins = "") =
   e.width = width
   let chosen = e.chosen
   if chosen.len == 0: return
-  let wider = e.drawing.withWidth(chosen, e.lineWidth)
+  let wider = e.drawing.withWidth(chosen, width)
   e.change(wider.withTextSize(chosen, e.textSize), joins)
 
 proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
@@ -237,8 +231,8 @@ proc WidthButton(e: DrawingEdit, width: float32, style: ToolStyle): Widget =
       Box(width = dot, height = dot, radius = dot / 2, background = color)
 
 proc WidthSlider(e: DrawingEdit): Widget =
-  ## The width in the note, with a dot of that size in the color of the
-  ## pen. A drag on the slider is one undo step.
+  ## The width of lines, with a dot of that size in the color of the pen.
+  ## A drag on the slider is one undo step.
   let width = e.shownWidth
   let dot = min(width + 2, lineWidths.b + 2)
   let joins = "width " & $e.chosen
@@ -359,7 +353,7 @@ proc EditCanvas(e: DrawingEdit, key = "", grow = 0'f32,
     Canvas(key = key, grow = grow, resizable = resizable, autofocus = true,
            dotColor = dotColor, drawing = e.drawing, tool = e.tool,
            color = e.color,
-           strokeWidth = e.lineWidth, font = e.font, textSize = e.textSize,
+           strokeWidth = e.width, font = e.font, textSize = e.textSize,
            pageScale = e.noteScale,
            selection = e.selection,
            onSelect = (proc (s: seq[int]) = e.selection = s),
