@@ -143,7 +143,8 @@ proc openFigure(ws: Workspace, id: NoteId,
       # An old drawing has no size. Its frame is the size of its picture.
       let framed = framed(drawing.get)
       let width = imageWidth(text, line)
-      let scale = if width > 0: width / framed.size.x else: 1
+      let scale = if width > 0 and framed.size.x > 0: width / framed.size.x
+                  else: 1
       ws.startDrawing(path, framed, id, scale = scale)
       return true
 

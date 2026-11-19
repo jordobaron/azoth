@@ -233,8 +233,9 @@ proc WidthButton(e: DrawingEdit, width: float32, style: ToolStyle): Widget =
 proc WidthSlider(e: DrawingEdit): Widget =
   ## The width of lines, with a dot of that size in the color of the pen.
   ## A drag on the slider is one undo step.
+  const room = lineWidths.b + 2 ## The largest dot.
   let width = e.shownWidth
-  let dot = min(width + 2, lineWidths.b + 2)
+  let dot = min(width + 2, room)
   let joins = "width " & $e.chosen
   gui:
     Row(key = "tool:width", align = Center, gap = 8, shrink = 0,
@@ -243,8 +244,7 @@ proc WidthSlider(e: DrawingEdit): Widget =
              step = 1, width = 96, height = 20, trackColor = lineStrong,
              fillColor = gilt, thumbColor = inkStrong,
              onChange = proc (value: float32) = e.pickWidth(value, joins))
-      Row(width = lineWidths.b + 2, height = lineWidths.b + 2,
-          justify = Center, align = Center):
+      Row(width = room, height = room, justify = Center, align = Center):
         Box(width = dot, height = dot, radius = dot / 2,
             background = e.shownColor)
 
@@ -352,9 +352,8 @@ proc EditCanvas(e: DrawingEdit, key = "", grow = 0'f32,
   gui:
     Canvas(key = key, grow = grow, resizable = resizable, autofocus = true,
            dotColor = dotColor, drawing = e.drawing, tool = e.tool,
-           color = e.color,
-           strokeWidth = e.width, font = e.font, textSize = e.textSize,
-           pageScale = e.noteScale,
+           color = e.color, strokeWidth = e.width, font = e.font,
+           textSize = e.textSize, pageScale = e.noteScale,
            selection = e.selection,
            onSelect = (proc (s: seq[int]) = e.selection = s),
            onChange = proc (drawing: Drawing) = e.change(drawing))
@@ -387,8 +386,7 @@ proc DrawingEditor*(ws: Workspace): Widget =
       Stack(width = percent(90), height = percent(88),
             maxWidth = modalSize.x, maxHeight = modalSize.y,
             background = bgBase, borderWidth = 1, borderColor = linePopover,
-            radius = 14,
-            shadows = popoverShadows,
+            radius = 14, shadows = popoverShadows,
             commands = e.drawingCommands(done, shapes = true)):
         Column(padding = insets(84, 48, 48, 48)):
           EditCanvas(e, key = drawingKey, grow = 1,

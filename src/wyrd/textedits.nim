@@ -346,8 +346,9 @@ func resizeImage*(text: string, first: int, width: float32,
   ## "![alt|600](target)" does. The selection keeps its place in the text.
   for line in parseLines(text):
     if line.first != first: continue
-    let size = text.imageSize(line)
-    if size.a < 0: return
+    let found = text.imageSize(line)
+    if found.isNone: return
+    let size = found.get
     let insert = "|" & $int(round(width))
     let delta = insert.len - size.len
     return some(TextEdit(first: size.a, stop: size.b + 1, insert: insert,

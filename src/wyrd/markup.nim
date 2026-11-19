@@ -572,29 +572,29 @@ func widthIn(size: string): float32 =
   ## The width of a size such as "600" or "600x400", else 0.
   let s = size.strip
   var width = 0
-  let digits = parseInt(s, width)
+  let digits = try: parseInt(s, width) except ValueError: 0
   if digits == 0 or width <= 0: return 0
   if digits < s.len and s[digits] notin {'x', 'X'}: return 0
   float32(width)
 
-func imageSize*(text: string, line: MdLine): Slice[int] =
+func imageSize*(text: string, line: MdLine): Option[Slice[int]] =
   ## The bytes of the size of an image line, as "|600" in
   ## "![alt|600](target)" or "![[target|600]]". Without a size, the empty
-  ## slice is where one goes. Gives -1 .. -2 for a line without an image.
-  result = -1 .. -2
+  ## slice is where one goes. Gives none for a line without an image.
   if text.imageTarget(line).len == 0: return
   let open = text.find("![", line.first)
   let wiki = text[open + 2] == '['
   let close = if wiki: text.find("]]", open) else: text.find("](", open)
   let pipe = text.rfind('|', open + 2, close - 1)
-  result = close .. close - 1
-  if pipe >= 0 and text[pipe + 1 ..< close].widthIn > 0:
-    result = pipe .. close - 1
+  let sized = pipe >= 0 and text[pipe + 1 ..< close].widthIn > 0
+  some((if sized: pipe else: close) .. close - 1)
 
 func imageWidth*(text: string, line: MdLine): float32 =
   ## The width that an image line gives its picture, else 0.
   let size = text.imageSize(line)
-  if size.len > 1: text[size.a + 1 .. size.b].widthIn else: 0
+  if size.isSome and size.get.len > 1:
+    text[size.get.a + 1 .. size.get.b].widthIn
+  else: 0
 
 proc addPicture(marks: var Marks, text: string, line: MdLine,
                 picture: Picture): bool =

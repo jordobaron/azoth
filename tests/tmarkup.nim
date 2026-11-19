@@ -222,6 +222,7 @@ suite "pictures":
     check width("![|120x80](cat.png)") == 120
     check width("![[cat.png|250]]") == 250
     check width("![a|b](cat.png)") == 0
+    check width("![|99999999999999999999](cat.png)") == 0
     check width("![cat](cat.png)") == 0
     check width("text") == 0
     proc pictures(target: string): Picture =
