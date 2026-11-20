@@ -197,9 +197,9 @@ Ctrl+Shift+D, or "New drawing" in the command palette, puts an empty
 drawing after the line of the caret, 580 by 320 px, and you draw on it in
 the note. Draw with the mouse: the pen draws, the eraser takes away each
 line that it touches, and the tools under the drawing pick one of five
-colors and three widths. Ctrl+Z and Ctrl+Shift+Z undo and redo, and P and
+colors and three widths. Ctrl+Z and Ctrl+Shift+Z undo and redo, and B and
 E pick the pen and the eraser. Drag the bottom edge to make the drawing
-taller or shorter.
+taller or shorter. In a narrow window the tools go onto more lines.
 
 Each line goes to the file at once. Escape, the check button or a click on
 the text ends the edit, and the drawing shows as a picture again. A new
@@ -213,6 +213,10 @@ a hidden block, thus other apps, such as Obsidian, GitHub and browsers,
 show it as a picture, and Wyrd can still edit it. A click on another
 picture shows its Markdown, as before. Drag a drawing that is not in edit
 to move it, as any picture.
+
+The copy button puts a copy of the drawing on the line after it, in a new
+file with the same size, and edits the copy with the same tools. Thus the
+next screen of a wireframe starts from the last one.
 
 | Keys | Action |
 | --- | --- |

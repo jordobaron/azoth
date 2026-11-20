@@ -147,6 +147,25 @@ suite "resizing pictures":
     check resized("![](c.png)\nab", 0, 300, caret = 13) ==
       "![|300](c.png)\nab|"
 
+suite "copying pictures":
+  proc copied(text: string, first: int, caret = 0): string =
+    let edit = copyImage(text, first, "copy.svg", caret, caret)
+    if edit.isNone: "none" else: text.applied(edit.get)
+
+  test "the copy goes on the next line, with the alt text and the size":
+    check copied("a\n![cat|300](cat.svg)\nb", 2) ==
+      "|a\n![cat|300](cat.svg)\n![cat|300](copy.svg)\nb"
+    check copied("![[cat.svg|90]]", 0) == "|![[cat.svg|90]]\n![[copy.svg|90]]"
+    check copied("![cat.svg](<cat.svg>)", 0) ==
+      "|![cat.svg](<cat.svg>)\n![cat.svg](<copy.svg>)"
+    check copied("a\nb", 2) == "none"
+
+  test "the caret keeps its place in the text":
+    check copied("![](c.svg)\nab", 0, caret = 10) ==
+      "![](c.svg)|\n![](copy.svg)\nab"
+    check copied("![](c.svg)\nab", 0, caret = 12) ==
+      "![](c.svg)\n![](copy.svg)\na|b"
+
 suite "moving lines":
   proc moved(text: string, first, target: int): string =
     let edit = moveLine(text, first, target)

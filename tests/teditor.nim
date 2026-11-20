@@ -279,7 +279,9 @@ suite "editor":
     var all: seq[Button]
     findAll(ui.last, all)
     for button in all:
-      if button.frame.y >= f.y + f.h: result.add button
+      let tool = button.key.startsWith("tool:") or
+        button.key.startsWith("color:")
+      if tool and button.frame.y >= f.y + f.h: result.add button
 
   proc shapes(path: string): int = readDrawing(path).get.shapes.len
 
@@ -411,6 +413,37 @@ suite "editor":
     ui.click(ui.last.withKey("tool:discard").frame.center)
     check not ui.ws.drawingOpen()
     check path.shapes == 2
+
+  test "Duplicate puts a copy on the next line and edits the copy":
+    let path = dir / "attachments" / "d.svg"
+    let box = editAt(path)
+    ui.ws.view.drawing.tool = CanvasTool.Pen
+    ui.click(ui.last.withKey("tool:duplicate").frame.center)
+    ui.frame()
+    let copy = ui.ws.view.drawing.path
+    check copy != path and copy.parentDir == path.parentDir
+    check body() == "x\n![](attachments/d.svg)\n![](attachments/" &
+      copy.extractFilename & ")\ny"
+    check ui.ws.view.drawing.tool == CanvasTool.Pen
+    check paint(ui.last).cmds.anyIt(it.kind == dcImage and it.rect == box)
+    check canvas().frame.y > box.y + box.h
+    drawStroke()
+    check copy.shapes == 2
+    check path.shapes == 1
+    ui.pressKey(Key.Escape)
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "x\n![](attachments/d.svg)\ny"
+
+  test "in a narrow window the tools go onto more lines":
+    ui.size = (640, 820)
+    discard editAt(dir / "attachments" / "d.svg")
+    let area = ui.ws.view.body.area.frame
+    let tools = toolButtons()
+    check tools.len == 16
+    for tool in tools:
+      check tool.frame.x >= area.x
+      check tool.frame.x + tool.frame.w <= area.x + area.w
+    check tools[^1].frame.y > tools[0].frame.y
 
   proc openModal(path: string) =
     discard editAt(path)
@@ -622,6 +655,16 @@ suite "editor":
     check abs(done.x - drop.x - step) < 0.01
     # The bar is over the paper, above the drawing.
     check done.y + done.h < canvas().frame.y
+
+  test "in a narrow window the bar of the modal goes onto more lines":
+    ui.size = (760, 820)
+    openModal(dir / "attachments" / "d.svg")
+    let first = ui.last.withKey("tool:select").frame
+    let done = ui.last.withKey("tool:done").frame
+    let paper = canvas().frame
+    check done.y > first.y + first.h
+    check done.x + done.w < paper.x + paper.w
+    check done.y + done.h < paper.y
 
   test "on a large screen, the bar of the modal stays narrow":
     ui.size = (2560, 1440)

@@ -127,6 +127,25 @@ proc newDrawing*(ws: Workspace) =
   except IOError, OSError:
     fail("make the drawing")
 
+proc duplicateDrawing(ws: Workspace, id: NoteId) =
+  ## Puts a copy of the drawing in edit on the line after it, in a new file,
+  ## and edits the copy.
+  let e = ws.inlineEdit(id)
+  if e.isNil or e.drawing.shapes.len == 0 or not ws.onScreen(id): return
+  let b = ws.view.body.area.buffer
+  for line in parseLines(b.text):
+    let target = imageTarget(b.text, line)
+    if target.len == 0 or ws.fileOf(target) != e.path: continue
+    try:
+      let (path, copy) = ws.newDrawingFile()
+      writeDrawing(path, e.drawing, e.font)
+      let edit = copyImage(b.text, line.first, copy, b.caret, b.anchor)
+      if edit.isSome: ws.apply(id, b, edit.get)
+      ws.editCopy(path)
+    except IOError, OSError:
+      fail("copy the drawing")
+    return
+
 proc openFigure(ws: Workspace, id: NoteId,
                 area: TextArea): proc (first: int): bool =
   ## A click on a drawing edits it in place. A click on another picture
@@ -264,7 +283,7 @@ proc Body(ws: Workspace, note: Note): Widget =
              focusSerial = request.serial, initialCaret = request.caret,
              onChange = (proc (s: string) = ws.setBody(id, s))):
       if not drawing.isNil:
-        InlineDrawing(ws, drawing)
+        InlineDrawing(ws, drawing, proc () = ws.duplicateDrawing(id))
   let area = TextArea(built)
   area.onKey = ws.bodyKeys(id, area)
   area.onLink = ws.bodyLinks(id, area)

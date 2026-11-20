@@ -354,3 +354,20 @@ func resizeImage*(text: string, first: int, width: float32,
     return some(TextEdit(first: size.a, stop: size.b + 1, insert: insert,
                          caret: caret.keptAt(size, delta),
                          anchor: anchor.keptAt(size, delta)))
+
+func copyImage*(text: string, first: int, target: string,
+                caret, anchor: int): Option[TextEdit] =
+  ## Puts a copy of the image line at byte `first` on the line after it,
+  ## with `target` in place of its own target. The copy keeps the alt text
+  ## and the size. The selection keeps its place in the text.
+  for line in parseLines(text):
+    if line.first != first: continue
+    let old = text.imageTarget(line)
+    if old.len == 0: return
+    let stop = line.stop
+    let source = text[line.first ..< stop]
+    let at = source.rfind(old)
+    let insert = "\n" & source[0 ..< at] & target & source[at + old.len .. ^1]
+    let kept = proc (p: int): int = (if p > stop: p + insert.len else: p)
+    return some(TextEdit(first: stop, stop: stop, insert: insert,
+                         caret: kept(caret), anchor: kept(anchor)))

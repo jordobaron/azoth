@@ -27,6 +27,9 @@ const
     (tool: CanvasTool.Text, icon: IconName.Text, key: shortcut"T")]
   modalBarWidth = 960'f32
     ## On a large screen, the bar keeps its tools near each other.
+  cellWidth = 48'f32
+    ## The widest column of the bar. A short line of a bar that wraps does
+    ## not spread its tools apart.
   modalSize = vec2(1400, 900)
     ## On a large screen, the modal does not magnify the drawing too much.
 
@@ -68,6 +71,16 @@ proc startDrawing*(ws: Workspace, path: string, drawing: Drawing,
   ws.view.drawing = DrawingEdit(path: path, drawing: drawing, noteId: noteId,
                                 color: ink, width: 4, noteScale: scale,
                                 onEmpty: onEmpty, font: ws.settings.bodyFont)
+
+proc editCopy*(ws: Workspace, path: string) =
+  ## Edits the copy at `path` of the drawing in place, with the same tools.
+  let e = ws.view.drawing
+  ws.startDrawing(path, e.drawing, e.noteId, scale = e.noteScale)
+  let copy = ws.view.drawing
+  copy.tool = e.tool
+  copy.color = e.color
+  copy.width = e.width
+  copy.textFont = e.textFont
 
 proc endDrawing*(ws: Workspace) =
   ## Ends the edit. The drawing in place saved each change.
@@ -285,43 +298,61 @@ proc TextTools(e: DrawingEdit, font: string,
       FontButton(e, "mono", monoFont, font, pick)
 
 proc Divider(): Widget =
+  ## A rule between two groups of tools. A line that wraps leaves it out.
   gui:
-    Row(padding = insets(0, 2), shrink = 0):
-      Box(width = 1, height = 20, background = lineControl)
+    Box(width = 1, height = 20, shrink = 0, background = lineControl,
+        separator = true)
 
-proc InlineTools(e: DrawingEdit, done: proc ()): Widget =
-  ## Select, pen and eraser, colors, widths, undo and redo, then expand and
-  ## done.
+proc InlineTools(e: DrawingEdit, done, duplicate: proc ()): Widget =
+  ## Select, pen and eraser, colors, widths, undo and redo, then duplicate,
+  ## expand and done. In a narrow note the groups go onto more lines.
   let style = inlineStyle
   gui:
-    Row(gap = 4, align = Center, shrink = 0):
-      PickTool(e, CanvasTool.Select, IconName.Pointer, style)
-      PickTool(e, CanvasTool.Pen, IconName.Pen, style)
-      PickTool(e, CanvasTool.Eraser, IconName.Eraser, style)
+    Row(width = percent(100), gap = 6, wrap = true, justify = Center,
+        align = Center, shrink = 0):
+      Row(gap = 4):
+        PickTool(e, CanvasTool.Select, IconName.Pointer, style)
+        PickTool(e, CanvasTool.Pen, IconName.Pen, style)
+        PickTool(e, CanvasTool.Eraser, IconName.Eraser, style)
       Divider()
-      for i, color in swatches:
-        Swatch(e, color, $i)
+      Row(gap = 4):
+        for i, color in swatches:
+          Swatch(e, color, $i)
       Divider()
-      for width in widths:
-        WidthButton(e, width, style)
+      Row(gap = 4):
+        for width in widths:
+          WidthButton(e, width, style)
       Divider()
-      ToolButton(e, "undo", IconName.Undo, false, proc () = e.undo(), style,
-                 enabled = e.history.canUndo)
-      ToolButton(e, "redo", IconName.Redo, false, proc () = e.redo(), style,
-                 enabled = e.history.canRedo)
+      Row(gap = 4):
+        ToolButton(e, "undo", IconName.Undo, false, proc () = e.undo(),
+                   style, enabled = e.history.canUndo)
+        ToolButton(e, "redo", IconName.Redo, false, proc () = e.redo(),
+                   style, enabled = e.history.canRedo)
       Divider()
-      ToolButton(e, "expand", IconName.Expand, false, proc () = e.expand(),
-                 style)
-      ToolButton(e, "done", IconName.Check, false, done, style)
+      Row(gap = 4):
+        ToolButton(e, "duplicate", IconName.Copy, false, duplicate, style,
+                   enabled = e.drawing.shapes.len > 0)
+        ToolButton(e, "expand", IconName.Expand, false, proc () = e.expand(),
+                   style)
+        ToolButton(e, "done", IconName.Check, false, done, style)
 
 proc Cell(): Widget =
-  ## A column of the bar in the modal. All columns have the same width.
+  ## A column of the bar in the modal. The columns of a line have the same
+  ## width, up to `cellWidth`.
   gui:
-    Row(grow = 1, justify = Center, align = Center)
+    Row(grow = 1, maxWidth = cellWidth, justify = Center, align = Center)
+
+proc Group(cells: int): Widget =
+  ## Cells that stay on one line of the bar. It grows as much as its cells.
+  ## Its padding parts the lines of a bar that wraps.
+  gui:
+    Row(grow = float32(cells), maxWidth = float32(cells) * cellWidth,
+        padding = insets(2, 0), align = Center)
 
 proc Separator(): Widget =
   gui:
-    Box(width = 1, height = 20, shrink = 0, background = linePopover)
+    Box(width = 1, height = 20, shrink = 0, background = linePopover,
+        separator = true)
 
 proc DoneButton(done: proc ()): Widget =
   let hover = lerp(gilt, surface4, 0.1)
@@ -332,36 +363,43 @@ proc DoneButton(done: proc ()): Widget =
       Icon(IconName.Check, 18, onAccent, stroke = 2.2)
 
 proc ModalTools(e: DrawingEdit, done, drop, clear: proc ()): Widget =
-  ## The bar over the top of the canvas, with the shapes too.
+  ## The bar above the canvas, with the shapes too. In a narrow window the
+  ## groups go onto more lines.
   let style = modalStyle
   gui:
-    Row(width = percent(100), maxWidth = modalBarWidth, align = Center,
-        padding = insets(5, 4), background = surface4, borderWidth = 1,
-        borderColor = linePopover, radius = 12, shadows = popoverShadows):
-      Cell: PickTool(e, CanvasTool.Select, IconName.Pointer, style)
-      Cell: PickTool(e, CanvasTool.Pen, IconName.Pen, style)
-      Cell: PickTool(e, CanvasTool.Eraser, IconName.Eraser, style)
+    Row(width = percent(100), maxWidth = modalBarWidth, wrap = true,
+        justify = Center, align = Center, shrink = 0, padding = insets(3, 4),
+        background = surface4, borderWidth = 1, borderColor = linePopover,
+        radius = 12, shadows = popoverShadows):
+      Group(3):
+        Cell: PickTool(e, CanvasTool.Select, IconName.Pointer, style)
+        Cell: PickTool(e, CanvasTool.Pen, IconName.Pen, style)
+        Cell: PickTool(e, CanvasTool.Eraser, IconName.Eraser, style)
       Separator()
-      for shape in shapeTools:
-        Cell: PickTool(e, shape.tool, shape.icon, style)
+      Group(shapeTools.len):
+        for shape in shapeTools:
+          Cell: PickTool(e, shape.tool, shape.icon, style)
       Separator()
-      for i, color in swatches:
-        Cell: ModalSwatch(e, color, $i)
+      Group(swatches.len):
+        for i, color in swatches:
+          Cell: ModalSwatch(e, color, $i)
       Separator()
       WidthSlider(e)
       Separator()
-      Cell:
-        ToolButton(e, "undo", IconName.Undo, false, proc () = e.undo(),
-                   style, enabled = e.history.canUndo)
-      Cell:
-        ToolButton(e, "redo", IconName.Redo, false, proc () = e.redo(),
-                   style, enabled = e.history.canRedo)
-      Cell:
-        ToolButton(e, "clear", IconName.Trash, false, clear, style,
-                   enabled = e.drawing.shapes.len > 0)
+      Group(3):
+        Cell:
+          ToolButton(e, "undo", IconName.Undo, false, proc () = e.undo(),
+                     style, enabled = e.history.canUndo)
+        Cell:
+          ToolButton(e, "redo", IconName.Redo, false, proc () = e.redo(),
+                     style, enabled = e.history.canRedo)
+        Cell:
+          ToolButton(e, "clear", IconName.Trash, false, clear, style,
+                     enabled = e.drawing.shapes.len > 0)
       Separator()
-      Cell: ToolButton(e, "discard", IconName.Close, false, drop, style)
-      Cell: DoneButton(done)
+      Group(2):
+        Cell: ToolButton(e, "discard", IconName.Close, false, drop, style)
+        Cell: DoneButton(done)
 
 proc drawingCommands(e: DrawingEdit, done: proc (),
                      shapes = false): seq[Command] =
@@ -398,7 +436,8 @@ proc EditCanvas(e: DrawingEdit, key = "", grow = 0'f32,
            onSelect = (proc (s: seq[int]) = e.selection = s),
            onChange = proc (drawing: Drawing) = e.change(drawing))
 
-proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
+proc InlineDrawing*(ws: Workspace, e: DrawingEdit,
+                    duplicate: proc ()): Widget =
   ## The drawing in its place in the note. The tools go under it, thus the
   ## drawing stays under the pointer when the edit starts. Escape, Done and
   ## a click outside of it end the edit.
@@ -409,11 +448,11 @@ proc InlineDrawing*(ws: Workspace, e: DrawingEdit): Widget =
              command("Close drawing", done, shortcut"Escape")):
       Box(borderWidth = 1, borderColor = lineControl, radius = 6):
         EditCanvas(e, resizable = true)
-      InlineTools(e, done)
+      InlineTools(e, done, duplicate)
 
 proc DrawingEditor*(ws: Workspace): Widget =
   ## The drawing in a modal, with dots on its page and the tools in a bar
-  ## over it. Escape and a click beside it save it too, thus it is not lost.
+  ## above it. Escape and a click beside it save it too, thus it is not lost.
   ## Discard is the only way out without a save.
   let e = ws.view.drawing
   let done = proc () = ws.closeModal(keep = true)
@@ -423,13 +462,12 @@ proc DrawingEditor*(ws: Workspace): Widget =
     if e.drawing.shapes.len > 0: e.change(Drawing(size: e.drawing.size))
   gui:
     Modal(onDismiss = done, background = rgba(0, 0, 0, 0.6)):
-      Stack(width = percent(90), height = percent(88),
-            maxWidth = modalSize.x, maxHeight = modalSize.y,
-            background = bgBase, borderWidth = 1, borderColor = linePopover,
-            radius = 14, shadows = popoverShadows,
-            commands = e.drawingCommands(done, shapes = true)):
-        Column(padding = insets(84, 48, 48, 48)):
+      Column(width = percent(90), height = percent(88),
+             maxWidth = modalSize.x, maxHeight = modalSize.y, padding = 16,
+             gap = 24, align = Center, background = bgBase, borderWidth = 1,
+             borderColor = linePopover, radius = 14, shadows = popoverShadows,
+             commands = e.drawingCommands(done, shapes = true)):
+        ModalTools(e, done, drop, clear)
+        Column(grow = 1, alignSelf = Stretch, padding = insets(0, 32, 32, 32)):
           EditCanvas(e, key = drawingKey, grow = 1,
                      dotColor = rgba(255, 255, 255, 0.075))
-        Column(padding = 16, align = Center):
-          ModalTools(e, done, drop, clear)
