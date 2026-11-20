@@ -90,7 +90,9 @@ Push a tag such as `v0.1.0` to make a draft release with the files, or run
 the workflow by hand to get them as artifacts. The scripts in `packaging/`
 do the packing, and `packaging/icon/` holds the icons of the design.
 `packaging/icon/hicolor` holds the Linux icon in each size, in the layout
-of the icon theme, with the SVG for the sizes between them.
+of the icon theme, with the SVG for the sizes between them. The SVG has
+round corners of its own, without a clip path, because some desktops
+draw SVG without clip paths.
 
 - **macOS:** `Wyrd-<version>-macos-arm64.dmg`, for Apple silicon and macOS
   14 or later. The app has the libraries of Homebrew in it. It has no
