@@ -89,6 +89,8 @@ builds leave it out.
 Push a tag such as `v0.1.0` to make a draft release with the files, or run
 the workflow by hand to get them as artifacts. The scripts in `packaging/`
 do the packing, and `packaging/icon/` holds the icons of the design.
+`packaging/icon/hicolor` holds the Linux icon in each size, in the layout
+of the icon theme, with the SVG for the sizes between them.
 
 - **macOS:** `Wyrd-<version>-macos-arm64.dmg`, for Apple silicon and macOS
   14 or later. The app has the libraries of Homebrew in it. It has no
@@ -271,5 +273,5 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   `limbourg-february-bottom.jpg` is 673×359 at (287, 763).
   `scribe.jpg` is a former sidebar image, not in use: a scribe from a scan
   of "The Art and Practice of Typography" on archive.org
-  (`artpracticeoftyp00gres`). `icon.png` is the 128 px icon of the set in
-  `packaging/icon`, for the About section.
+  (`artpracticeoftyp00gres`). `icon.png` is the 128 px icon of
+  `packaging/icon/wyrd.ico`, for the About section.

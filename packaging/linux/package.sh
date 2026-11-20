@@ -37,11 +37,17 @@ cp -r "$root/assets" "$appdir/usr/share/wyrd/assets"
 # does not see it. Give it the library.
 sqlite=$(ldconfig -p |
   awk '/libsqlite3\.so\.0 / && /x86-64/ { print $NF; exit }')
+# Each size of the icon, and the SVG for the others, thus no desktop shrinks
+# a large picture to a small one.
+icons=()
+for icon in "$root"/packaging/icon/hicolor/*/apps/wyrd.*; do
+  icons+=(--icon-file "$icon")
+done
 # The extraction lets the tool run without FUSE, as on a CI runner.
 APPIMAGE_EXTRACT_AND_RUN=1 OUTPUT="$dist/Wyrd-$version-x86_64.AppImage" \
   "$LINUXDEPLOY" --appdir "$appdir" \
   --executable "$appdir/usr/bin/wyrd" \
   --desktop-file "$root/packaging/linux/wyrd.desktop" \
-  --icon-file "$root/packaging/icon/wyrd.png" \
+  "${icons[@]}" \
   --library "$sqlite" \
   --output appimage
