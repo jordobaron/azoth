@@ -45,14 +45,21 @@ the top. `[[Folder/Title]]` names the folder. A link to a missing note
 makes it in the folder of the linking note, or in the folder that the link
 names.
 
-Wyrd keeps the recent folders, the tabs, the creation time of each note and
-the settings in SQLite, through the [Debby](https://github.com/treeform/debby) ORM, in
-`~/.local/state/wyrd/state.db` (`$XDG_STATE_HOME`). A save replaces the file
-of a note, so the file system forgets that time. For a note that Wyrd sees
-for the first time, it is the earlier of the birth time of the file and its
-last change. At the next start, the last folder opens with its tabs, and
-the folder of the open note shows its contents. On Windows, Debby needs
-`sqlite3_64.dll` next to the program.
+Each notes folder keeps its own data in a hidden `.wyrd` folder, as JSON,
+so a sync tool copies it with the notes:
+
+* `.wyrd/notes.json` has the creation time of each note. A save replaces
+  the file of a note, so the file system forgets that time. For a note
+  that Wyrd sees for the first time, it is the earlier of the birth time of
+  the file and its last change.
+* `.wyrd/settings.json` has the settings of the folder.
+
+Each device keeps the recent folders and the tabs of each folder in SQLite,
+through the [Debby](https://github.com/treeform/debby) ORM, in
+`~/.local/state/wyrd/state.db` (`$XDG_STATE_HOME`), or in
+`%LOCALAPPDATA%\Wyrd` on Windows. At the next start, the last folder opens
+with its tabs, and the folder of the open note shows its contents. On
+Windows, Debby needs `sqlite3_64.dll` next to the program.
 
 ## Settings
 
@@ -67,7 +74,7 @@ a new note puts the caret in its body, and the sidebar renames notes.
 About shows the version, and "Export logs" copies `wyrd.log` to the
 Downloads folder, with the date in its name. Wyrd writes the log in the
 folder of its state: what it opened and saved, and the errors that it
-lived with. The state keeps the settings.
+lived with. Each notes folder keeps its own settings.
 
 ## Running
 

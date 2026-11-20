@@ -45,14 +45,14 @@ suite "settings dialog":
     ui.pressKey(Key.Comma, {primaryModifier})
     check ui.ws.view.settings.open
 
-  test "the slider sets the size of the text, and the state keeps it":
+  test "the slider sets the size of the text, and the folder keeps it":
     showSettings()
     var sliders: seq[Slider]
     findAll(ui.last, sliders)
     let track = sliders[0].frame
     ui.click(vec2(track.x + track.w - 2, track.center.y))
     check ui.ws.settings.fontSize == maxFontSize
-    check ui.ws.state.loadSettings.fontSize == maxFontSize
+    check loadSettings(ui.ws.dir).fontSize == maxFontSize
     check "24px" in texts()
     ui.pressKey(Key.Escape)
     ui.ws.focusBody(ui.ws.current)
@@ -74,7 +74,7 @@ suite "settings dialog":
     ui.click(ui.pointOn("Font size"))
     ui.frame()
     check runsOf("2.5").len == 1
-    check ui.ws.state.loadSettings.lineHeight == 2.5
+    check loadSettings(ui.ws.dir).lineHeight == 2.5
 
   test "a typeface that the system does not have keeps the sans font":
     showSettings()
@@ -108,7 +108,7 @@ suite "settings dialog":
     showSettings()
     ui.click(center("display title"))
     check not ui.ws.settings.showTitle
-    check not ui.ws.state.loadSettings.showTitle
+    check not loadSettings(ui.ws.dir).showTitle
     ui.pressKey(Key.Escape)
     ui.frame()
     check runsOf("Hash maps").len == titles - 1

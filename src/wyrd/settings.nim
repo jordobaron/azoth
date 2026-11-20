@@ -1,9 +1,10 @@
 ## The settings of the editor: the size, the line height and the typeface
-## of the text, and the title above it. The state keeps them between runs.
+## of the text, and the title above it. Each notes folder keeps its own, in
+## ".wyrd/settings.json".
 
-import std/[math, strutils, tables]
+import std/[json, math, strutils, tables]
 import limnen
-import ./[state, theme]
+import ./[folderdata, theme]
 
 type
   EditorWidth* {.pure.} = enum
@@ -36,25 +37,38 @@ func parsedIn*(text: string, low, high: float32): float32 =
   except ValueError:
     NaN
 
-proc loadSettings*(s: State): EditorSettings =
+const settingsFile = "settings.json"
+
+func numberIn(node: JsonNode, low, high: float32): float32 =
+  ## The number in `node` when it is in the range, else NaN.
+  if node.isNil or node.kind notin {JInt, JFloat}: return NaN
+  let value = float32(node.getFloat)
+  if value >= low and value <= high: value else: NaN
+
+func settingsOf*(saved: JsonNode): EditorSettings =
   ## A saved value that is not valid keeps the default.
   result = EditorSettings()
-  let saved = s.settings
-  let size = saved.getOrDefault("fontSize").parsedIn(minFontSize, maxFontSize)
+  let size = saved{"fontSize"}.numberIn(minFontSize, maxFontSize)
   if not size.isNaN: result.fontSize = size
-  let height = saved.getOrDefault("lineHeight").parsedIn(minLineHeight,
-                                                         maxLineHeight)
+  let height = saved{"lineHeight"}.numberIn(minLineHeight, maxLineHeight)
   if not height.isNaN: result.lineHeight = height
-  result.typeface = saved.getOrDefault("typeface")
-  result.showTitle = saved.getOrDefault("showTitle") != "false"
-  result.width = parseEnum(saved.getOrDefault("width"), EditorWidth.Normal)
+  result.typeface = saved{"typeface"}.getStr
+  let title = saved{"showTitle"}
+  if not title.isNil and title.kind == JBool: result.showTitle = title.getBool
+  result.width = parseEnum(saved{"width"}.getStr, EditorWidth.Normal)
 
-proc saveSettings*(s: State, settings: EditorSettings) =
-  s.saveSetting("fontSize", $settings.fontSize)
-  s.saveSetting("lineHeight", $settings.lineHeight)
-  s.saveSetting("typeface", settings.typeface)
-  s.saveSetting("showTitle", $settings.showTitle)
-  s.saveSetting("width", $settings.width)
+proc `%`*(settings: EditorSettings): JsonNode =
+  %*{"fontSize": settings.fontSize, "lineHeight": settings.lineHeight,
+     "typeface": settings.typeface, "showTitle": settings.showTitle,
+     "width": $settings.width}
+
+proc loadSettings*(dir: string): EditorSettings =
+  ## The settings of the notes folder `dir`. A folder without them gives
+  ## the defaults.
+  settingsOf(readData(dir, settingsFile))
+
+proc saveSettings*(dir: string, settings: EditorSettings) =
+  writeData(dir, settingsFile, %settings)
 
 proc bodyFont*(settings: EditorSettings): string =
   ## The family of the text of the notes.

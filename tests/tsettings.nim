@@ -1,11 +1,16 @@
-import std/[math, unittest]
+import std/[json, math, os, unittest]
 import limnen
-import wyrd/[settings, state, theme]
+import wyrd/[folderdata, settings, theme]
+
+let dir = getTempDir() / "wyrd-tsettings"
 
 suite "settings":
-  test "the defaults hold until a change, and a change persists":
-    let s = openState(":memory:")
-    let fresh = s.loadSettings
+  setup:
+    removeDir(dir)
+    createDir(dir)
+
+  test "the defaults hold until a change, and the folder keeps a change":
+    let fresh = loadSettings(dir)
     check fresh.fontSize == bodySize
     check fresh.lineHeight == bodyLineHeight
     check fresh.typeface == ""
@@ -14,15 +19,18 @@ suite "settings":
     let changed = EditorSettings(fontSize: 20, lineHeight: 2.25,
                                  typeface: "Georgia", showTitle: false,
                                  width: EditorWidth.Wide)
-    s.saveSettings(changed)
-    check s.loadSettings == changed
+    saveSettings(dir, changed)
+    check fileExists(dir / dataDir / "settings.json")
+    check loadSettings(dir) == changed
+    check loadSettings(dir / "other") == EditorSettings()
 
-  test "a saved value outside of its range keeps the default":
-    let s = openState(":memory:")
-    s.saveSetting("fontSize", "99")
-    s.saveSetting("lineHeight", "tall")
-    check s.loadSettings.fontSize == bodySize
-    check s.loadSettings.lineHeight == bodyLineHeight
+  test "a saved value that is not valid keeps the default":
+    let saved = settingsOf(%*{"fontSize": 99, "lineHeight": "tall",
+                              "showTitle": "no", "width": "Huge"})
+    check saved == EditorSettings()
+    createDir(dir / dataDir)
+    writeFile(dir / dataDir / "settings.json", "{\"fontSize\": ")
+    check loadSettings(dir) == EditorSettings()
 
   test "a number reads only inside its range":
     check " 1.5 ".parsedIn(1, 3) == 1.5
@@ -42,9 +50,6 @@ suite "settings":
     check EditorSettings(width: EditorWidth.Wide).textWidth ==
       px(wideReadingWidth)
     check EditorSettings(width: EditorWidth.Full).textWidth == percent(100)
-    let s = openState(":memory:")
-    s.saveSetting("width", "Huge")
-    check s.loadSettings.width == EditorWidth.Normal
 
   test "the text scale follows the size against the design":
     check EditorSettings().textScale == 1

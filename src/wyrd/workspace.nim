@@ -1,11 +1,12 @@
 ## The state of the app: the folder, its notes, the open tabs and the
 ## requests to move the focus in a note. The view reads it, and the event
-## handlers change it through the procs here. The folders and the tabs
-## persist in the `State`.
+## handlers change it through the procs here. The recent folders and the
+## tabs persist in the `State` of the device. The creation times of the
+## notes and the settings persist in the folder, through `folderdata`.
 
 import std/[algorithm, options, os, sequtils, sets, strutils, tables, times]
 import limnen
-import ./[folders, log, settings, state, store, view]
+import ./[folderdata, folders, log, settings, state, store, view]
 
 export settings, view
 
@@ -40,7 +41,9 @@ type
       ## The note whose title the user types, or `noNote`. Its file keeps
       ## the old name until the edit ends.
     query*: string ## The text of the search field.
-    settings*: EditorSettings
+    settings*: EditorSettings ## The settings of the open folder.
+    created: Table[string, int64]
+      ## The creation times in the folder, as `keepCreated` wrote them last.
     focus*: FocusRequest
     view*: View ## The menus, the inputs and the drawing in edit.
     shown: NoteId ## The note that `showCurrent` read last.
@@ -52,6 +55,19 @@ proc openNewest(ws: Workspace, count: int) =
   let newest = ws.notes.sortedByIt(-it.modified.toUnixFloat)
   for note in newest[0 ..< min(count, newest.len)]: ws.tabs.add note.id
   if ws.tabs.len > 0: ws.current = ws.tabs[0]
+
+proc keepCreated(ws: Workspace) =
+  ## Writes the creation times of the notes into the folder when they
+  ## changed, after a note came, went or got a new key. The notes keep the
+  ## times as the folder does, to the millisecond.
+  if ws.dir.len == 0: return
+  var times: Table[string, int64]
+  for note in ws.notes.mitems:
+    times[note.key] = note.created.milliseconds
+    note.created = timeOf(times[note.key])
+  if times == ws.created: return
+  writeCreated(ws.dir, times)
+  ws.created = times
 
 func find(ws: Workspace, id: NoteId): int =
   for i, note in ws.notes:
@@ -155,8 +171,7 @@ proc saveNow(ws: Workspace, i: int, keepName = false) =
   info("saved " & ws.notes[i].path & ", " & $ws.notes[i].body.len & " bytes")
   # A new title renames the file, and the note keeps its creation time.
   if rename and before.len > 0 and before != ws.notes[i].title:
-    ws.state.noteRenamed(ws.dir, joinFolder(ws.notes[i].folder, before),
-                         ws.notes[i].key)
+    ws.keepCreated()
 
 proc keepBoth(ws: Workspace, i: int) =
   ## The file of the note changed outside Wyrd after Wyrd read it. The note
@@ -177,7 +192,7 @@ proc keepBoth(ws: Workspace, i: int) =
   ws.notes.add Note(id: id, title: title, folder: folder, body: mine,
                     loaded: true, dirty: true, modified: now, created: now)
   ws.saveNow(ws.notes.high)
-  ws.state.noteCreated(ws.dir, ws.notes[^1].key, now.toUnixFloat)
+  ws.keepCreated()
   let tab = ws.tabs.find(ws.notes[i].id)
   ws.tabs.insert(id, if tab < 0: ws.tabs.len else: tab + 1)
 
@@ -337,7 +352,7 @@ proc newNote*(ws: Workspace, title = "Untitled", folder = "") =
                     folder: folder, loaded: true, dirty: true,
                     modified: now, created: now)
   ws.saveNow(ws.notes.high)
-  ws.state.noteCreated(ws.dir, ws.notes[^1].key, now.toUnixFloat)
+  ws.keepCreated()
   ws.reveal(folder)
   ws.open(id)
   ws.focusTitle(id)
@@ -371,10 +386,9 @@ proc renameNote*(ws: Workspace, id: NoteId, title: string) =
     ws.notes[i].title = title
     ws.saveNow(i)
     return
-  let before = ws.notes[i].key
   try:
     ws.notes[i].rename(title, ws.dir)
-    ws.state.noteRenamed(ws.dir, before, ws.notes[i].key)
+    ws.keepCreated()
   except IOError, OSError:
     fail("rename " & ws.notes[i].title)
 
@@ -390,9 +404,9 @@ proc deleteNote*(ws: Workspace, id: NoteId) =
   except IOError, OSError:
     fail("delete " & ws.notes[i].title)
     return
-  ws.state.noteDeleted(ws.dir, ws.notes[i].key)
   ws.close(id)
   ws.notes.delete(ws.find(id))
+  ws.keepCreated()
 
 proc newFolder*(ws: Workspace, parent: string,
                 name = "Untitled folder"): string =
@@ -419,11 +433,10 @@ proc relocate(ws: Workspace, before, after: string) =
   ws.expanded = expanded
   for note in ws.notes.mitems:
     if not note.folder.isInside(before): continue
-    let key = note.key
     note.folder = note.folder.moved(before, after)
     if note.path.len > 0:
       note.path = ws.dir / note.folder / note.path.extractFilename
-    ws.state.noteRenamed(ws.dir, key, note.key)
+  ws.keepCreated()
 
 proc moveFolderTo(ws: Workspace, folder, target: string) =
   try:
@@ -463,7 +476,6 @@ proc moveNote*(ws: Workspace, id: NoteId, folder: string) =
   if ws.notes[i].dirty: return
   let title = ws.notes.uniqueTitle(ws.notes[i].title, id, folder)
   let path = ws.dir / folder / title & ".md"
-  let before = ws.notes[i].key
   try:
     if fileExists(ws.notes[i].path): moveFile(ws.notes[i].path, path)
   except IOError, OSError:
@@ -472,7 +484,7 @@ proc moveNote*(ws: Workspace, id: NoteId, folder: string) =
   ws.notes[i].folder = folder
   ws.notes[i].title = title
   ws.notes[i].path = path
-  ws.state.noteRenamed(ws.dir, before, ws.notes[i].key)
+  ws.keepCreated()
   ws.reveal(folder)
 
 func notesInside*(ws: Workspace, folder: string): int =
@@ -495,12 +507,11 @@ proc deleteFolder*(ws: Workspace, folder: string) =
     return
   var gone: seq[NoteId]
   for note in ws.notes:
-    if note.folder.isInside(folder):
-      ws.state.noteDeleted(ws.dir, note.key)
-      gone.add note.id
+    if note.folder.isInside(folder): gone.add note.id
   for id in gone:
     ws.close(id)
     ws.notes.delete(ws.find(id))
+  ws.keepCreated()
   ws.subfolders.keepItIf(not it.isInside(folder))
   var expanded: HashSet[string]
   for path in ws.expanded:
@@ -535,8 +546,8 @@ proc openFolder*(ws: Workspace, dir: string) =
     return
   ws.saveAll()
   ws.dir = dir
-  # A folder that the state does not know yet has no saved tabs. The
-  # records of its notes need it in the state.
+  ws.settings = loadSettings(dir)
+  # A folder that the state does not know yet has no saved tabs.
   let saved = ws.state.savedTabs(dir)
   ws.state.touchFolder(dir)
   let listing = readFolder(dir)
@@ -545,11 +556,11 @@ proc openFolder*(ws: Workspace, dir: string) =
   ws.subfolders = listing.folders
   ws.expanded.clear()
   ws.shown = noNote
-  var found: seq[tuple[key: string, at: float64]]
-  for note in ws.notes: found.add (note.key, note.created.toUnixFloat)
-  let created = ws.state.createdTimes(dir, found)
+  # A note that the folder does not know yet keeps the time of its file.
+  ws.created = readCreated(dir)
   for note in ws.notes.mitems:
-    note.created = fromUnixFloat(created[note.key])
+    if note.key in ws.created: note.created = timeOf(ws.created[note.key])
+  ws.keepCreated()
   ws.nextId = ws.notes.len
   ws.query = ""
   if saved.isSome: ws.restoreTabs(saved.get)
@@ -560,15 +571,15 @@ proc openFolder*(ws: Workspace, dir: string) =
   ws.state.saveTabs(dir, ws.saved)
 
 proc saveSettings*(ws: Workspace) =
-  ## Keeps the settings for the next start.
-  ws.state.saveSettings(ws.settings)
+  ## Keeps the settings in the open folder. Without one, they last until
+  ## the end of the run.
+  if ws.dir.len > 0: saveSettings(ws.dir, ws.settings)
 
 proc newWorkspace*(state: State): Workspace =
   ## Opens the newest of the recent folders that still exist. Without one,
   ## no folder is open.
   result = Workspace(current: noNote, shown: noNote, titleEdit: noNote,
-                     state: state, view: newView(),
-                     settings: state.loadSettings)
+                     state: state, view: newView())
   for path in state.recentFolders:
     if dirExists(path): result.folders.add path
   if result.folders.len > 0: result.openFolder(result.folders[0])

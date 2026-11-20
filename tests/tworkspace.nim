@@ -294,6 +294,23 @@ suite "folders":
     check ws.titles == @["Hash maps", "Reading list"]
     check ws.folders == @[dir, other]
 
+  test "the creation times and the settings go with the folder":
+    let ws = newWorkspace(opened())
+    ws.openFolder(dir)
+    ws.newNote("Fresh")
+    let created = ws.note(ws.current).created
+    ws.settings.fontSize = 20
+    ws.saveSettings()
+    ws.openFolder(other / "")
+    check ws.settings == EditorSettings()
+    # Another device has a state of its own.
+    let device = newWorkspace(openState(":memory:"))
+    device.openFolder(dir)
+    check device.note(device.findKey("Fresh")).created == created
+    check device.settings.fontSize == 20
+    check ".wyrd" notin device.subfolders
+    check fileExists(dir / ".wyrd" / "notes.json")
+
   test "a renamed note keeps its tab":
     let ws = newWorkspace(opened())
     ws.openFolder(dir)
