@@ -501,26 +501,31 @@ suite "editor":
     check shapes[^1].kind == ShapeKind.Text and shapes[^1].text == "Menu"
     check readFile(path).count("<path") > shapes.len
 
-  test "new text takes the font of its button, and so does selected text":
+  test "the fonts over the text in edit change all of it, and new text":
     let path = dir / "attachments" / "d.svg"
     openModal(path)
-    ui.click(ui.last.withKey("tool:font mono").frame.center)
-    check ui.ws.view.drawing.textFont == monoFont
+    check ui.last.withKey("tool:font mono").isNil
     ui.ws.view.drawing.tool = CanvasTool.Text
     ui.frame()
     let f = canvas().frame
     let at = f.pos + vec2(f.w * 0.2, f.h * 0.2)
     ui.click(at)
-    ui.typeText("Code")
+    ui.typeText("Co")
+    ui.click(ui.last.withKey("tool:font mono").frame.center)
+    # The click keeps the edit open.
+    ui.typeText("de")
     ui.pressKey(Key.Escape)
     ui.frame()
+    check canvas().drawing.shapes[^1].text == "Code"
     check canvas().drawing.shapes[^1].font == monoFont
+    check ui.ws.view.drawing.textFont == monoFont
     ui.pressKey(Key.V)
     ui.typeText("v")
-    ui.click(at + vec2(4, 2))
-    check ui.ws.view.drawing.selection.len == 1
+    doubleClick(at + vec2(4, 2))
     ui.click(ui.last.withKey("tool:font sans").frame.center)
+    ui.pressKey(Key.Escape)
     ui.frame()
+    check canvas().drawing.shapes[^1].text == "Code"
     check canvas().drawing.shapes[^1].font == ""
     check ui.ws.view.drawing.textFont == ""
 

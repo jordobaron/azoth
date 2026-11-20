@@ -36,6 +36,8 @@ let
                           selectedInk: inkStrong)
   modalStyle = ToolStyle(size: 34, radius: 8, iconSize: 18,
                          selectedInk: gilt)
+  textToolStyle = ToolStyle(size: 28, radius: 6, iconSize: 16,
+                            selectedInk: gilt)
 
 proc drawingOpen*(ws: Workspace): bool = not ws.view.drawing.isNil
 
@@ -137,11 +139,6 @@ func sharedBy[T](values: openArray[T], fallback: T): T =
     if v != values[0]: return fallback
   values[0]
 
-proc worded(e: DrawingEdit): seq[int] =
-  ## The selected shapes with text: text, and boxes with a label.
-  e.chosen.filterIt(e.drawing.shapes[it].kind == ShapeKind.Text or
-                    e.drawing.shapes[it].text.len > 0)
-
 proc shownColor(e: DrawingEdit): Color =
   ## The color of the selected shapes when they share one, else the color
   ## of new shapes.
@@ -152,17 +149,6 @@ proc shownWidth(e: DrawingEdit): float32 =
   ## Text has no lines.
   let lined = e.chosen.filterIt(e.drawing.shapes[it].kind != ShapeKind.Text)
   lined.mapIt(e.drawing.shapes[it].width).sharedBy(e.width)
-
-proc shownFont(e: DrawingEdit): string =
-  ## The font of the selected text, as `shownColor` does.
-  e.worded.mapIt(e.drawing.shapes[it].font).sharedBy(e.textFont)
-
-proc pickFont(e: DrawingEdit, font: string) =
-  ## A font is for new text, and for the selected text.
-  e.textFont = font
-  let worded = e.worded
-  if worded.len > 0:
-    e.change(e.drawing.withFont(worded, font, fallback = e.font))
 
 proc pickColor(e: DrawingEdit, color: Color) =
   ## A color is for new shapes, and for the selected ones.
@@ -264,26 +250,42 @@ proc WidthSlider(e: DrawingEdit): Widget =
         Box(width = dot, height = dot, radius = dot / 2,
             background = e.shownColor)
 
-proc FontButton(e: DrawingEdit, name, font: string): Widget =
+proc FontButton(e: DrawingEdit, name, font, shown: string,
+                pick: proc (font: string)): Widget =
   ## "Aa" for the font of the notes, which `font` empty gives, and code
-  ## marks for the mono font.
-  let selected = e.shownFont == font
+  ## marks for the mono font. The font is for the text in edit, and for new
+  ## text after it.
+  let style = textToolStyle
+  let selected = shown == font
   let key = "font " & name
-  let color = if selected: gilt
+  let color = if selected: style.selectedInk
               elif e.hovered == key: inkStrong
               else: inkMuted
+  let choose = proc () =
+    pick(font)
+    e.textFont = font
   gui:
-    Button(key = "tool:" & key, onClick = (proc () = e.pickFont(font)),
+    Button(key = "tool:" & key, onClick = choose,
            onHover = hoverSets(e.hovered, key, ""),
-           width = modalStyle.size, height = modalStyle.size, shrink = 0,
-           padding = 0, radius = modalStyle.radius,
+           width = style.size, height = style.size, shrink = 0,
+           padding = 0, radius = style.radius,
            background = (if selected: surfaceActive else: transparent),
            hoverBackground = (if selected: surfaceActive else: threadHover),
            pressBackground = surfaceActive):
       if font.len == 0:
-        Text(text = "Aa", size = 14, color = color, font = e.font)
+        Text(text = "Aa", size = 13, color = color, font = e.font)
       else:
-        Icon(IconName.Code, modalStyle.iconSize, color)
+        Icon(IconName.Code, style.iconSize, color)
+
+proc TextTools(e: DrawingEdit, font: string,
+               pick: proc (font: string)): Widget =
+  ## The fonts, over the text in edit. `font` is its font.
+  gui:
+    Row(gap = 2, padding = 3, align = Center, background = surface4,
+        borderWidth = 1, borderColor = linePopover, radius = 9,
+        shadows = popoverShadows):
+      FontButton(e, "sans", "", font, pick)
+      FontButton(e, "mono", monoFont, font, pick)
 
 proc Divider(): Widget =
   gui:
@@ -351,9 +353,6 @@ proc ModalTools(e: DrawingEdit, done, drop, clear: proc ()): Widget =
       Separator()
       WidthSlider(e)
       Separator()
-      Cell: FontButton(e, "sans", "")
-      Cell: FontButton(e, "mono", monoFont)
-      Separator()
       Cell:
         ToolButton(e, "undo", IconName.Undo, false, proc () = e.undo(),
                    style, enabled = e.history.canUndo)
@@ -394,6 +393,9 @@ proc EditCanvas(e: DrawingEdit, key = "", grow = 0'f32,
            dotColor = dotColor, drawing = e.drawing, tool = e.tool,
            color = e.color, strokeWidth = e.width, font = e.font,
            newTextFont = e.textFont,
+           textTools = (proc (font: string,
+                              pick: proc (font: string)): Widget =
+             TextTools(e, font, pick)),
            textSize = e.textSize, pageScale = e.noteScale,
            selection = e.selection,
            onSelect = (proc (s: seq[int]) = e.selection = s),
