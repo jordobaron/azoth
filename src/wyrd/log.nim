@@ -40,7 +40,7 @@ proc warn*(message: string) =
   logLine "[wyrd] ", message
 
 proc fail*(action: string) =
-  ## Reports the exception that is handled now, as "cannot <action>: why".
+  ## Reports the exception of the `except` branch, as "cannot <action>: why".
   warn("cannot " & action & ": " & getCurrentExceptionMsg())
 
 proc downloadsDir*(): string =

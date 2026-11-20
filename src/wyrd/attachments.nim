@@ -9,7 +9,7 @@ export attachmentsDir
 
 const pictureTypes = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg"]
 
-func isPicture*(path: string): bool =
+func isPicture(path: string): bool =
   path.splitFile.ext.toLowerAscii in pictureTypes
 
 func linkTarget*(path: string): string =
@@ -76,7 +76,7 @@ proc attachPasted*(ws: Workspace, data, extension: string): string =
   except IOError, OSError:
     fail("keep the pasted picture")
 
-func isWebLink*(path: string): bool =
+func isWebLink(path: string): bool =
   let lower = path.toLowerAscii
   lower.startsWith("http://") or lower.startsWith("https://")
 

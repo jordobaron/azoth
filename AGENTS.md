@@ -9,20 +9,35 @@ module layout.
 - `nimble run`: build and start Wyrd. `nimble run -d:dev` also shows the
   frame times in a corner.
 - `nimble test`: run all tests. They must pass before work is done.
-- `nimble lint`: check line widths, tabs, spaces at line ends and commas
-  between parameters. It must pass too.
+- `nimble lint`: check the rules that a tool can check, with the lint of
+  Limnen: the layout, the length of comments, words of time in comments,
+  `return result` and `except` of all errors. It must pass too.
 
 Wyrd builds against the Limnen checkout next to it (`../limnen`), through
 `nimble.develop`. A change in Limnen needs its own tests in Limnen.
 
-## Code quality
+## Rules
 
-The rules of `../limnen/AGENTS.md` apply here too: readable code over
-comments, comments in ASD-STE100, NEP1 style, a test for each feature and
-no compiler warnings. `config.nims` makes style mistakes, unused symbols
-and unused imports into errors.
+The rules of Limnen apply here too. Read the files that the task needs
+before you write code:
+
+| Task | Read |
+| --- | --- |
+| Any code | `../limnen/agents/style.md`, `../limnen/agents/comments.md`, `../limnen/agents/clean-code.md` |
+| A comment or a doc comment | `../limnen/agents/comments.md` |
+| A test | `../limnen/agents/project.md` and the notes below |
+| A review or an audit of the code | all of them |
+
+`config.nims` makes style mistakes, unused symbols and unused imports into
+errors. Wyrd is an app, thus it exports only what another of its modules
+uses.
+
+## Notes for Wyrd
 
 - The tests drive the whole app offscreen through `tests/ui.nim`. They
   never open a window.
 - Tests that touch the trash set `XDG_DATA_HOME` to a folder of their own.
 - The SQLite state of a test is `openState(":memory:")`.
+- The data that goes with a notes folder, such as the creation times and
+  the settings, is JSON in its `.wyrd` folder, through `folderdata`. Only
+  the state of the device, the recent folders and the tabs, is in SQLite.

@@ -1,7 +1,7 @@
-## The edits that keys make in the Markdown of a note: Enter continues a
-## list or closes a fence, Tab indents, the primary modifier with B, I or U
-## formats, and Alt with an arrow moves lines. Each edit is a `TextEdit`
-## that the editor applies as one undo step.
+## The edits that keys make in the Markdown of a note. Enter continues a list or
+## closes a fence, and Tab indents. The primary modifier with B, I or U formats,
+## and Alt with an arrow moves lines. Each edit is a `TextEdit` that the editor
+## applies as one undo step.
 
 import std/[math, options, parseutils, strutils]
 import limnen/core/textmarks
@@ -294,10 +294,10 @@ func formatEdit*(text: string, low, high: int,
   some edit
 
 func moveLine*(text: string, first, target: int): Option[TextEdit] =
-  ## Moves the line that starts at byte `first` to before the line that
-  ## starts at byte `target`, or to the end at the length of the text, as
-  ## one edit. The caret goes to the end of the line above it, thus the
-  ## view stays at the drop. Gives none when nothing moves.
+  ## Moves the line at byte `first` to before the line at byte `target`, as one
+  ## edit. A `target` at the length of the text is the end. The caret goes to
+  ## the end of the line above it, thus the view stays at the drop. Gives none
+  ## when nothing moves.
   let stop = lineEnd(text, first)
   let next = min(stop + 1, text.len)
   if first < 0 or target < 0 or target > text.len or

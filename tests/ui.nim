@@ -1,6 +1,6 @@
-## Drives the app in tests through the `TestUi` of Limnen: it renders
-## frames offscreen at the size of the window and sends input events, as
-## the runtime does.
+## Drives the app in tests through the `TestUi` of Limnen. It renders frames
+## offscreen at the size of the window, and sends input events as the runtime
+## does.
 
 import std/os
 import limnen

@@ -423,7 +423,7 @@ func moved(path, before, after: string): string =
   after & path[before.len .. ^1]
 
 proc relocate(ws: Workspace, before, after: string) =
-  ## The folder `before` and its contents are at `after` on disk now.
+  ## Follows a move of the folder `before` and its contents to `after` on disk.
   for path in ws.subfolders.mitems:
     if path.isInside(before): path = path.moved(before, after)
   var expanded: HashSet[string]

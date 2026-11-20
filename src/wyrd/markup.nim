@@ -352,7 +352,7 @@ proc add(marks: var Marks, mark: TextMark) =
   ## Joins a mark to the one before it when they touch and look the same.
   if mark.stop <= mark.first: return
   if marks.found.text.len > 0:
-    var last = marks.found.text[^1]
+    let last = marks.found.text[^1]
     if last.stop == mark.first:
       var same = mark
       same.first = last.first
@@ -414,7 +414,7 @@ proc addInline(marks: var Marks, text: string, line: MdLine) =
   for k, cell in inline.cells:
     var mark: TextMark
     if cell.element >= 0:
-      # The markup also shows while the caret is just after the element.
+      # The markup also shows while the caret is directly after the element.
       let element = inline.elements[cell.element]
       mark = base
       mark.color = inkFaint
@@ -473,7 +473,7 @@ proc addBlockMarkup(marks: var Marks, text: string, line: MdLine) =
     if box >= 0:
       marks.addTask(text, line, if bullet: indent else: box, box)
       return
-    # The caret just after the bullet keeps it, because the text starts
+    # The caret directly after the bullet keeps it, because the text starts
     # there.
     let near = marks.selection.touches(indent, space)
     if bullet and space < line.stop and not near:
@@ -553,20 +553,19 @@ func imageTarget*(text: string, line: MdLine): string =
   if line.kind != lkParagraph: return
   let s = text[line.first ..< line.stop].strip
   if s.startsWith("![[") and s.endsWith("]]") and s.count("]]") == 1:
-    result = s[3 ..< s.len - 2]
-    let pipe = result.find('|')
-    if pipe >= 0: result = result[0 ..< pipe]
-    return result.strip
+    let inner = s[3 ..< s.len - 2]
+    let pipe = inner.find('|')
+    return (if pipe >= 0: inner[0 ..< pipe] else: inner).strip
   let close = s.find("](")
   if not s.startsWith("![") or close < 0 or not s.endsWith(")") or
       s.find(')', close) != s.high:
     return
-  result = s[close + 2 ..< s.high].strip
-  if result.startsWith('<') and result.endsWith('>'):
-    return result[1 ..< result.high]
+  let target = s[close + 2 ..< s.high].strip
+  if target.startsWith('<') and target.endsWith('>'):
+    return target[1 ..< target.high]
   # A title can follow the target: ![alt](cat.png "A cat").
-  let space = result.find(' ')
-  if space >= 0: result = result[0 ..< space]
+  let space = target.find(' ')
+  result = if space >= 0: target[0 ..< space] else: target
 
 func widthIn(size: string): float32 =
   ## The width of a size such as "600" or "600x400", else 0.

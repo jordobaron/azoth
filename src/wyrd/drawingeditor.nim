@@ -1,6 +1,6 @@
-## The drawing editor. A click on a drawing in a note turns it into a canvas
-## in its place, with the tools under it, and each change goes to its file.
-## Expand opens the same drawing in a modal with more room and the shapes.
+## The drawing editor. A click on a drawing in a note turns it into a canvas in
+## its place, with the tools under it. Each change goes to its file. Expand
+## opens the same drawing in a modal with more room and the shapes.
 
 import std/[options, sequtils, strutils]
 import limnen
@@ -165,14 +165,9 @@ proc pickWidth(e: DrawingEdit, width: float32, joins = "") =
   let wider = e.drawing.withWidth(chosen, width)
   e.change(wider.withTextSize(chosen, e.textSize), joins)
 
-proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
-                selected: bool, action: proc (), style: ToolStyle,
-                enabled = true): Widget =
-  let hovered = enabled and e.hovered == name
-  let color = if selected: style.selectedInk
-              elif hovered: inkStrong
-              elif enabled: inkMuted
-              else: inkFaint
+proc ToolFrame(e: DrawingEdit, name: string, selected: bool, action: proc (),
+               style: ToolStyle, enabled = true): Widget =
+  ## The button of a tool. Its body is the mark of the tool.
   let hover = if selected: surfaceActive
               elif enabled: threadHover
               else: transparent
@@ -183,7 +178,21 @@ proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
            radius = style.radius,
            background = (if selected: surfaceActive else: transparent),
            hoverBackground = hover,
-           pressBackground = (if enabled: surfaceActive else: transparent)):
+           pressBackground = (if enabled: surfaceActive else: transparent))
+
+proc markColor(e: DrawingEdit, name: string, selected: bool,
+               style: ToolStyle, enabled = true): Color =
+  if selected: style.selectedInk
+  elif enabled and e.hovered == name: inkStrong
+  elif enabled: inkMuted
+  else: inkFaint
+
+proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
+                selected: bool, action: proc (), style: ToolStyle,
+                enabled = true): Widget =
+  let color = e.markColor(name, selected, style, enabled)
+  gui:
+    ToolFrame(e, name, selected, action, style, enabled):
       Icon(icon, style.iconSize, color)
 
 proc PickTool(e: DrawingEdit, tool: CanvasTool, icon: IconName,
@@ -218,18 +227,14 @@ proc ModalSwatch(e: DrawingEdit, color: Color, name: string): Widget =
             borderWidth = 1, borderColor = rgba(0, 0, 0, 0.25))
 
 proc WidthButton(e: DrawingEdit, width: float32, style: ToolStyle): Widget =
+  ## A dot as wide as the line. The selected dot is in the strong ink, as
+  ## the gilt of a selected tool would hide its size.
   let name = "width " & $width
   let selected = e.shownWidth == width
   let dot = width + 2
   let color = if selected or e.hovered == name: inkStrong else: inkMuted
   gui:
-    Button(key = "tool:" & name, onClick = (proc () = e.pickWidth(width)),
-           onHover = hoverSets(e.hovered, name, ""),
-           width = style.size, height = style.size, shrink = 0, padding = 0,
-           radius = style.radius,
-           background = (if selected: surfaceActive else: transparent),
-           hoverBackground = (if selected: surfaceActive else: threadHover),
-           pressBackground = surfaceActive):
+    ToolFrame(e, name, selected, (proc () = e.pickWidth(width)), style):
       Box(width = dot, height = dot, radius = dot / 2, background = color)
 
 proc WidthSlider(e: DrawingEdit): Widget =
@@ -258,20 +263,12 @@ proc FontButton(e: DrawingEdit, name, font, shown: string,
   let style = textToolStyle
   let selected = shown == font
   let key = "font " & name
-  let color = if selected: style.selectedInk
-              elif e.hovered == key: inkStrong
-              else: inkMuted
+  let color = e.markColor(key, selected, style)
   let choose = proc () =
     pick(font)
     e.textFont = font
   gui:
-    Button(key = "tool:" & key, onClick = choose,
-           onHover = hoverSets(e.hovered, key, ""),
-           width = style.size, height = style.size, shrink = 0,
-           padding = 0, radius = style.radius,
-           background = (if selected: surfaceActive else: transparent),
-           hoverBackground = (if selected: surfaceActive else: threadHover),
-           pressBackground = surfaceActive):
+    ToolFrame(e, key, selected, choose, style):
       if font.len == 0:
         Text(text = "Aa", size = 13, color = color, font = e.font)
       else:

@@ -8,9 +8,9 @@ const sourceAssets = currentSourcePath.parentDir.parentDir.parentDir /
   "assets" ## The assets of the checkout, for the tests.
 
 proc findAssets*(appDir = getAppDir()): string =
-  ## A release keeps the assets with the program: in `assets` beside it on
-  ## Windows and in the tarball, in `Resources` of the macOS app, and in
-  ## `share/wyrd` of the AppImage.
+  ## A release keeps the assets with the program. They are in `assets` beside it
+  ## on Windows and in the tarball. The macOS app has them in `Resources`, and
+  ## the AppImage in `share/wyrd`.
   for dir in [appDir / "assets", appDir / ".." / "Resources" / "assets",
               appDir / ".." / "share" / "wyrd" / "assets"]:
     if dirExists(dir): return dir.normalizedPath
