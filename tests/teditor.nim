@@ -436,7 +436,7 @@ suite "editor":
     let shapes = readDrawing(path).get.shapes
     check shapes.len == 2 and shapes[1].kind == ShapeKind.Rectangle
 
-  test "a drag on a line moves it, and an arrow attaches to a box":
+  test "a drag on a line moves it, and the tail of an arrow attaches":
     let path = dir / "attachments" / "d.svg"
     openModal(path)
     let before = canvas().drawing.shapes[0].points
@@ -453,11 +453,13 @@ suite "editor":
     ui.drag(corner, corner + vec2(100, 60))
     ui.ws.view.drawing.tool = CanvasTool.Arrow
     ui.frame()
-    ui.drag(f.pos + vec2(f.w * 0.3, f.h * 0.85), corner + vec2(50, 63))
+    # From the attach point at the bottom of the box.
+    ui.drag(corner + vec2(50, 61), f.pos + vec2(f.w * 0.3, f.h * 0.85))
     ui.frame()
     let shapes = canvas().drawing.shapes
     check shapes.len == 3
-    check shapes[2].ends[1] == Anchor(shape: shapes[1].id, side: Side.Bottom)
+    check shapes[2].ends == [Anchor(shape: shapes[1].id, side: Side.Bottom),
+                             Anchor()]
 
   proc doubleClick(at: Vec2) =
     ui.moveTo(at)
