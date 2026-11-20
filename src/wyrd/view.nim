@@ -50,7 +50,10 @@ type
     joins*: string
       ## The kind of the last change. A change of the same kind joins it in
       ## one undo step, as the moves of a slider do.
-    font*: string ## The font family of the text in the drawing.
+    font*: string ## The font family of text without a font of its own.
+    textFont*: string
+      ## The font family of new text: empty for the font of the notes, or
+      ## the mono font.
     selection*: seq[int] ## The shapes that the select tool selected.
     hovered*: string ## The tool under the pointer. Its icon is brighter.
     inModal*: bool

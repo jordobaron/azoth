@@ -26,6 +26,23 @@ suite "editor":
 
   proc texts(): seq[string] = ui.glyphRuns.mapIt(it.text)
 
+  proc noteView(): ScrollView =
+    ## The scroll view around the note.
+    var views: seq[ScrollView]
+    findAll(ui.last, views)
+    let top = ui.ws.view.body.area.frame.pos + vec2(1, 1)
+    for v in views:
+      if top in v.frame: return v
+
+  test "a long note scrolls half of the window past its end":
+    show("short")
+    check noteView().maxOffset.y == 0
+    show(repeat("line\n", 80))
+    let v = noteView()
+    let content = ui.ws.view.body.area.frame.y + ui.ws.view.body.area.frame.h
+    # The text ends below the view, and the view goes half a view further.
+    check v.maxOffset.y > content - v.frame.y - v.frame.h + v.frame.h * 0.49
+
   test "select all, then a click, keeps the body and its look":
     let before = body()
     ui.ws.focusBody(ui.ws.current)
@@ -432,7 +449,14 @@ suite "editor":
     check shapes.len == 3
     check shapes[2].ends[1] == Anchor(shape: shapes[1].id, side: Side.Bottom)
 
-  test "the text tool writes the label of a box, in the font of the notes":
+  proc doubleClick(at: Vec2) =
+    ui.moveTo(at)
+    ui.send(press())
+    ui.send(release())
+    ui.send(press(clicks = 2))
+    ui.send(release())
+
+  test "the text tool writes in a box, and a double click writes its label":
     let path = dir / "attachments" / "d.svg"
     openModal(path)
     check ui.ws.view.drawing.font == ui.ws.settings.bodyFont
@@ -440,21 +464,53 @@ suite "editor":
     ui.frame()
     let f = canvas().frame
     let corner = f.pos + vec2(f.w * 0.6, f.h * 0.1)
-    ui.drag(corner, corner + vec2(120, 60))
+    # The modal shows the small page of this drawing about 4 times larger.
+    ui.drag(corner, corner + vec2(300, 200))
     ui.pressKey(Key.T)
     # A key sends its text too. The shortcut drops it.
     ui.typeText("t")
     check ui.ws.view.drawing.tool == CanvasTool.Text
-    ui.click(corner + vec2(60, 30))
-    ui.typeText("Cache")
+    ui.click(corner + vec2(20, 20))
+    ui.typeText("Menu")
     # Escape ends the edit, and the modal stays.
     ui.pressKey(Key.Escape)
     check ui.ws.modalOpen()
+    ui.pressKey(Key.V)
+    ui.typeText("v")
+    # Below and beside the text, in the box.
+    doubleClick(corner + vec2(280, 180))
+    ui.typeText("Cache")
+    ui.pressKey(Key.Escape)
     ui.click(ui.last.withKey("tool:done").frame.center)
     let shapes = readDrawing(path).get.shapes
-    check shapes[^1].kind == ShapeKind.Rectangle
-    check shapes[^1].text == "Cache" and shapes[^1].textSize == 20
+    let box = shapes.filterIt(it.kind == ShapeKind.Rectangle)
+    check box.len == 1
+    check box[0].text == "Cache" and box[0].textSize == 20
+    check shapes[^1].kind == ShapeKind.Text and shapes[^1].text == "Menu"
     check readFile(path).count("<path") > shapes.len
+
+  test "new text takes the font of its button, and so does selected text":
+    let path = dir / "attachments" / "d.svg"
+    openModal(path)
+    ui.click(ui.last.withKey("tool:font mono").frame.center)
+    check ui.ws.view.drawing.textFont == monoFont
+    ui.ws.view.drawing.tool = CanvasTool.Text
+    ui.frame()
+    let f = canvas().frame
+    let at = f.pos + vec2(f.w * 0.2, f.h * 0.2)
+    ui.click(at)
+    ui.typeText("Code")
+    ui.pressKey(Key.Escape)
+    ui.frame()
+    check canvas().drawing.shapes[^1].font == monoFont
+    ui.pressKey(Key.V)
+    ui.typeText("v")
+    ui.click(at + vec2(4, 2))
+    check ui.ws.view.drawing.selection.len == 1
+    ui.click(ui.last.withKey("tool:font sans").frame.center)
+    ui.frame()
+    check canvas().drawing.shapes[^1].font == ""
+    check ui.ws.view.drawing.textFont == ""
 
   test "keys act on the selected shape before the modal":
     openModal(dir / "attachments" / "d.svg")
