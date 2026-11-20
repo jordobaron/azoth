@@ -271,5 +271,5 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   `limbourg-february-bottom.jpg` is 673×359 at (287, 763).
   `scribe.jpg` is a former sidebar image, not in use: a scribe from a scan
   of "The Art and Practice of Typography" on archive.org
-  (`artpracticeoftyp00gres`). `icon.png` is `packaging/icon/wyrd.png` at
-  128 px, for the About section.
+  (`artpracticeoftyp00gres`). `icon.png` is the 128 px icon of the set in
+  `packaging/icon`, for the About section.
