@@ -43,6 +43,16 @@ suite "editor":
     # The text ends below the view, and the view goes half a view further.
     check v.maxOffset.y > content - v.frame.y - v.frame.h + v.frame.h * 0.49
 
+  test "the placeholder of an empty note is where the caret is":
+    show("")
+    ui.ws.focusBody(ui.ws.current, 0)
+    ui.frame()
+    ui.frame()
+    let caret = ui.ws.view.body.area.caretRect.get.rect
+    let hint = paint(ui.last).cmds.filterIt(it.kind == dcText and
+                                            it.text == "Start writing")
+    check hint.len == 1 and hint[0].origin.y == caret.y
+
   test "select all, then a click, keeps the body and its look":
     let before = body()
     ui.ws.focusBody(ui.ws.current)
