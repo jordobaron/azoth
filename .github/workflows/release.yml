@@ -148,19 +148,20 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      # MinGW, as Limnen expects on Windows, with the libraries of MSYS2.
+      # MinGW, as Limnen expects on Windows, with the libraries of MSYS2. The
+      # UCRT64 environment of MSYS2 has GLFW. MINGW64 does not.
       # The inherited PATH keeps Nim from the setup action.
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           path-type: inherit
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-glfw
-            mingw-w64-x86_64-freetype
-            mingw-w64-x86_64-harfbuzz
-            mingw-w64-x86_64-sqlite3
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-glfw
+            mingw-w64-ucrt-x86_64-freetype
+            mingw-w64-ucrt-x86_64-harfbuzz
+            mingw-w64-ucrt-x86_64-sqlite3
 
       - uses: actions/checkout@v4
         with:
@@ -190,7 +191,7 @@ jobs:
         run: |
           nimble setup -y
           mkdir -p tests/bin
-          cp /mingw64/bin/libsqlite3-0.dll tests/bin/sqlite3_64.dll
+          cp /ucrt64/bin/libsqlite3-0.dll tests/bin/sqlite3_64.dll
           status=0
           for test in tstore tstate tworkspace; do
             nim c -r --hints:off "tests/$test.nim" || status=1
