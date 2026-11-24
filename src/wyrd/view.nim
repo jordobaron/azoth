@@ -33,6 +33,14 @@ type
       ## The button of the footer under the pointer: "folder", "settings"
       ## or "".
 
+  LinkList* = object
+    ## The notes under a link whose target starts with "/", as "[a](/ha".
+    slash*: int = -1 ## The byte of the "/" of the search, or -1.
+    query*: string ## The text after the "/".
+    notes*: seq[NoteId] ## The notes on screen, the best match first.
+    chosen*: int ## The note of `notes` that Enter puts in the link.
+    closed*: int = -1 ## The "/" whose list Escape closed, or -1.
+
   DrawingEdit* = ref object
     ## A drawing in edit, in place in its note or in a modal.
     path*: string
@@ -80,6 +88,7 @@ type
     settings*: SettingsView
     hoveredTab*: NoteId ## The note whose tab is under the pointer.
     drawing*: DrawingEdit ## The drawing in edit, or nil.
+    links*: LinkList
     body*: tuple[id: NoteId, area: TextArea]
       ## The body on screen, from the last frame. An edit that comes from
       ## outside of it, such as the line of a new drawing, goes through its

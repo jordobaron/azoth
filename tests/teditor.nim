@@ -140,6 +140,75 @@ suite "editor":
     ui.click(ui.pointOn("Load factor"))
     check ui.ws.note(ui.ws.current).title == "Load factor"
 
+  test "a click on a Markdown link to a note opens the note":
+    show("See [the factor](Load%20factor.md) here.")
+    ui.click(ui.pointOn("the factor"))
+    check ui.ws.note(ui.ws.current).title == "Load factor"
+
+  proc linkAt(text: string, caret: int) =
+    ## Shows `text` with the focus in the body at `caret`, then presses
+    ## Ctrl+L. The text after a shortcut goes in after the next key event,
+    ## as the release of L.
+    show(text)
+    ui.ws.focusBody(ui.ws.current, caret)
+    ui.frame()
+    ui.pressKey(Key.L, {primaryModifier})
+    ui.send(key(Key.L, {primaryModifier}, KeyAction.Release))
+    ui.frame()
+
+  proc linkList(): Widget = ui.last.withKey("links")
+
+  test "Ctrl+L wraps the selection in a link, with the caret in its target":
+    show("see maps")
+    ui.ws.focusBody(ui.ws.current, 4)
+    ui.frame()
+    areas()[1].buffer.moveTo(8, extend = true)
+    ui.pressKey(Key.L, {primaryModifier})
+    ui.frame()
+    check body() == "see [maps]()"
+    check areas()[1].buffer.caret == 11
+    check areas()[1].focused
+
+  test "a slash in a link lists the notes under it, and Enter links one":
+    linkAt("see ", 4)
+    let slash = ui.ws.view.body.area.caretRect.get.rect
+    ui.typeText("/load")
+    ui.frame()
+    check ui.ws.note(ui.ws.view.links.notes[0]).title == "Load factor"
+    let list = linkList().frame
+    check list.x == slash.x and list.y > slash.y + slash.h
+    ui.pressKey(Key.Enter)
+    check body() == "see [Load factor](Load%20factor.md)"
+    ui.frame()
+    check linkList().isNil
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "see [](/load)"
+
+  test "Down and a click choose a note, and Escape closes the list":
+    linkAt("", 0)
+    ui.typeText("/")
+    ui.frame()
+    let notes = ui.ws.view.links.notes
+    check notes.len > 2 and ui.ws.current notin notes
+    ui.pressKey(Key.Down)
+    check ui.ws.view.links.chosen == 1
+    ui.pressKey(Key.Escape)
+    ui.frame()
+    check linkList().isNil
+    ui.typeText("r")
+    ui.frame()
+    check linkList().isNil
+    # The list opens again when the caret comes back into the link.
+    ui.pressKey(Key.Right)
+    ui.frame()
+    ui.pressKey(Key.Left)
+    ui.frame()
+    check not linkList().isNil
+    let reading = ui.ws.view.links.notes.find(ui.ws.findKey("Reading list"))
+    ui.click(linkList().children[reading].frame.center)
+    check body() == "[Reading list](Reading%20list.md)"
+    check areas()[1].focused
+
   test "Up on the first line moves to the title, and Enter comes back":
     ui.ws.focusBody(ui.ws.current, 0)
     ui.frame()

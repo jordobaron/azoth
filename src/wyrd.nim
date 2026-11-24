@@ -28,6 +28,7 @@ proc commandsFor*(ws: Workspace): seq[Command] = @[
   command("Delete note", proc () =
     if ws.current != noNote: ws.askDelete(ws.current)),
   command("New drawing", proc () = ws.newDrawing(), shortcut"Mod+Shift+D"),
+  command("Insert link", proc () = ws.insertLink(), shortcut"Mod+L"),
   command("Close tab", proc () = ws.close(ws.current), shortcut"Mod+W"),
   command("Next tab", proc () = ws.cycle(1), shortcut"Ctrl+Tab",
           repeat = true),

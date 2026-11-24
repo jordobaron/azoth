@@ -155,6 +155,15 @@ moves to the title, and Enter in the title moves back to the body.
 `[[Note]]` links to another note, and a click on a link to a missing note
 makes that note.
 
+Ctrl+L puts a Markdown link at the caret, `[text]()`, with the selection as
+its text and the caret in its target. Type `/` as the first character of
+the target, then a part of a title or of a folder: a list of the notes
+shows under the `/`. Up and Down choose a note, Enter, Tab or a click puts
+it in the link, and Escape closes the list. A link without text takes the
+title of the note. The target is the path of the note file from the folder
+of the note with the link, such as `../Hash%20maps.md`, thus other Markdown
+apps follow it too. A click on a Markdown link to a note opens the note.
+
 The editor knows headings, paragraphs, lists with task boxes, quotes,
 fenced code, rules, emphasis, strong text, strikethrough, inline code,
 links and `[[wiki links]]`. Markdown has no underline, so the editor writes
@@ -228,6 +237,7 @@ next screen of a wireframe starts from the last one.
 | Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic and underline, on and off |
 | Ctrl+Shift+B | Show or hide the sidebar |
 | Ctrl+Shift+D | New drawing |
+| Ctrl+L | Link, with `/` in the target to choose a note |
 | F2 | Rename the open note |
 | Ctrl+W | Close tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next and previous tab |
@@ -264,8 +274,10 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
 - `src/wyrd/folders.nim`: the short form and the name of a folder path.
 - `src/wyrd/markup.nim`: reads the Markdown of a note and gives the marks
   that style it in the editor.
-- `src/wyrd/textedits.nim`: the edits of Enter, Tab, the format shortcuts
-  and the line moves.
+- `src/wyrd/notelinks.nim`: Markdown links between notes: the target of a
+  note, the note of a target, and the notes that a search finds.
+- `src/wyrd/textedits.nim`: the edits of Enter, Tab, the format shortcuts,
+  the line moves and links.
 - `src/wyrd/drawings.nim` and `src/wyrd/drawingeditor.nim`: drawings in
   SVG files, and their editor in the note and in a modal.
 - `src/wyrd/log.nim`: reports what Wyrd did and the errors that it lives

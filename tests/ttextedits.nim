@@ -166,6 +166,37 @@ suite "copying pictures":
     check copied("![](c.svg)\nab", 0, caret = 12) ==
       "![](c.svg)\n![](copy.svg)\na|b"
 
+suite "links":
+  proc linked(text: string, low, high: int): string =
+    text.applied(linkEdit(text, low, high))
+
+  proc completed(text: string, caret: int): string =
+    let search = linkQuery(text, caret)
+    if search.isNone: return "none"
+    let edit = completeLink(text, search.get.slash, caret, "Hash maps",
+                            "Hash%20maps.md")
+    text.applied(edit)
+
+  test "a link wraps the selection, with the caret in the link part":
+    check linked("see maps", 4, 8) == "see [maps](|)"
+    check linked("see ", 4, 4) == "see [](|)"
+
+  test "a link part that starts with a slash searches the notes":
+    check linkQuery("[a](/ha", 7) == some((slash: 4, query: "ha"))
+    check linkQuery("x\n[a](/", 7) == some((slash: 6, query: ""))
+    check linkQuery("[a](/hash maps", 14).get.query == "hash maps"
+    check linkQuery("[a](https://x/", 14).isNone
+    check linkQuery("[a](/ha) b", 10).isNone
+    check linkQuery("[a](/ha\nb", 9).isNone
+    check linkQuery("/ha", 3).isNone
+
+  test "a picked note takes the place of the search":
+    check completed("[maps](/ha) x", 10) == "[maps](Hash%20maps.md)| x"
+    check completed("[maps](/ha", 10) == "[maps](Hash%20maps.md)|"
+    check completed("[](/ha)", 6) == "[Hash maps](Hash%20maps.md)|"
+    check completed("a [](/)\nb (c)", 6) ==
+      "a [Hash maps](Hash%20maps.md)|\nb (c)"
+
 suite "moving lines":
   proc moved(text: string, first, target: int): string =
     let edit = moveLine(text, first, target)

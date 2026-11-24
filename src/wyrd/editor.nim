@@ -4,13 +4,18 @@
 import std/[browsers, options, os, parseutils, strutils]
 import limnen
 import limnen/core/imageloader
-import ./[attachments, drawingeditor, drawings, log, markup, store, textedits,
-          theme, workspace]
+import ./[attachments, drawingeditor, drawings, icons, log, markup,
+          notelinks, store, textedits, theme, workspace]
 
 const titleSize = 30'f32 ## At the body size of the design.
 
-proc follow(ws: Workspace, link: string) =
-  if link.startsWith(wikiScheme): ws.openLink(link[wikiScheme.len .. ^1])
+proc follow(ws: Workspace, id: NoteId, link: string) =
+  ## A link to a note opens it in Wyrd. Other links open in the browser.
+  if link.startsWith(wikiScheme):
+    ws.openLink(link[wikiScheme.len .. ^1])
+    return
+  let note = ws.linkedNote(link, id)
+  if note != noNote: ws.open(note)
   else: openDefaultBrowser(link)
 
 proc Title(ws: Workspace, note: Note): Widget =
@@ -91,6 +96,97 @@ proc insertAtCaret(ws: Workspace, id: NoteId, lines: seq[string]) =
     if body.len > 0 and not body.endsWith('\n'): body.add '\n'
     body.add line
   ws.setBody(id, body)
+
+proc insertLink*(ws: Workspace) =
+  ## Wraps the selection of the note on screen in a Markdown link, with the
+  ## caret in the link part.
+  let id = ws.current
+  if id == noNote or not ws.onScreen(id): return
+  let b = ws.view.body.area.buffer
+  let edit = linkEdit(b.text, b.bounds.low, b.bounds.high)
+  ws.apply(id, b, edit)
+  ws.focusBody(id, edit.caret)
+
+proc updateLinks(ws: Workspace, id: NoteId) =
+  ## Keeps the list of notes under the link at the caret of the body. After
+  ## Escape, the list stays closed until the caret leaves the link.
+  var search = none(tuple[slash: int, query: string])
+  if ws.onScreen(id):
+    let area = ws.view.body.area
+    let b = area.buffer
+    if area.focused and b.caret == b.anchor:
+      search = linkQuery(b.text, b.caret)
+  if search.isNone:
+    ws.view.links = LinkList()
+    return
+  let (slash, query) = search.get
+  let last = ws.view.links
+  if slash == last.closed:
+    ws.view.links.notes = @[]
+    return
+  let notes = ws.suggestNotes(query, id)
+  let chosen = if slash == last.slash and query == last.query: last.chosen
+               else: 0
+  ws.view.links = LinkList(slash: slash, query: query, notes: notes,
+                           chosen: min(chosen, max(notes.high, 0)),
+                           closed: last.closed)
+
+proc closeLinks(ws: Workspace) =
+  ws.view.links.closed = ws.view.links.slash
+  ws.view.links.notes = @[]
+
+proc chooseNote(ws: Workspace, id, note: NoteId) =
+  ## Puts a link to the note in place of the search at the caret.
+  if not ws.onScreen(id) or not ws.hasNote(note): return
+  let b = ws.view.body.area.buffer
+  let search = linkQuery(b.text, b.caret)
+  if search.isNone: return
+  let target = noteTarget(ws.note(id), ws.note(note))
+  ws.apply(id, b, completeLink(b.text, search.get.slash, b.caret,
+                               ws.note(note).title, target))
+  ws.view.links = LinkList()
+
+proc linkKeys(ws: Workspace, id: NoteId, event: KeyEvent): bool =
+  ## Up and Down choose a note of the list under a link. Enter and Tab put
+  ## it in the link, and Escape closes the list.
+  let links = ws.view.links
+  let count = links.notes.len
+  if count == 0 or event.mods != {}: return false
+  result = true
+  case event.key
+  of Key.Down: ws.view.links.chosen = (links.chosen + 1) mod count
+  of Key.Up: ws.view.links.chosen = (links.chosen + count - 1) mod count
+  of Key.Enter, Key.KeypadEnter, Key.Tab:
+    ws.chooseNote(id, links.notes[links.chosen])
+  of Key.Escape: ws.closeLinks()
+  else: result = false
+
+proc LinkChoice(ws: Workspace, id: NoteId, note: Note,
+                chosen: bool): Widget =
+  ## A note of the list under a link: its title, then its folder.
+  gui:
+    Button(onClick = (proc () = ws.chooseNote(id, note.id)), justify = Start,
+           align = Center, gap = 10, padding = insets(7, 10), radius = 8,
+           background = (if chosen: surfaceActive else: transparent),
+           hoverBackground = (if chosen: surfaceActive else: threadHover),
+           pressBackground = surfaceActive):
+      Icon(IconName.File, 15, (if chosen: ink else: inkMuted))
+      Text(text = note.title, size = 13, weight = FontWeight.Medium,
+           color = (if chosen: inkStrong else: ink), maxLines = 1)
+      if note.folder.len > 0:
+        Spacer()
+        Text(text = note.folder, size = 12, color = inkFaint, maxLines = 1)
+
+proc LinkChoices(ws: Workspace, id: NoteId): Widget =
+  ## The list under the "/" of the search in a link. A click on a note
+  ## leaves the focus in the body.
+  gui:
+    Popover(key = "links", keepsFocus = true, width = 340, padding = 6,
+            gap = 2, background = surface4, borderWidth = 1,
+            borderColor = linePopover, radius = 12, shadows = popoverShadows,
+            textFont = sansFont, onDismiss = proc () = ws.closeLinks()):
+      for i, note in ws.view.links.notes:
+        LinkChoice(ws, id, ws.note(note), i == ws.view.links.chosen)
 
 proc removeImage(ws: Workspace, id: NoteId, target: string) =
   ## Takes the line of the image of `target` out of the note, as one undo
@@ -203,6 +299,7 @@ proc bodyKeys(ws: Workspace, id: NoteId,
   result = proc (event: KeyEvent): bool =
     # The keys of a drawing in edit come here too, because it is a child.
     if not event.isDown or not ws.inlineEdit(id).isNil: return false
+    if ws.linkKeys(id, event): return true
     let b = area.buffer
     case event.key
     of Key.Enter, Key.KeypadEnter:
@@ -236,7 +333,7 @@ proc bodyLinks(ws: Workspace, id: NoteId,
   ## A click on another link follows it.
   result = proc (link: string) =
     if not link.startsWith(taskScheme):
-      ws.follow(link)
+      ws.follow(id, link)
       return
     var box: int
     if parseInt(link, box, taskScheme.len) == 0: return
@@ -268,6 +365,7 @@ proc Body(ws: Workspace, note: Note): Widget =
   if ws.editNote() notin [noNote, id] and not ws.modalOpen():
     ws.endDrawing()
   let drawing = ws.inlineEdit(id)
+  ws.updateLinks(id)
   let exists = proc (link: string): bool = ws.findLink(link, id) != noNote
   let scale = ws.settings.textScale
   let marks = proc (text: string, selection: Selection): TextMarks =
@@ -281,9 +379,12 @@ proc Body(ws: Workspace, note: Note): Widget =
              lineHeight = ws.settings.lineHeight, background = transparent,
              borderWidth = 0, padding = 0, radius = 0, decorate = marks,
              focusSerial = request.serial, initialCaret = request.caret,
+             popoverAt = ws.view.links.slash,
              onChange = (proc (s: string) = ws.setBody(id, s))):
       if not drawing.isNil:
         InlineDrawing(ws, drawing, proc () = ws.duplicateDrawing(id))
+      if ws.view.links.notes.len > 0:
+        LinkChoices(ws, id)
   let area = TextArea(built)
   area.onKey = ws.bodyKeys(id, area)
   area.onLink = ws.bodyLinks(id, area)

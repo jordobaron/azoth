@@ -371,3 +371,36 @@ func copyImage*(text: string, first: int, target: string,
     let kept = proc (p: int): int = (if p > stop: p + insert.len else: p)
     return some(TextEdit(first: stop, stop: stop, insert: insert,
                          caret: kept(caret), anchor: kept(anchor)))
+
+func linkEdit*(text: string, low, high: int): TextEdit =
+  ## Wraps the selection in a Markdown link, as "[text]()", with the caret in
+  ## the link part. Without a selection, the text part is empty.
+  let insert = "[" & text[low ..< high] & "]()"
+  let caret = low + insert.len - 1
+  TextEdit(first: low, stop: high, insert: insert, caret: caret, anchor: caret)
+
+func linkQuery*(text: string, caret: int): Option[tuple[slash: int,
+                                                        query: string]] =
+  ## The search in a link part that starts with "/", as in "[a](/hash", when
+  ## the caret is in it. `slash` is the byte of the "/". `query` is the text
+  ## between the "/" and the caret.
+  if caret <= 0 or caret > text.len: return
+  let start = text.rfind('\n', last = caret - 1) + 1
+  let open = text.rfind("](", start, caret - 1)
+  if open < 0 or open + 2 >= caret or text[open + 2] != '/': return
+  let query = text[open + 3 ..< caret]
+  if ')' notin query: result = some((open + 2, query))
+
+func completeLink*(text: string, slash, caret: int,
+                   title, target: string): TextEdit =
+  ## Puts `target` in place of the link part from the "/" at byte `slash` to
+  ## its ")". An empty text part takes `title`. The caret goes after the
+  ## link.
+  let close = text.find(')', caret, lineEnd(text, caret) - 1)
+  let stop = if close >= 0: close + 1 else: caret
+  let empty = slash >= 3 and text[slash - 3] == '['
+  let first = if empty: slash - 2 else: slash
+  let insert = (if empty: title & "](" else: "") & target & ")"
+  let after = first + insert.len
+  TextEdit(first: first, stop: stop, insert: insert, caret: after,
+           anchor: after)
