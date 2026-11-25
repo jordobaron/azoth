@@ -90,6 +90,32 @@ suite "editor":
     ui.pressKey(Key.Z, {primaryModifier})
     check body() == "- [ ] buy milk"
 
+  test "a shaky click and a quick second click on a task box count too":
+    show("- [ ] buy milk")
+    var box: Rect
+    for cmd in paint(ui.last).cmds:
+      if cmd.kind == dcRect and cmd.borderColor == inkSubtle: box = cmd.rect
+    ui.moveTo(box.center)
+    ui.send(press())
+    ui.moveTo(box.center + vec2(3, 1))
+    ui.send(release())
+    check body() == "- [x] buy milk"
+    ui.send(press(clicks = 2))
+    ui.send(release())
+    check body() == "- [ ] buy milk"
+
+  test "a quote typed over a selection goes at both of its ends":
+    show("say hi")
+    ui.ws.focusBody(ui.ws.current, 4)
+    ui.frame()
+    ui.pressKey(Key.End, {Modifier.Shift})
+    ui.typeText("\"")
+    check body() == "say \"hi\""
+    ui.typeText("'")
+    check body() == "say \"'hi'\""
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "say \"hi\""
+
   test "after the last failed save the note shows the error, and Try " &
        "again saves it":
     show("Kept")
@@ -448,6 +474,20 @@ suite "editor":
     check path.shapes == 2
     ui.frame()
     check canvas().drawing.shapes.len == 2
+
+  test "in place, a copy of the selection pastes, and undo takes it away":
+    let path = dir / "attachments" / "d.svg"
+    discard editAt(path)
+    ui.pressKey(Key.V)
+    # The sample line goes through the middle of the drawing.
+    ui.click(canvas().frame.center)
+    ui.pressKey(Key.C, {primaryModifier})
+    ui.pressKey(Key.V, {primaryModifier})
+    check path.shapes == 2
+    check ui.ws.view.drawing.selection == @[1]
+    check body() == "x\n![](attachments/d.svg)\ny"
+    ui.pressKey(Key.Z, {primaryModifier})
+    check path.shapes == 1
 
   test "a drag on the bottom edge makes the drawing taller":
     let path = dir / "attachments" / "d.svg"

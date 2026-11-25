@@ -379,7 +379,7 @@ proc Body(ws: Workspace, note: Note): Widget =
              lineHeight = ws.settings.lineHeight, background = transparent,
              borderWidth = 0, padding = 0, radius = 0, decorate = marks,
              focusSerial = request.serial, initialCaret = request.caret,
-             popoverAt = ws.view.links.slash,
+             popoverAt = ws.view.links.slash, surroundChars = "\"'",
              onChange = (proc (s: string) = ws.setBody(id, s))):
       if not drawing.isNil:
         InlineDrawing(ws, drawing, proc () = ws.duplicateDrawing(id))

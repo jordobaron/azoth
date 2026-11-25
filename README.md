@@ -145,7 +145,9 @@ Enter adds a line, and a line break shows as one. In a list, Enter starts
 the next item, and on an empty item it ends the list. Tab makes a list item
 the child of the item above, with its own children, and Shift+Tab moves it
 back out. Outside of a list, Tab adds four spaces, or indents each line of a
-selection. Tab does not move the focus out of the note.
+selection. Tab does not move the focus out of the note. A `"` or a `'`
+typed over a selection goes at both of its ends, and the text stays
+selected.
 
 A code block whose fence names a language, such as `` ```python ``, shows
 the colors of its syntax: gilt keywords, sage strings, madder numbers and
@@ -171,9 +173,10 @@ apps follow it too. A click on a Markdown link to a note opens the note.
 
 The editor knows headings, paragraphs, lists with task boxes, quotes,
 fenced code, rules, emphasis, strong text, strikethrough, inline code,
-links and `[[wiki links]]`. Markdown has no underline, so the editor writes
-it as HTML, `<u>text</u>`, as Obsidian shows it too. Inline markup ends at
-the end of its line.
+links and `[[wiki links]]`. A click on the box of a task, `- [ ]`, checks
+or unchecks it, and each click of a double click counts. Markdown has no
+underline, so the editor writes it as HTML, `<u>text</u>`, as Obsidian
+shows it too. Inline markup ends at the end of its line.
 
 Ctrl+B, Ctrl+I and Ctrl+U put `**`, `*` or `<u>` around the selection, and
 take them away again. Without a selection, they act on the word at the
@@ -227,6 +230,10 @@ a hidden block, thus other apps, such as Obsidian, GitHub and browsers,
 show it as a picture, and Wyrd can still edit it. A click on another
 picture shows its Markdown, as before. Drag a drawing that is not in edit
 to move it, as any picture.
+
+With the select tool, Ctrl+C copies the selected shapes, and Ctrl+V pastes
+them a little further right and down, selected, in this drawing or in
+another one. An arrow between copied shapes stays on the copies.
 
 The copy button puts a copy of the drawing on the line after it, in a new
 file with the same size, and edits the copy with the same tools. Thus the
