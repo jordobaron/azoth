@@ -1,10 +1,21 @@
 import std/[os, sequtils, sets, unittest]
 import limnen
-import wyrd/[sidebar, store, workspace]
+import wyrd/[sidebar, store, theme, workspace]
 import ./ui
 
 let dir = getTempDir() / "wyrd-tsidebar"
 let data = getTempDir() / "wyrd-tsidebar-data"
+let firstThree = ["Hash maps", "Load factor", "Reading list"]
+  ## The newest notes, from the open note down.
+
+proc hasText(root: Widget, label: string): bool =
+  if root of Text and Text(root).text == label: return true
+  for child in root.children:
+    if child.hasText(label): return true
+
+proc shiftClick(ui: Ui, title: string) =
+  ui.click(ui.last.buttonWith(title).frame.center, {Modifier.Shift})
+  ui.frame()
 
 suite "delete":
   var ui: Ui
@@ -61,6 +72,21 @@ suite "delete":
     ui.pressKey(Key.Enter)
     check ui.ws.findKey("Load factor") == noNote
 
+  test "the menu of a selected note deletes the selection":
+    ui.frame()
+    ui.shiftClick("Reading list")
+    ui.rightClick(ui.last.buttonWith("Load factor").frame.center)
+    ui.frame()
+    check ui.last.buttonWith("Rename") == nil
+    ui.click(ui.last.buttonWith("Delete 3 notes").frame.center)
+    ui.frame()
+    check ui.last.hasText("Delete 3 notes?")
+    ui.pressKey(Key.Enter)
+    for title in firstThree:
+      check ui.ws.findKey(title) == noNote
+      check fileExists(data / "Trash" / "files" / title & ".md")
+    check ui.ws.findKey("Rust lifetimes") != noNote
+
 suite "note list":
   var ui: Ui
 
@@ -85,6 +111,29 @@ suite "note list":
           text.text notin order:
         order.add text.text
     check order == titles
+
+  test "a Shift-click selects the notes from the open note":
+    proc lit(title: string): bool =
+      ui.last.buttonWith(title).background == threadSelected
+    ui.frame()
+    ui.shiftClick("Reading list")
+    check ui.ws.note(ui.ws.current).title == "Hash maps"
+    check firstThree.allIt(lit(it))
+    check not lit("Rust lifetimes")
+    ui.shiftClick("Load factor")
+    check lit("Load factor")
+    check not lit("Reading list")
+    # A click opens the note and ends the selection.
+    ui.click(ui.last.buttonWith("Wyrd").frame.center)
+    ui.frame()
+    check ui.ws.note(ui.ws.current).title == "Wyrd"
+    check not lit("Hash maps")
+    # A note that opens elsewhere ends it too.
+    ui.shiftClick("Rust lifetimes")
+    check lit("Rust lifetimes")
+    ui.ws.open(ui.ws.findKey("Hash maps"))
+    ui.frame()
+    check not lit("Rust lifetimes")
 
   test "the search leaves the notes that match":
     ui.ws.query = "load"
@@ -117,11 +166,6 @@ suite "folders in the sidebar":
     findAll(ui.last, texts)
     for text in texts:
       if text.text == label: return text
-
-  proc hasText(root: Widget, label: string): bool =
-    if root of Text and Text(root).text == label: return true
-    for child in root.children:
-      if child.hasText(label): return true
 
   proc rightClick(label: string) =
     ui.frame()
@@ -230,6 +274,37 @@ suite "folders in the sidebar":
     ui.drag(ui.last.buttonWith("Load factor").frame.center,
             vec2(list.x + 40, list.y + list.h - 20))
     check fileExists(dir / "Load factor.md")
+
+  test "a drag of a selected note moves the selection":
+    discard ui.ws.newFolder("", "Archive")
+    ui.frame()
+    ui.shiftClick("Reading list")
+    let note = ui.last.buttonWith("Load factor").frame.center
+    ui.moveTo(note)
+    ui.send(press())
+    ui.moveTo(note + vec2(0, 6))
+    ui.moveTo(ui.last.buttonWith("Archive").frame.center)
+    ui.frame()
+    var popovers: seq[Popover]
+    findAll(ui.last, popovers)
+    check popovers.anyIt(it.hasText("3 notes"))
+    ui.send(release())
+    for title in firstThree:
+      check fileExists(dir / "Archive" / title & ".md")
+    check fileExists(dir / "Rust lifetimes.md")
+
+  test "a Shift-click selects in the order of the tree":
+    discard ui.ws.newFolder("", "Uni")
+    discard ui.ws.newFolder("", "Closed")
+    ui.ws.newNote("Lexing", "Uni")
+    ui.ws.newNote("Hidden", "Closed")
+    ui.ws.expanded.excl "Closed"
+    ui.ws.open(ui.ws.findKey("Uni/Lexing"))
+    ui.frame()
+    ui.shiftClick("Load factor")
+    let selection = ui.ws.view.sidebar.selection
+    check selection.mapIt(ui.ws.note(it).title) ==
+      @["Lexing", "Hash maps", "Load factor"]
 
   test "a renamed folder keeps its notes, and a deleted one goes to the trash":
     discard ui.ws.newFolder("", "Uni")

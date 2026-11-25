@@ -1,8 +1,9 @@
 ## The sidebar: the wordmark, search, the tree of folders and notes, and the
 ## folder of the notes. Halftone art at its top and its bottom fades into
-## it. A drag moves notes and folders between folders.
+## it. A drag moves notes and folders between folders. A Shift-click selects
+## a range of notes, and a drag or a delete then takes all of them.
 
-import std/[options, sets, strutils]
+import std/[options, sequtils, sets, strutils]
 import limnen
 import ./[folders, icons, store, theme, workspace]
 
@@ -16,11 +17,50 @@ proc closeMenus(bar: SidebarView) =
   bar.menuNote = noNote
   bar.menuFolder = none(string)
 
+func searching(ws: Workspace): bool = ws.query.strip.len > 0
+
+proc shownNotes(ws: Workspace, folder: string): seq[NoteId] =
+  ## The notes of the folder in the order of the tree, without the notes in
+  ## closed folders.
+  for inner in ws.foldersIn(folder):
+    if inner in ws.expanded: result.add ws.shownNotes(inner)
+  for note in ws.notesIn(folder): result.add note.id
+
+proc shownNotes(ws: Workspace): seq[NoteId] =
+  ## The notes in the order of the list.
+  if ws.searching: ws.listed.mapIt(it.id) else: ws.shownNotes("")
+
+proc selected(ws: Workspace): seq[NoteId] =
+  ## The notes of the selection, or none. When another note opens, the
+  ## selection ends.
+  let bar = ws.view.sidebar
+  if ws.current in bar.selection: bar.selection else: @[]
+
+proc clickNote(ws: Workspace, id: NoteId) =
+  ## A click opens the note. A Shift-click selects the notes from the open
+  ## note to this one, and the open note stays.
+  let bar = ws.view.sidebar
+  let shown = ws.shownNotes
+  let first = shown.find(ws.current)
+  let last = shown.find(id)
+  if Modifier.Shift in currentModifiers() and first >= 0 and last >= 0:
+    bar.selection = shown[min(first, last) .. max(first, last)]
+  else:
+    bar.selection = @[]
+    ws.open(id)
+
+proc takenWith(ws: Workspace, id: NoteId): seq[NoteId] =
+  ## The notes that a drag or a delete of the note takes: the selection
+  ## when the note is in it, else the note.
+  let selected = ws.selected
+  let notes = if id in selected: selected else: @[id]
+  notes.filterIt(ws.hasNote(it))
+
 proc askDelete*(ws: Workspace, id: NoteId) =
-  ## Asks in a modal whether to delete the note.
+  ## Asks in a modal whether to delete the note, or the selection with it.
   let bar = ws.view.sidebar
   bar.closeMenus()
-  bar.deleting = id
+  bar.deleting = ws.takenWith(id)
 
 proc askDeleteFolder(bar: SidebarView, folder: string) =
   bar.closeMenus()
@@ -84,13 +124,13 @@ func folderOf(item: string): string =
 proc canDrop(ws: Workspace, item, folder: string): bool =
   ## True when a drop of the item on the folder moves something.
   if item.folderOf.len > 0: return ws.canMove(item.folderOf, folder)
-  let id = item.noteOf
-  ws.hasNote(id) and ws.note(id).folder != folder
+  ws.takenWith(item.noteOf).anyIt(ws.note(it).folder != folder)
 
 proc dropInto(ws: Workspace, item, folder: string) =
   if not ws.canDrop(item, folder): return
   if item.folderOf.len > 0: ws.moveFolder(item.folderOf, folder)
-  else: ws.moveNote(item.noteOf, folder)
+  else:
+    for id in ws.takenWith(item.noteOf): ws.moveNote(id, folder)
 
 proc dragOver(bar: SidebarView, folder: string): proc (inside: bool) =
   result = proc (inside: bool) =
@@ -139,9 +179,10 @@ proc MenuDivider(): Widget =
     Box(padding = insets(6, 4)):
       Box(height = 1, background = linePopover)
 
-proc ListMenu(ws: Workspace, folder: string, rename, delete: proc ()): Widget =
+proc ListMenu(ws: Workspace, folder: string, rename, delete: proc (),
+              deleteLabel = "Delete"): Widget =
   ## The context menu at the pointer. Its first items make a note or a
-  ## folder in `folder`. Without `rename`, it has no more items.
+  ## folder in `folder`. Without `delete`, it has no more items.
   let bar = ws.view.sidebar
   let newNote = proc () =
     bar.closeMenus()
@@ -154,10 +195,11 @@ proc ListMenu(ws: Workspace, folder: string, rename, delete: proc ()): Widget =
       MenuItem(IconName.FilePlus, "New note", ink, newNote)
       MenuItem(IconName.FolderPlus, "New folder", ink,
                proc () = ws.startNewFolder(folder))
-      if not rename.isNil:
+      if not delete.isNil:
         MenuDivider()
-        MenuItem(IconName.Pencil, "Rename", ink, rename)
-        MenuItem(IconName.Trash, "Delete", madder, delete)
+        if not rename.isNil:
+          MenuItem(IconName.Pencil, "Rename", ink, rename)
+        MenuItem(IconName.Trash, deleteLabel, madder, delete)
 
 proc DialogButton*(label: string, background, hover, border, color: Color,
                    action: proc (), focus = false): Widget =
@@ -188,17 +230,26 @@ proc DeleteDialog(title: string, message: seq[Span],
           DialogButton("Delete", madder, lerp(madder, white, 0.12), madder,
                        onAccent, confirm, focus = true)
 
+func countOf(notes: seq[NoteId]): string = $notes.len & " notes"
+
 proc DeleteNoteDialog(ws: Workspace): Widget =
   let bar = ws.view.sidebar
-  let id = bar.deleting
+  let ids = bar.deleting.filterIt(ws.hasNote(it))
+  let one = ids.len == 1
+  let name = if one: ws.note(ids[0]).title else: ids.countOf
   let message = @[
-    span(ws.note(id).title, weight = FontWeight.Medium, color = inkStrong),
-    span(" moves to the trash of the system. You can get it back from there.")]
+    span(name, weight = FontWeight.Medium, color = inkStrong),
+    span(if one: " moves to the trash of the system. You can get it back " &
+                 "from there."
+         else: " move to the trash of the system. You can get them back " &
+               "from there.")]
   let confirm = proc () =
-    bar.deleting = noNote
-    ws.deleteNote(id)
-  let close = proc () = bar.deleting = noNote
-  DeleteDialog("Delete note?", message, close, confirm)
+    bar.deleting = @[]
+    bar.selection = @[]
+    for id in ids: ws.deleteNote(id)
+  let close = proc () = bar.deleting = @[]
+  DeleteDialog(if one: "Delete note?" else: "Delete " & name & "?", message,
+               close, confirm)
 
 proc DeleteFolderDialog(ws: Workspace): Widget =
   let bar = ws.view.sidebar
@@ -246,22 +297,25 @@ proc FolderNameField(ws: Workspace, depth: int): Widget =
 proc NoteItem(ws: Workspace, note: Note, depth: int,
               spacer, searching: bool): Widget =
   ## In a search, the folder of the note shows under its title, and the
-  ## note does not drag.
+  ## note does not drag. The notes of a drag fade.
   let bar = ws.view.sidebar
-  let selected = note.id == ws.current
   let id = note.id
+  let selection = ws.selected
+  let selected = id == ws.current or id in selection
+  let dragged = draggedItem().noteOf
   let item = noteItem(id)
   let left = indent(depth) + (if spacer: chevronSize + rowGap else: 0)
   if bar.renaming == id:
     return bar.NameField("Title", left - 10, (proc () = ws.finishRename()),
                      (proc () = bar.renaming = noNote))
-  let color = if draggedItem() == item: inkFaint
+  let color = if dragged == id or (id in selection and dragged in selection):
+                inkFaint
               elif selected: inkStrong
               else: inkMuted
   let weight = if selected: FontWeight.Medium else: FontWeight.Regular
   gui:
     Button(key = item, dragItem = (if searching: "" else: item),
-           onClick = (proc () = ws.open(id)),
+           onClick = (proc () = ws.clickNote(id)),
            onContextMenu = (proc (pos: Vec2) =
              bar.closeMenus()
              bar.menuNote = id
@@ -275,7 +329,10 @@ proc NoteItem(ws: Workspace, note: Note, depth: int,
           Text(text = note.folder, size = 12, color = inkFaint, maxLines = 1)
       else:
         Text(text = note.title, size = 13.5, weight = weight, color = color)
-      if bar.menuNote == id:
+      if bar.menuNote == id and selection.len > 1 and id in selection:
+        ListMenu(ws, note.folder, nil, (proc () = ws.askDelete(id)),
+                 "Delete " & ws.takenWith(id).countOf)
+      elif bar.menuNote == id:
         ListMenu(ws, note.folder, (proc () = ws.startRename(note)),
                  (proc () = ws.askDelete(id)))
 
@@ -347,7 +404,7 @@ proc Notes(ws: Workspace): Widget =
   ## The tree, or the notes in all folders that match the search. A drop
   ## beside the folders moves to the top.
   let bar = ws.view.sidebar
-  let searching = ws.query.strip.len > 0
+  let searching = ws.searching
   let found = if searching: ws.listed else: @[]
   let empty = if searching: found.len == 0
               else: ws.notes.len == 0 and ws.subfolders.len == 0 and
@@ -374,10 +431,14 @@ proc Notes(ws: Workspace): Widget =
         ListMenu(ws, "", nil, nil)
 
 proc dragTitle(ws: Workspace, item: string): string =
-  ## The name of the dragged note or folder, or "".
+  ## The name of the dragged folder or note, the count of the dragged
+  ## notes, or "".
   if item.folderOf.len > 0: return item.folderOf.folderLeaf
-  let id = item.noteOf
-  if ws.hasNote(id): ws.note(id).title else: ""
+  let notes = ws.takenWith(item.noteOf)
+  case notes.len
+  of 0: ""
+  of 1: ws.note(notes[0]).title
+  else: notes.countOf
 
 proc DragGhost(item, title: string, at: Vec2): Widget =
   ## The dragged note or folder at the pointer. It takes no input, thus the
@@ -532,7 +593,7 @@ proc Sidebar*(ws: Workspace): Widget =
         Footer(ws)
         if ghost.len > 0:
           DragGhost(dragged, ghost, drag.get.pos)
-        if bar.deleting != noNote and ws.hasNote(bar.deleting):
+        if bar.deleting.anyIt(ws.hasNote(it)):
           DeleteNoteDialog(ws)
         if bar.deletingFolder.len > 0 and ws.hasFolder(bar.deletingFolder):
           DeleteFolderDialog(ws)
