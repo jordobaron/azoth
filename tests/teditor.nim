@@ -503,6 +503,12 @@ suite "editor":
     check body() == "x\n![](attachments/d.svg)\ny"
     ui.pressKey(Key.Z, {primaryModifier})
     check path.shapes == 1
+    # A cut takes the selection away, and a paste puts it back.
+    ui.click(canvas().frame.center)
+    ui.pressKey(Key.X, {primaryModifier})
+    check path.shapes == 0
+    ui.pressKey(Key.V, {primaryModifier})
+    check path.shapes == 1
 
   test "a drag on the bottom edge makes the drawing taller":
     let path = dir / "attachments" / "d.svg"

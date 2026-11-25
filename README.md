@@ -233,9 +233,9 @@ show it as a picture, and Wyrd can still edit it. A click on another
 picture shows its Markdown, as before. Drag a drawing that is not in edit
 to move it, as any picture.
 
-With the select tool, Ctrl+C copies the selected shapes, and Ctrl+V pastes
-them a little further right and down, selected, in this drawing or in
-another one. An arrow between copied shapes stays on the copies.
+With the select tool, Ctrl+C copies the selected shapes, Ctrl+X cuts them,
+and Ctrl+V pastes them a little further right and down, selected, in this
+drawing or in another one. An arrow between copied shapes stays on the copies.
 
 The copy button puts a copy of the drawing on the line after it, in a new
 file with the same size, and edits the copy with the same tools. Thus the
