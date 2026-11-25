@@ -335,6 +335,23 @@ func toggleTask*(text: string, box, caret, anchor: int): Option[TextEdit] =
   some TextEdit(first: box + 1, stop: box + 2, insert: mark, caret: caret,
                 anchor: anchor)
 
+func bracketTask*(text: string, caret: int): Option[TextEdit] =
+  ## Turns the "[]" before the caret into the box of a task, when only an
+  ## indent or the marker of a list item is before it on its line. "[]"
+  ## gives "- [ ] ", and "1. []" gives "1. [ ] ". Code gives none.
+  if caret < 2 or caret > text.len or text[caret - 2 ..< caret] != "[]":
+    return
+  let lines = parseLines(text)
+  let line = lines[lines.lineAt(caret)]
+  if line.kind in {lkCode, lkFence}: return
+  let before = text[line.first ..< caret - 2]
+  let box = if before.strip.len == 0: "- [ ] "
+            elif before.listMarker == before and before.endsWith(' ') and
+                not before.endsWith("] "):
+              "[ ] "
+            else: return
+  some typed(caret - 2, caret, box)
+
 func keptAt(at: int, replaced: Slice[int], delta: int): int =
   ## The place of the byte `at` after an edit that replaced the bytes of
   ## `replaced` and changed the length by `delta`.

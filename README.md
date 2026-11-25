@@ -173,8 +173,10 @@ apps follow it too. A click on a Markdown link to a note opens the note.
 
 The editor knows headings, paragraphs, lists with task boxes, quotes,
 fenced code, rules, emphasis, strong text, strikethrough, inline code,
-links and `[[wiki links]]`. A click on the box of a task, `- [ ]`, checks
-or unchecks it, and each click of a double click counts. Markdown has no
+links and `[[wiki links]]`. A task is `- [ ] text`, and `[]` typed at the
+start of a line, or after `- ` or `1. `, makes one. Ctrl+Z after it gives
+the `[]` back. A click on the box of a task checks or unchecks it, and each
+click of a double click counts. Markdown has no
 underline, so the editor writes it as HTML, `<u>text</u>`, as Obsidian
 shows it too. Inline markup ends at the end of its line.
 

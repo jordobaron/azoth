@@ -341,6 +341,21 @@ proc bodyLinks(ws: Workspace, id: NoteId,
     let edit = toggleTask(b.text, box, b.caret, b.anchor)
     if edit.isSome: ws.apply(id, b, edit.get)
 
+proc bodyText(ws: Workspace, id: NoteId,
+              area: TextArea): proc (text: string): bool =
+  ## "[]" at the start of a line, or after the marker of a list item, makes
+  ## the box of a task. The "]" goes in first, thus undo gives "[]" back.
+  result = proc (text: string): bool =
+    let b = area.buffer
+    if text != "]" or b.hasSelection: return false
+    let caret = b.caret
+    let after = b.text[0 ..< caret] & text & b.text[caret .. ^1]
+    let edit = bracketTask(after, caret + 1)
+    if edit.isNone: return false
+    b.typeText(text)
+    ws.apply(id, b, edit.get)
+    true
+
 proc bodyEdges(ws: Workspace, id: NoteId,
                area: TextArea): proc (backwards: bool) =
   ## Up on the first line goes to the title. Down on the last line goes to
@@ -388,6 +403,7 @@ proc Body(ws: Workspace, note: Note): Widget =
   let area = TextArea(built)
   area.onKey = ws.bodyKeys(id, area)
   area.onLink = ws.bodyLinks(id, area)
+  area.onText = ws.bodyText(id, area)
   area.onEdge = ws.bodyEdges(id, area)
   area.onDrop = ws.dropPictures(id, area)
   area.onMoveFigure = proc (first, target: int) =

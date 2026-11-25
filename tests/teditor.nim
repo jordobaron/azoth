@@ -104,6 +104,21 @@ suite "editor":
     ui.send(release())
     check body() == "- [ ] buy milk"
 
+  test "[] typed at the start of a line makes a task, and undo keeps []":
+    show("")
+    ui.ws.focusBody(ui.ws.current, 0)
+    ui.frame()
+    ui.typeText("[")
+    ui.typeText("]")
+    check body() == "- [ ] "
+    ui.typeText("milk")
+    ui.frame()
+    check paint(ui.last).cmds.anyIt(it.kind == dcRect and
+                                    it.borderColor == inkSubtle)
+    ui.pressKey(Key.Z, {primaryModifier})
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "[]"
+
   test "a quote typed over a selection goes at both of its ends":
     show("say hi")
     ui.ws.focusBody(ui.ws.current, 4)

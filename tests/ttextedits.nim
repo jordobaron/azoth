@@ -224,3 +224,17 @@ suite "tasks":
     check text.applied(toggleTask(text, 10, 0, 0).get) == "|- [ ] a\n- [ ] b"
     check toggleTask(text, 0, 0, 0).isNone
     check toggleTask("[ ", 0, 0, 0).isNone
+
+  test "[] at the start of a line or after a list marker makes a task":
+    proc boxed(text: string): string =
+      let edit = bracketTask(text, text.len)
+      if edit.isNone: "none" else: text.applied(edit.get)
+    check boxed("[]") == "- [ ] |"
+    check boxed("a\n  []") == "a\n  - [ ] |"
+    check boxed("- []") == "- [ ] |"
+    check boxed("1. []") == "1. [ ] |"
+    check boxed("a []") == "none"
+    check boxed("-[]") == "none"
+    check boxed("- [ ] []") == "none"
+    check boxed("```\n[]") == "none"
+    check bracketTask("[]buy", 2).get.insert == "- [ ] "
