@@ -227,7 +227,7 @@ suite "tasks":
 
   test "[] at the start of a line or after a list marker makes a task":
     proc boxed(text: string): string =
-      let edit = bracketTask(text, text.len)
+      let edit = typedShortcut(text, text.len)
       if edit.isNone: "none" else: text.applied(edit.get)
     check boxed("[]") == "- [ ] |"
     check boxed("a\n  []") == "a\n  - [ ] |"
@@ -237,4 +237,19 @@ suite "tasks":
     check boxed("-[]") == "none"
     check boxed("- [ ] []") == "none"
     check boxed("```\n[]") == "none"
-    check bracketTask("[]buy", 2).get.insert == "- [ ] "
+    check typedShortcut("[]buy", 2).get.insert == "- [ ] "
+
+suite "headings":
+  test "# after an indent that keeps out a heading takes the indent away":
+    proc headed(text: string): string =
+      let edit = typedShortcut(text, text.len)
+      if edit.isNone: "none" else: text.applied(edit.get)
+    check headed("a\n    # ") == "a\n# |"
+    check headed("\t## ") == "## |"
+    check headed("  # ") == "none"
+    check headed("# ") == "none"
+    check headed("    #x ") == "none"
+    check headed("    ####### ") == "none"
+    check headed("    a # ") == "none"
+    check headed("```\n    # ") == "none"
+    check typedShortcut("    # Title", 6).get.insert == ""

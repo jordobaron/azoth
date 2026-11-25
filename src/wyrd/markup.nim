@@ -279,17 +279,22 @@ proc wikiLink(inline: var Inline, text: string, i, stop: int): int =
 
 proc link(inline: var Inline, text: string, i, stop: int): int =
   ## Marks "[text](url)" or "![text](url)" at `i`. Gives the offset after
-  ## it, or `i` when it is not a link.
+  ## it, or `i` when it is not a link. A link without text, "[](url)",
+  ## shows its url.
   let open = if text[i] == '!': i + 1 else: i
   let close = text.find(']', open + 1)
   if close < 0 or close + 1 >= stop or text[close + 1] != '(': return i
   let urlEnd = text.find(')', close + 2)
   if urlEnd < 0 or urlEnd >= stop: return i
-  inline.links.add (text[close + 2 ..< urlEnd].strip, false)
+  let target = text[close + 2 ..< urlEnd].strip
+  inline.links.add (target, false)
   let element = inline.addElement(i, urlEnd + 1)
-  inline.addMarkup(i, open + 1, element)
-  inline.addMarkup(close, urlEnd + 1, element)
-  inline.style(open + 1, close, sLink, inline.links.high)
+  let bare = open == i and text[open + 1 ..< close].strip.len == 0 and
+    target.len > 0
+  let shown = if bare: close + 2 ..< urlEnd else: open + 1 ..< close
+  inline.addMarkup(i, shown.a, element)
+  inline.addMarkup(shown.b + 1, urlEnd + 1, element)
+  inline.style(shown.a, shown.b + 1, sLink, inline.links.high)
   urlEnd + 1
 
 proc underline(inline: var Inline, text: string, i, stop: int): int =

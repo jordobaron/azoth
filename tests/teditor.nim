@@ -119,6 +119,17 @@ suite "editor":
     ui.pressKey(Key.Z, {primaryModifier})
     check body() == "[]"
 
+  test "# after Tab makes a heading, and undo gives the indent back":
+    show("")
+    ui.ws.focusBody(ui.ws.current, 0)
+    ui.frame()
+    ui.pressKey(Key.Tab)
+    for text in ["#", " ", "T"]: ui.typeText(text)
+    check body() == "# T"
+    ui.pressKey(Key.Z, {primaryModifier})
+    ui.pressKey(Key.Z, {primaryModifier})
+    check body() == "    # "
+
   test "a quote typed over a selection goes at both of its ends":
     show("say hi")
     ui.ws.focusBody(ui.ws.current, 4)

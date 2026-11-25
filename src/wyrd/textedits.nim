@@ -335,15 +335,12 @@ func toggleTask*(text: string, box, caret, anchor: int): Option[TextEdit] =
   some TextEdit(first: box + 1, stop: box + 2, insert: mark, caret: caret,
                 anchor: anchor)
 
-func bracketTask*(text: string, caret: int): Option[TextEdit] =
+func bracketTask(text: string, line: MdLine,
+                 caret: int): Option[TextEdit] =
   ## Turns the "[]" before the caret into the box of a task, when only an
   ## indent or the marker of a list item is before it on its line. "[]"
-  ## gives "- [ ] ", and "1. []" gives "1. [ ] ". Code gives none.
-  if caret < 2 or caret > text.len or text[caret - 2 ..< caret] != "[]":
-    return
-  let lines = parseLines(text)
-  let line = lines[lines.lineAt(caret)]
-  if line.kind in {lkCode, lkFence}: return
+  ## gives "- [ ] ", and "1. []" gives "1. [ ] ".
+  if caret - 2 < line.first or text[caret - 2 ..< caret] != "[]": return
   let before = text[line.first ..< caret - 2]
   let box = if before.strip.len == 0: "- [ ] "
             elif before.listMarker == before and before.endsWith(' ') and
@@ -351,6 +348,31 @@ func bracketTask*(text: string, caret: int): Option[TextEdit] =
               "[ ] "
             else: return
   some typed(caret - 2, caret, box)
+
+func unindentedHeading(text: string, line: MdLine,
+                       caret: int): Option[TextEdit] =
+  ## Takes the indent away before the "# " that the caret follows, when the
+  ## indent keeps the line from being a heading, as the spaces of Tab do.
+  ## Markdown lets at most 3 spaces come before a heading.
+  if caret - 2 < line.first or text[caret - 1] != ' ': return
+  let indent = text.skipWhile({' ', '\t'}, line.first)
+  let level = text.skipWhile({'#'}, line.first + indent)
+  if level notin 1 .. 6 or line.first + indent + level != caret - 1: return
+  if indent <= 3 and '\t' notin text[line.first ..< line.first + indent]:
+    return
+  some TextEdit(first: line.first, stop: line.first + indent,
+                caret: caret - indent, anchor: caret - indent)
+
+func typedShortcut*(text: string, caret: int): Option[TextEdit] =
+  ## The edit that a shortcut of Markdown makes after the text that the
+  ## user typed before the caret. "[]" at the start of a line makes a task,
+  ## and "# " after an indent makes a heading. Code gives none.
+  if caret < 2 or caret > text.len: return
+  let lines = parseLines(text)
+  let line = lines[lines.lineAt(caret)]
+  if line.kind in {lkCode, lkFence}: return
+  result = bracketTask(text, line, caret)
+  if result.isNone: result = unindentedHeading(text, line, caret)
 
 func keptAt(at: int, replaced: Slice[int], delta: int): int =
   ## The place of the byte `at` after an edit that replaced the bytes of

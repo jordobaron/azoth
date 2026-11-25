@@ -3,16 +3,19 @@
 
 import std/options
 import limnen
-import wyrd/[attachments, drawingeditor, editor, icons, settingsdialog, sidebar,
-            store, tabbar, theme, workspace]
+import wyrd/[attachments, drawingeditor, editor, icons, notesearch,
+            settingsdialog, sidebar, store, tabbar, theme, workspace]
 
 const devBuild = defined(dev)
   ## `nimble run -d:dev` shows the frame times in a corner. Nimble builds
   ## with `-d:release` always, thus that define cannot tell a dev build.
 
 proc commandsFor*(ws: Workspace): seq[Command] = @[
-  command("Open command palette", proc () = ws.view.paletteOpen = true,
+  command("Open command palette", (proc () =
+    ws.view.searchOpen = false
+    ws.view.paletteOpen = true),
           shortcut"Mod+K"),
+  command("Search notes", proc () = ws.openNoteSearch(), shortcut"Mod+O"),
   command("Toggle sidebar", (proc () =
     ws.view.sidebarOpen = not ws.view.sidebarOpen),
           shortcut"Mod+Shift+B"),
@@ -20,7 +23,7 @@ proc commandsFor*(ws: Workspace): seq[Command] = @[
   command("New folder", proc () =
     ws.view.sidebarOpen = true
     ws.startNewFolder("")),
-  command("Open folder", proc () = ws.openFolderDialog(), shortcut"Mod+O"),
+  command("Open folder", proc () = ws.openFolderDialog()),
   command("Settings", proc () = ws.openSettings(), shortcut"Mod+,"),
   command("Rename note", (proc () =
     if ws.current != noNote: ws.startRename(ws.note(ws.current))),
@@ -66,6 +69,8 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
       if ws.view.paletteOpen:
         CommandPalette(commands = commands,
                        onClose = proc () = ws.view.paletteOpen = false)
+      if ws.view.searchOpen:
+        NoteSearch(ws)
       if ws.modalOpen():
         DrawingEditor(ws)
       if ws.view.settings.open:

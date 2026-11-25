@@ -16,7 +16,12 @@ another app made.
 
 At the first start no folder is open. The folder button at the bottom of
 the sidebar lists the recent folders, and "Open folder…" shows the folder
-dialog of the system. Each folder keeps its own tabs.
+dialog of the system, as "Open folder" in the command palette does. Each
+folder keeps its own tabs.
+
+Ctrl+O opens "Search notes", a list in the look of the command palette.
+Type a part of a title to find a note, and Enter or a click opens it. The
+notes changed last come first, each with its folder after its title.
 
 The sidebar shows the folders and the notes as a tree. In each folder, the
 folders come first, by name, and then the notes, the newest first by the
@@ -145,7 +150,9 @@ Enter adds a line, and a line break shows as one. In a list, Enter starts
 the next item, and on an empty item it ends the list. Tab makes a list item
 the child of the item above, with its own children, and Shift+Tab moves it
 back out. Outside of a list, Tab adds four spaces, or indents each line of a
-selection. Tab does not move the focus out of the note. A `"` or a `'`
+selection. Tab does not move the focus out of the note. Markdown lets at
+most 3 spaces come before a heading, thus `# ` typed after the spaces of
+Tab takes them away, and the line is a heading. Ctrl+Z gives them back. A `"` or a `'`
 typed over a selection goes at both of its ends, and the text stays
 selected.
 
@@ -169,7 +176,8 @@ shows under the `/`. Up and Down choose a note, Enter, Tab or a click puts
 it in the link, and Escape closes the list. A link without text takes the
 title of the note. The target is the path of the note file from the folder
 of the note with the link, such as `../Hash%20maps.md`, thus other Markdown
-apps follow it too. A click on a Markdown link to a note opens the note.
+apps follow it too. A click on a Markdown link to a note opens the note. A
+link without text, `[](https://example.com)`, shows its target.
 
 The editor knows headings, paragraphs, lists with task boxes, quotes,
 fenced code, rules, emphasis, strong text, strikethrough, inline code,
@@ -245,7 +253,7 @@ next screen of a wireframe starts from the last one.
 | --- | --- |
 | Ctrl+K | Command palette |
 | Ctrl+N | New note |
-| Ctrl+O | Open folder |
+| Ctrl+O | Search notes |
 | Ctrl+, | Settings |
 | Ctrl+A | Select the whole note, while you edit |
 | Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic and underline, on and off |
@@ -290,8 +298,10 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   that style it in the editor.
 - `src/wyrd/notelinks.nim`: Markdown links between notes: the target of a
   note, the note of a target, and the notes that a search finds.
+- `src/wyrd/notesearch.nim`: "Search notes", a command palette of the
+  notes.
 - `src/wyrd/textedits.nim`: the edits of Enter, Tab, the format shortcuts,
-  the line moves and links.
+  the line moves, links and the shortcuts of Markdown, such as `[]`.
 - `src/wyrd/drawings.nim` and `src/wyrd/drawingeditor.nim`: drawings in
   SVG files, and their editor in the note and in a modal.
 - `src/wyrd/log.nim`: reports what Wyrd did and the errors that it lives

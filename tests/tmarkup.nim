@@ -81,6 +81,14 @@ suite "inline marks":
     check shown("[[Target|shown text]]") == "shown text"
     check markOf("[[Target|shown]]", "shown").link == wikiScheme & "Target"
 
+  test "a link without text shows its target":
+    let text = "see [](https://x.org) now"
+    check shown(text) == "see https://x.org now"
+    check markOf(text, "https").link == "https://x.org"
+    check markOf(text, "https").color == gilt
+    check shown("see [ ](a.md)") == "see a.md"
+    check shown(text, at(6)) == text
+
   test "a link to a missing note is fainter":
     let text = "[[A]] [[B]]"
     let marks = noteMarks(text, away, proc (title: string): bool =

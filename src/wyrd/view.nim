@@ -86,6 +86,7 @@ type
 
   View* = ref object
     paletteOpen*: bool
+    searchOpen*: bool ## True while "Search notes" shows.
     sidebarOpen*: bool
     sidebar*: SidebarView
     settings*: SettingsView

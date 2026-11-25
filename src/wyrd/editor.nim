@@ -343,14 +343,14 @@ proc bodyLinks(ws: Workspace, id: NoteId,
 
 proc bodyText(ws: Workspace, id: NoteId,
               area: TextArea): proc (text: string): bool =
-  ## "[]" at the start of a line, or after the marker of a list item, makes
-  ## the box of a task. The "]" goes in first, thus undo gives "[]" back.
+  ## Typing can end a shortcut of Markdown, such as "[]" for a task. The
+  ## typed text goes in first, thus undo gives it back as the user typed it.
   result = proc (text: string): bool =
     let b = area.buffer
-    if text != "]" or b.hasSelection: return false
+    if text notin ["]", " "] or b.hasSelection: return false
     let caret = b.caret
     let after = b.text[0 ..< caret] & text & b.text[caret .. ^1]
-    let edit = bracketTask(after, caret + 1)
+    let edit = typedShortcut(after, caret + 1)
     if edit.isNone: return false
     b.typeText(text)
     ws.apply(id, b, edit.get)
