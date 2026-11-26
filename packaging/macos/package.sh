@@ -23,8 +23,17 @@ sed "s/@VERSION@/$version/g" "$root/packaging/macos/Info.plist" \
   > "$app/Contents/Info.plist"
 
 # Copy the libraries of Homebrew and wgpu-native into the app, and point
-# the program and the libraries at those copies.
-wgpu="$root/../nim-webgpu/vendor/wgpu-native/lib"
+# the program and the libraries at those copies. The build links
+# wgpu-native from the cache of nim-webgpu, and keeps that folder as an
+# rpath of the program.
+wgpu=""
+for dir in $(otool -l "$build/wyrd" | awk '$1 == "path" { print $2 }'); do
+  if [ -e "$dir/libwgpu_native.dylib" ]; then wgpu="$dir"; fi
+done
+if [ -z "$wgpu" ]; then
+  echo "package.sh: no rpath of build/wyrd holds libwgpu_native.dylib" >&2
+  exit 1
+fi
 dylibbundler --overwrite-dir --bundle-deps --create-dir \
   --fix-file "$app/Contents/MacOS/wyrd" \
   --dest-dir "$app/Contents/Frameworks" \

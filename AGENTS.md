@@ -14,9 +14,9 @@ module layout.
   `return result` and `except` of all errors. It must pass too.
 
 Wyrd builds against the Limnen checkout next to it (`../limnen`), through
-`nimble.develop`. A change in Limnen needs its own tests in Limnen. Limnen
-takes the WebGPU bindings and wgpu-native from the nim-webgpu checkout next
-to both (`../nim-webgpu`).
+`nimble.develop`. A change in Limnen needs its own tests in Limnen. Nimble
+gets the WebGPU bindings of Limnen, nim-webgpu, from GitHub, and the first
+build downloads wgpu-native.
 
 ## Rules
 
