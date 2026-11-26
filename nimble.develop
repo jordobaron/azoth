@@ -2,6 +2,7 @@
   "version": 1,
   "includes": [],
   "dependencies": [
-    "../limnen"
+    "../limnen",
+    "../nim-webgpu"
   ]
 }

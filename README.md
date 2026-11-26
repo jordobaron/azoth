@@ -89,7 +89,9 @@ lived with. Each notes folder keeps its own settings.
 ## Running
 
 Wyrd builds against the Limnen checkout next to it, through
-`nimble.develop`:
+`nimble.develop`. Limnen takes the WebGPU bindings and wgpu-native from the
+public [nim-webgpu](https://github.com/jordobaron/nim-webgpu), cloned next
+to both, where `nimble fetchwgpu` downloads wgpu-native once:
 
 ```sh
 nimble run
@@ -128,7 +130,7 @@ A release finds its fonts and art beside the program: in `assets`, in
 
 The workflow checks out Limnen, a private repository, with the secret
 `LIMNEN_DEPLOY_KEY`: the private half of a read-only deploy key of
-`jordobaron/limnen`. The macOS build runs only when the repository
+`jordobaron/limnen`. It also checks out nim-webgpu, which is public. The macOS build runs only when the repository
 variable `BUILD_MACOS` is `true`:
 
 ```sh

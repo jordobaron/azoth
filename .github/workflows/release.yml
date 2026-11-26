@@ -2,7 +2,9 @@
 # draft release with the files; a manual run only keeps them as artifacts.
 #
 # Limnen is a private repository. The secret LIMNEN_DEPLOY_KEY holds the
-# private half of a read-only deploy key of jordobaron/limnen.
+# private half of a read-only deploy key of jordobaron/limnen. Limnen takes
+# the WebGPU bindings and wgpu-native from jordobaron/nim-webgpu, which is
+# public.
 #
 # The macOS build runs only when the repository variable BUILD_MACOS is
 # "true", because a macOS minute costs ten Linux minutes.
@@ -33,6 +35,10 @@ jobs:
           repository: jordobaron/limnen
           path: limnen
           ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: jordobaron/nim-webgpu
+          path: nim-webgpu
 
       - name: Version
         run: wyrd/packaging/version.sh >> "$GITHUB_ENV"
@@ -66,8 +72,9 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Fetch wgpu-native and Tree-sitter
-        working-directory: limnen
-        run: nimble fetchdeps -y
+        run: |
+          (cd nim-webgpu && nimble fetchwgpu -y)
+          (cd limnen && nimble fetchdeps -y)
 
       - name: Build
         working-directory: wyrd
@@ -110,6 +117,10 @@ jobs:
           repository: jordobaron/limnen
           path: limnen
           ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: jordobaron/nim-webgpu
+          path: nim-webgpu
 
       - name: Version
         run: wyrd/packaging/version.sh >> "$GITHUB_ENV"
@@ -123,8 +134,9 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Fetch wgpu-native and Tree-sitter
-        working-directory: limnen
-        run: nimble fetchdeps -y
+        run: |
+          (cd nim-webgpu && nimble fetchwgpu -y)
+          (cd limnen && nimble fetchdeps -y)
 
       - name: Build
         working-directory: wyrd
@@ -171,6 +183,10 @@ jobs:
           repository: jordobaron/limnen
           path: limnen
           ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: jordobaron/nim-webgpu
+          path: nim-webgpu
 
       - name: Version
         run: wyrd/packaging/version.sh >> "$GITHUB_ENV"
@@ -181,8 +197,9 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Fetch wgpu-native and Tree-sitter
-        working-directory: limnen
-        run: nimble fetchdeps -y
+        run: |
+          (cd nim-webgpu && nimble fetchwgpu -y)
+          (cd limnen && nimble fetchdeps -y)
 
       # The notes and the state on the file system of Windows. Debby opens
       # SQLite by another name than MSYS2 gives it.

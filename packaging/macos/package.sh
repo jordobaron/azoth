@@ -24,7 +24,7 @@ sed "s/@VERSION@/$version/g" "$root/packaging/macos/Info.plist" \
 
 # Copy the libraries of Homebrew and wgpu-native into the app, and point
 # the program and the libraries at those copies.
-wgpu="$root/../limnen/vendor/wgpu-native/lib"
+wgpu="$root/../nim-webgpu/vendor/wgpu-native/lib"
 dylibbundler --overwrite-dir --bundle-deps --create-dir \
   --fix-file "$app/Contents/MacOS/wyrd" \
   --dest-dir "$app/Contents/Frameworks" \
