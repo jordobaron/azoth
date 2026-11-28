@@ -88,7 +88,7 @@ var texts: Table[string, tuple[modified: Time, text: string]]
   ## The texts of the notes that are not on screen, by their files, as the
   ## notes last read or wrote them.
 
-proc textOf(ws: Workspace, note: Note): string =
+proc noteText*(ws: Workspace, note: Note): string =
   ## A note in memory gives its text. Else its file reads once for each
   ## change that Azoth knows of.
   if note.loaded or note.path.len == 0: return note.body
@@ -106,7 +106,7 @@ proc mentions*(ws: Workspace, id: BookId): seq[NoteId] =
   ## The notes that link to the book, the last changed first.
   var found: seq[Note]
   for note in ws.notes:
-    let text = ws.textOf(note)
+    let text = ws.noteText(note)
     if bookExt notin text.toLowerAscii: continue
     for target in text.linkTargets:
       if ws.linkedBook(target, note.id) == id:

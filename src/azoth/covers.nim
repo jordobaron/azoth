@@ -1,7 +1,7 @@
 ## The covers of the books, which are typographic: a tone that stays the
 ## same for each book, a darker spine, and in the tree a gilt ribbon.
 
-import std/hashes
+import std/[hashes, math]
 import limnen
 import ./[store, theme]
 
@@ -41,3 +41,25 @@ proc SmallCover*(book: BookFile, width, height: float32): Widget =
     Box(width = width, height = height, shrink = 0,
         radius = corners(1, 3, 3, 1), background = book.coverOf,
         borderWidth = 1, borderColor = rgba(255, 255, 255, 0.12))
+
+proc TitledCover*(book: BookFile, width, height: float32,
+                  titleSize = 14'f32): Widget =
+  ## The title at the top and the author at the bottom, with a darker spine
+  ## at the left, as on a shelf.
+  let title = if book.data.title.len > 0: book.data.title else: book.title
+  let spine = round(width * 0.05)
+  gui:
+    Stack(width = width, height = height, shrink = 0,
+          radius = corners(3, 6, 6, 3), background = book.coverOf,
+          borderWidth = 1, borderColor = coverEdge):
+      Row:
+        Box(width = spine, background = spineShade,
+            radius = corners(3, 0, 0, 3))
+      Column(justify = SpaceBetween,
+             padding = insets(round(width * 0.125), round(width * 0.1),
+                              round(width * 0.1), spine + round(width * 0.09))):
+        Text(text = title, size = titleSize, weight = FontWeight.SemiBold,
+             lineHeight = 1.2, color = inkStrong, maxLines = 6)
+        Text(text = book.data.authors, size = round(titleSize * 0.71),
+             weight = FontWeight.Medium, lineHeight = 1.3, color = inkSoft,
+             maxLines = 3)

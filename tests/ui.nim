@@ -18,17 +18,18 @@ type Ui* = ref object of TestUi
 
 var context: OffscreenContext
 
-proc newUi*(dir: string): Ui =
-  ## Opens a folder of sample notes at `dir`.
+proc newUi*(dir: string, seed = true): Ui =
+  ## Opens a folder of sample notes at `dir`, with the newest in tabs.
+  ## Without `seed`, the folder is empty.
   if context.isNil:
     addFontDir(fontsDir)
     setTheme(azothTheme)
     context = newOffscreenContext()
   removeDir(dir)
-  seedNotes(dir)
+  if seed: seedNotes(dir) else: createDir(dir)
   let ws = newWorkspace(openState(":memory:"))
   ws.openFolder(dir)
-  ws.openNewest()
+  if seed: ws.openNewest()
   let commands = commandsFor(ws)
   let ui = Ui(ws: ws, size: (1280, 820),
               view: proc (): Widget = app(ws, commands))

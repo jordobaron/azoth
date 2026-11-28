@@ -21,7 +21,18 @@ dialog of the system, as "Open folder" in the command palette does. Each
 folder keeps its own tabs.
 
 The first tab is Home, which has no close button. The first visit of a
-folder shows Home, and so does the close of the last tab.
+folder shows Home, and so does the close of the last tab. Home shows:
+
+* Continue: the book read last, with its chapter, its read part and a
+  Resume button, and the three notes changed last, each with its first
+  line, its folder and how long ago it changed.
+* Reading: the books in progress, on a shelf, the last read first.
+* Recent notes: the five notes changed last.
+* From your reading: the three newest highlights of all books, each with
+  "Turn into note".
+
+A part with nothing to show does not show. A folder without notes or
+books shows buttons for a new note and for "Add books…".
 
 Ctrl+O opens "Search notes and books", a list in the look of the command
 palette. Type a part of a title to find a note or a book, and Enter or a
