@@ -1,7 +1,7 @@
 import std/[os, sequtils, strutils, tables, unittest]
 import limnen
 import limnen/books except fail
-import azoth/[bookdata, library, reader, reading, settings, store,
+import azoth/[bookdata, library, reader, reading, settings, store, theme,
               workspace]
 import ./[epub, ui]
 
@@ -163,6 +163,26 @@ suite "reader page":
     for _ in 0 ..< 3: ui.ws.close(ui.ws.onScreen)
     check ui.ws.tabs.len == 1
     check ui.ws.onScreen.kind == tkHome
+
+  test "the page count leaves the width of the pages, in a narrow window":
+    # A count that changed the width of the pages would count again, and
+    # the pages would change in each frame.
+    proc pages(): Rect = ui.last.withKey("pages:" & $id).frame
+    ui.ws.close(bookTab(id))
+    ui.size = (860, 820)
+    ui.ws.openBook(id)
+    ui.frame()
+    check "0%" in texts()
+    let width = pages().w
+    ui.frame()
+    check reader().pageInfo.known
+    check "p. 1 of " & $reader().pageInfo.total & " · 0%" in texts()
+    check pages().w == width
+    # The panel shrinks before the rail leaves the window.
+    check ui.last.withKey("panel").frame.w == 300
+    check width == 860 - sidebarWidth - 300 - 72
+    let rail = ui.last.withKey("rail").frame
+    check rail.x + rail.w == 860
 
   test "a book whose file is broken tells so":
     ui.ws.close(bookTab(id))

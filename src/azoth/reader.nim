@@ -436,9 +436,10 @@ proc Rail(ws: Workspace): Widget =
 
 proc BookTools*(ws: Workspace, id: BookId): Widget =
   ## The panel, when one is open, and the rail, at the right of the window.
+  ## In a narrow window the panel shrinks, thus the rail stays in it.
   let r = ws.readerOf(id)
   gui:
-    Row(shrink = 0, align = Stretch):
+    Row(align = Stretch):
       if not r.isNil and ws.view.panel != Panel.None:
         SidePanel(ws, id, r)
       Rail(ws)

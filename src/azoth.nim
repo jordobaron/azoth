@@ -7,9 +7,13 @@ import limnen
 import azoth/[drawingeditor, editor, home, icons, library, notesearch, reader,
             settingsdialog, sidebar, store, tabbar, theme, workspace]
 
-const devBuild = defined(dev)
-  ## `nimble run -d:dev` shows the frame times in a corner. Nimble builds
-  ## with `-d:release` always, thus that define cannot tell a dev build.
+const
+  devBuild = defined(dev)
+    ## `nimble run -d:dev` shows the frame times in a corner. Nimble builds
+    ## with `-d:release` always, thus that define cannot tell a dev build.
+  mainBasis = 480
+    ## The width of the column of the tabs and the page before it grows or
+    ## shrinks. Below it, the panel of a book shrinks too.
 
 proc commandsFor*(ws: Workspace): seq[Command] = @[
   command("Open command palette", (proc () =
@@ -72,7 +76,9 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
           if ws.view.sidebarOpen:
             Sidebar(ws)
           Box(width = 1, shrink = 0, background = lineEdge)
-          Column(grow = 1):
+          # The width comes from the window. A width from the page count in
+          # the footer of a book changes the count, and so the width, again.
+          Column(grow = 1, basis = mainBasis, minWidth = 0):
             TabBar(ws)
             if ws.dir.len == 0:
               NoFolder(ws)
