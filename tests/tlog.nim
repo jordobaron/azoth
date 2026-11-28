@@ -1,8 +1,8 @@
 import std/[os, strutils, unittest]
 import limnen/core/diagnostics
-import wyrd/log
+import azoth/log
 
-let path = getTempDir() / "wyrd-tlog" / "wyrd.log"
+let path = getTempDir() / "azoth-tlog" / "azoth.log"
 
 suite "log":
   setup:
@@ -32,21 +32,21 @@ suite "log":
     logLine "[limnen] GPU: test"
     let lines = readFile(path).splitLines
     check lines.len == 3
-    check lines[0].endsWith(" [wyrd] saved a note")
+    check lines[0].endsWith(" [azoth] saved a note")
     check lines[1].endsWith(" [limnen] GPU: test")
     keepLog("")
     logLine "[limnen] after"
     check readFile(path).splitLines.len == 3
 
   test "an export copies the log, with the date in its name":
-    let dest = getTempDir() / "wyrd-tlog-export"
+    let dest = getTempDir() / "azoth-tlog-export"
     expect IOError:
       discard exportLog(dest)
     keepLog(path)
     info("exported")
     let copy = exportLog(dest)
     check copy.parentDir == dest
-    check copy.extractFilename.startsWith("wyrd-")
+    check copy.extractFilename.startsWith("azoth-")
     check readFile(copy) == readFile(path)
     removeDir(dest)
 
@@ -54,7 +54,7 @@ suite "log":
     when not defined(linux):
       skip()
     else:
-      let config = getTempDir() / "wyrd-tlog-config"
+      let config = getTempDir() / "azoth-tlog-config"
       let before = getEnv("XDG_CONFIG_HOME")
       createDir(config)
       writeFile(config / "user-dirs.dirs",

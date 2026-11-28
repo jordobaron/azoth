@@ -20,7 +20,7 @@ type
     body*: string ## Markdown. `[[Title]]` links to another note.
     loaded*: bool ## True when `body` holds the text of the file.
     path*: string ## The file of the last save.
-    modified*: Time ## The time of the file when Wyrd last read or wrote it.
+    modified*: Time ## The time of the file when Azoth last read or wrote it.
     created*: Time ## When the note came into being.
     dirty*: bool ## True when the note has changes that are not saved.
     editedAt*: float64 ## The time of the last change, from `monoSeconds`.
@@ -159,7 +159,7 @@ proc unload*(note: var Note) =
   note.loaded = false
 
 proc changedOutside*(note: Note): bool =
-  ## True when the file changed after Wyrd last read or wrote it.
+  ## True when the file changed after Azoth last read or wrote it.
   note.path.len > 0 and fileExists(note.path) and
     getLastModificationTime(note.path) != note.modified
 
@@ -187,7 +187,7 @@ func uniqueTitle*(notes: openArray[Note], title: string, id: NoteId,
     inc n
 
 func tempPath*(path: string): string =
-  ## The file that a save writes first, in the folder of `path`. Wyrd can
+  ## The file that a save writes first, in the folder of `path`. Azoth can
   ## write there, and the move stays on one drive.
   path.parentDir / ("." & path.extractFilename & ".tmp")
 

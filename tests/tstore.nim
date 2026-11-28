@@ -1,8 +1,8 @@
 import std/[os, times, unittest]
-import wyrd/store
+import azoth/store
 import ./samples
 
-let dir = getTempDir() / "wyrd-tstore"
+let dir = getTempDir() / "azoth-tstore"
 
 suite "notes on disk":
   setup:

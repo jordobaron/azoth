@@ -1,9 +1,9 @@
 import std/[os, sequtils, strutils, unittest]
 import limnen
-import wyrd/[log, markup, settingsdialog, sidebar, theme, workspace]
+import azoth/[log, markup, settingsdialog, sidebar, theme, workspace]
 import ./ui
 
-let dir = getTempDir() / "wyrd-tsettingsdialog"
+let dir = getTempDir() / "azoth-tsettingsdialog"
 
 suite "settings dialog":
   var ui: Ui
@@ -128,14 +128,14 @@ suite "settings dialog":
       writeFile(config / "user-dirs.dirs",
                 "XDG_DOWNLOAD_DIR=\"" & downloads & "\"\n")
       putEnv("XDG_CONFIG_HOME", config)
-      keepLog(dir / "log" / "wyrd.log")
+      keepLog(dir / "log" / "azoth.log")
       info("a line to export")
       showSettings(SettingsSection.About)
       check ("Version " & version) in texts()
       ui.click(ui.pointOn("Export logs"))
       ui.frame()
       var copies: seq[string]
-      for path in walkFiles(downloads / "wyrd-*.log"): copies.add path
+      for path in walkFiles(downloads / "azoth-*.log"): copies.add path
       check copies.len == 1
       check readFile(copies[0]).contains("a line to export")
       check texts().anyIt(it.startsWith("Exported to"))

@@ -1,6 +1,6 @@
 ## The settings of the editor: the size, the line height and the typeface
 ## of the text, and the title above it. Each notes folder keeps its own, in
-## ".wyrd/settings.json".
+## ".azoth/settings.json".
 
 import std/[json, math, strutils, tables]
 import limnen
@@ -16,7 +16,7 @@ type
     lineHeight*: float32 = bodyLineHeight
     typeface*: string
       ## A family name. "" or a family that the system does not have gives
-      ## the sans font of Wyrd.
+      ## the sans font of Azoth.
     showTitle*: bool = true
     width*: EditorWidth
 

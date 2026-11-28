@@ -1,8 +1,8 @@
-; The installer of Wyrd for Windows, made with Inno Setup 6. Give it the
+; The installer of Azoth for Windows, made with Inno Setup 6. Give it the
 ; version and the full path of the folder of packaging/windows/package.sh.
 ; Relative paths in this script start at its own folder.
 ;
-;   iscc /DAppVersion=0.1.0 /DSourceDir=C:\path\to\wyrd\build\windows wyrd.iss
+;   iscc /DAppVersion=0.1.0 /DSourceDir=C:\path\to\azoth\build\windows azoth.iss
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -14,19 +14,19 @@
 [Setup]
 ; The id stays the same for each version, thus an install upgrades.
 AppId={{7A6D65F1-CEB0-4650-96F6-5464BD5BF12E}
-AppName=Wyrd
+AppName=Azoth
 AppVersion={#AppVersion}
 AppPublisher=Jordan Baron
-DefaultDirName={autopf}\Wyrd
-DefaultGroupName=Wyrd
+DefaultDirName={autopf}\Azoth
+DefaultGroupName=Azoth
 DisableProgramGroupPage=yes
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-SetupIconFile=..\icon\wyrd.ico
-UninstallDisplayIcon={app}\wyrd.exe
+SetupIconFile=..\icon\azoth.ico
+UninstallDisplayIcon={app}\azoth.exe
 OutputDir=..\..\dist
-OutputBaseFilename=Wyrd-{#AppVersion}-windows-x64-setup
+OutputBaseFilename=Azoth-{#AppVersion}-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -38,8 +38,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Wyrd"; Filename: "{app}\wyrd.exe"
-Name: "{autodesktop}\Wyrd"; Filename: "{app}\wyrd.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Azoth"; Filename: "{app}\azoth.exe"
+Name: "{autodesktop}\Azoth"; Filename: "{app}\azoth.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\wyrd.exe"; Description: "{cm:LaunchProgram,Wyrd}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\azoth.exe"; Description: "{cm:LaunchProgram,Azoth}"; Flags: nowait postinstall skipifsilent

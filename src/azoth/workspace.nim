@@ -135,7 +135,7 @@ proc saveNow(ws: Workspace, i: int, keepName = false) =
   ## Writes the note, and ends the edit of its title. With `keepName`, the
   ## title stays in edit and the file keeps its name. After an error it
   ## tries again after the delay, `saveTries` times in all. A file that
-  ## changed outside Wyrd stays, and Wyrd's text goes to a new note.
+  ## changed outside Azoth stays, and Azoth's text goes to a new note.
   # A note that did not show has no text yet. Only its title can change,
   # thus its save reads the file first and is a rename.
   if not ws.notes[i].loaded: ws.read(i)
@@ -174,8 +174,8 @@ proc saveNow(ws: Workspace, i: int, keepName = false) =
     ws.keepCreated()
 
 proc keepBoth(ws: Workspace, i: int) =
-  ## The file of the note changed outside Wyrd after Wyrd read it. The note
-  ## takes the text of the file, and Wyrd's text goes to a new note in the
+  ## The file of the note changed outside Azoth after Azoth read it. The note
+  ## takes the text of the file, and Azoth's text goes to a new note in the
   ## tab after it. Thus nothing is lost.
   if ws.notes[i].id == ws.titleEdit: ws.titleEdit = noNote
   let mine = ws.notes[i].body
@@ -185,7 +185,7 @@ proc keepBoth(ws: Workspace, i: int) =
   let folder = ws.notes[i].folder
   let title = ws.notes.uniqueTitle(
     fileTitle(ws.notes[i].title & " (conflict)"), id, folder)
-  # A new title that did not save yet goes with Wyrd's text.
+  # A new title that did not save yet goes with Azoth's text.
   ws.notes[i].title = ws.notes[i].path.splitFile.name
   ws.notes[i].dirty = false
   ws.read(i)
@@ -224,7 +224,7 @@ proc saveDue*(ws: Workspace, now = monoSeconds()) =
   ## title in edit renames its file when its note goes off the screen.
   ## Call it in each frame.
   if ws.titleEdit notin [noNote, ws.current]: ws.endTitleEdit(ws.titleEdit)
-  # A save can add a note for a change outside Wyrd. It needs no save.
+  # A save can add a note for a change outside Azoth. It needs no save.
   for i in 0 ..< ws.notes.len:
     if ws.notes[i].dirty and ws.notes[i].failures < saveTries and
         now - ws.notes[i].editedAt >= saveDelay:
@@ -546,6 +546,7 @@ proc openFolder*(ws: Workspace, dir: string) =
     return
   ws.saveAll()
   ws.dir = dir
+  moveOldData(dir)
   ws.settings = loadSettings(dir)
   # A folder that the state does not know yet has no saved tabs.
   let saved = ws.state.savedTabs(dir)
@@ -587,7 +588,7 @@ proc newWorkspace*(state: State): Workspace =
 proc showCurrent*(ws: Workspace) =
   ## Reads the text of the note on screen when it comes on screen. Call it
   ## in each frame. A note without changes reads again when its file
-  ## changed outside Wyrd.
+  ## changed outside Azoth.
   if ws.current == noNote:
     ws.shown = noNote
     return

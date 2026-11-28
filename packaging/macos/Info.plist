@@ -4,15 +4,15 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Wyrd</string>
+  <string>Azoth</string>
   <key>CFBundleDisplayName</key>
-  <string>Wyrd</string>
+  <string>Azoth</string>
   <key>CFBundleIdentifier</key>
-  <string>com.jordobaron.wyrd</string>
+  <string>com.jordobaron.azoth</string>
   <key>CFBundleExecutable</key>
-  <string>wyrd</string>
+  <string>azoth</string>
   <key>CFBundleIconFile</key>
-  <string>Wyrd</string>
+  <string>Azoth</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>

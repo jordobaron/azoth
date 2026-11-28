@@ -1,9 +1,9 @@
 import std/[os, sequtils, unittest]
 import limnen
-import wyrd/[store, workspace]
+import azoth/[store, workspace]
 import ./ui
 
-let dir = getTempDir() / "wyrd-tnotesearch"
+let dir = getTempDir() / "azoth-tnotesearch"
 
 suite "search notes":
   var ui: Ui

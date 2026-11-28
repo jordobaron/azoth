@@ -1,6 +1,6 @@
 # Build output
 nimcache/
-/wyrd
+/azoth
 /tests/bin/
 /build/
 /dist/

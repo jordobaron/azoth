@@ -1,6 +1,6 @@
 import std/[options, sequtils, strutils, unittest]
 import limnen
-import wyrd/[markup, theme]
+import azoth/[markup, theme]
 
 const away = none(tuple[low, high: int])
 

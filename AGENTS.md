@@ -1,19 +1,19 @@
 # AGENTS.md
 
-Wyrd is a Markdown notes app built on Limnen. Each note is a `.md` file in
+Azoth is a Markdown notes app built on Limnen. Each note is a `.md` file in
 a folder that the user opens. `README.md` describes the behavior and the
 module layout.
 
 ## Commands
 
-- `nimble run`: build and start Wyrd. `nimble run -d:dev` also shows the
+- `nimble run`: build and start Azoth. `nimble run -d:dev` also shows the
   frame times in a corner.
 - `nimble test`: run all tests. They must pass before work is done.
 - `nimble lint`: check the rules that a tool can check, with the lint of
   Limnen: the layout, the length of comments, words of time in comments,
   `return result` and `except` of all errors. It must pass too.
 
-Wyrd builds against the Limnen checkout next to it (`../limnen`), through
+Azoth builds against the Limnen checkout next to it (`../limnen`), through
 `nimble.develop`. A change in Limnen needs its own tests in Limnen. Nimble
 gets the WebGPU bindings of Limnen, nim-webgpu, from GitHub, and the first
 build downloads wgpu-native.
@@ -31,15 +31,15 @@ before you write code:
 | A review or an audit of the code | all of them |
 
 `config.nims` makes style mistakes, unused symbols and unused imports into
-errors. Wyrd is an app, thus it exports only what another of its modules
+errors. Azoth is an app, thus it exports only what another of its modules
 uses.
 
-## Notes for Wyrd
+## Notes for Azoth
 
 - The tests drive the whole app offscreen through `tests/ui.nim`. They
   never open a window.
 - Tests that touch the trash set `XDG_DATA_HOME` to a folder of their own.
 - The SQLite state of a test is `openState(":memory:")`.
 - The data that goes with a notes folder, such as the creation times and
-  the settings, is JSON in its `.wyrd` folder, through `folderdata`. Only
+  the settings, is JSON in its `.azoth` folder, through `folderdata`. Only
   the state of the device, the recent folders and the tabs, is in SQLite.

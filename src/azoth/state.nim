@@ -1,11 +1,11 @@
-## The state of Wyrd on this device between runs, in SQLite through the
+## The state of Azoth on this device between runs, in SQLite through the
 ## Debby ORM: the recent folders, and the open tabs of each folder. A note
 ## goes by its key, its path from the folder without ".md", thus notes in
 ## different folders can have one title. An error in the database goes to
 ## stderr. Then the state does not persist, but the notes still work. The
 ## data that goes with a folder is in `folderdata`.
 
-import std/[options, os, times]
+import std/[options, os, strutils, times]
 import debby/sqlite
 import ./log
 
@@ -29,16 +29,39 @@ type
 
   SavedTabs* = tuple[notes: seq[string], current: string]
 
-proc stateFile*(): string =
+const
+  oldName = "Wyrd" ## The name of Azoth before its notes had books.
+  logName* = "azoth.log"
+
+proc stateDir(name: string): string =
   ## Linux keeps the state of apps in the XDG state folder.
   when defined(windows):
-    getEnv("LOCALAPPDATA", getHomeDir() / "AppData" / "Local") / "Wyrd" /
-      "state.db"
+    getEnv("LOCALAPPDATA", getHomeDir() / "AppData" / "Local") / name
   elif defined(macosx):
-    getHomeDir() / "Library" / "Application Support" / "Wyrd" / "state.db"
+    getHomeDir() / "Library" / "Application Support" / name
   else:
-    getEnv("XDG_STATE_HOME", getHomeDir() / ".local" / "state") / "wyrd" /
-      "state.db"
+    getEnv("XDG_STATE_HOME", getHomeDir() / ".local" / "state") /
+      name.toLowerAscii
+
+proc stateFile*(): string = stateDir("Azoth") / "state.db"
+
+proc moveState*(old, dir: string) =
+  ## Moves the state folder `old` of the earlier name to `dir`, once: when
+  ## `dir` does not exist. Its log takes the name `logName`, thus the lines
+  ## go on in one file.
+  if dirExists(dir) or not dirExists(old): return
+  try:
+    createDir(dir.parentDir)
+    moveDir(old, dir)
+    let log = dir / oldName.toLowerAscii & ".log"
+    if fileExists(log) and not fileExists(dir / logName):
+      moveFile(log, dir / logName)
+  except IOError, OSError:
+    fail("move the state from " & old)
+
+proc moveOldState*() =
+  ## Azoth was Wyrd. The state of Wyrd moves to the state folder of Azoth.
+  moveState(stateDir(oldName), stateFile().parentDir)
 
 proc ensureTable[T: ref object](db: Db, t: typedesc[T]) =
   if not db.tableExists(T): db.createTable(T)

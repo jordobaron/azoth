@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Wyrd
+Name=Azoth
 Comment=Markdown notes with links between them
-Exec=wyrd
-Icon=wyrd
+Exec=azoth
+Icon=azoth
 Terminal=false
 Categories=Office;TextEditor;
-StartupWMClass=wyrd
+StartupWMClass=azoth

@@ -6,8 +6,8 @@ import std/os
 import limnen
 import limnen/render/offscreen
 import limnen/testing
-import wyrd
-import wyrd/[state, theme, workspace]
+import azoth
+import azoth/[state, theme, workspace]
 import ./samples
 
 export testing
@@ -22,7 +22,7 @@ proc newUi*(dir: string): Ui =
   ## Opens a folder of sample notes at `dir`.
   if context.isNil:
     addFontDir(fontsDir)
-    setTheme(azoth)
+    setTheme(azothTheme)
     context = newOffscreenContext()
   removeDir(dir)
   seedNotes(dir)

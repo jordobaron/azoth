@@ -1,5 +1,5 @@
-## The look of Wyrd, from the Azoth design system: dark grounds, warm grey
-## ink and one gilt accent. The fonts come with the app in `assets/fonts`.
+## The look of Azoth, from its design system: dark grounds, warm grey ink
+## and one gilt accent. The fonts come with the app in `assets/fonts`.
 
 import std/os
 import limnen
@@ -10,9 +10,9 @@ const sourceAssets = currentSourcePath.parentDir.parentDir.parentDir /
 proc findAssets*(appDir = getAppDir()): string =
   ## A release keeps the assets with the program. They are in `assets` beside it
   ## on Windows and in the tarball. The macOS app has them in `Resources`, and
-  ## the AppImage in `share/wyrd`.
+  ## the AppImage in `share/azoth`.
   for dir in [appDir / "assets", appDir / ".." / "Resources" / "assets",
-              appDir / ".." / "share" / "wyrd" / "assets"]:
+              appDir / ".." / "share" / "azoth" / "assets"]:
     if dirExists(dir): return dir.normalizedPath
   sourceAssets
 
@@ -26,7 +26,7 @@ let
   bottomArt* = assetsDir / "limbourg-february-bottom.jpg"
     ## The crows and the fence.
   appIcon* = assetsDir / "icon.png"
-    ## `packaging/icon/wyrd.png` at 128 px, for the About section.
+    ## `packaging/icon/azoth.png` at 128 px, for the About section.
 
 const
   sidebarArtOpacity* = 0.8'f32
@@ -113,5 +113,5 @@ proc makeAzoth(): Theme =
   result.menu.selected = hex"#2c2c2c"
   result.syntax = codeColors
 
-let azoth* = makeAzoth()
+let azothTheme* = makeAzoth()
 

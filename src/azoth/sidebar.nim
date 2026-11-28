@@ -577,7 +577,7 @@ proc Sidebar*(ws: Workspace): Widget =
               fade = fadeTo(Side.Top, start = 0.3))
       Column:
         Box(padding = insets(18, 14, 14, 16)):
-          Text(text = "Wyrd", font = displayFont, size = 32, lineHeight = 1,
+          Text(text = "Azoth", font = displayFont, size = 32, lineHeight = 1,
                color = inkStrong)
         if ws.dir.len == 0:
           Column(grow = 1, padding = insets(6, 10, 12, 10)):

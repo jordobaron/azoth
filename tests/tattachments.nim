@@ -1,8 +1,8 @@
 import std/[os, sequtils, strutils, unittest]
-import wyrd/[attachments, state, theme, workspace]
+import azoth/[attachments, state, theme, workspace]
 import ./samples
 
-let dir = getTempDir() / "wyrd-tattachments"
+let dir = getTempDir() / "azoth-tattachments"
 
 proc fresh(): Workspace =
   removeDir(dir)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Packs a release build of Wyrd for macOS as Wyrd.app in a disk image, in
-# dist/. Build build/wyrd first, with `nim c -d:release`. Homebrew must have
+# Packs a release build of Azoth for macOS as Azoth.app in a disk image, in
+# dist/. Build build/azoth first, with `nim c -d:release`. Homebrew must have
 # dylibbundler.
 #
 #   packaging/macos/package.sh VERSION
@@ -10,15 +10,15 @@ version="$1"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 build="$root/build"
 dist="$root/dist"
-app="$build/Wyrd.app"
+app="$build/Azoth.app"
 mkdir -p "$dist"
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" \
   "$app/Contents/Frameworks"
-cp "$build/wyrd" "$app/Contents/MacOS/wyrd"
+cp "$build/azoth" "$app/Contents/MacOS/azoth"
 cp -R "$root/assets" "$app/Contents/Resources/assets"
-cp "$root/packaging/icon/Wyrd.icns" "$app/Contents/Resources/"
+cp "$root/packaging/icon/Azoth.icns" "$app/Contents/Resources/"
 sed "s/@VERSION@/$version/g" "$root/packaging/macos/Info.plist" \
   > "$app/Contents/Info.plist"
 
@@ -27,15 +27,15 @@ sed "s/@VERSION@/$version/g" "$root/packaging/macos/Info.plist" \
 # wgpu-native from the cache of nim-webgpu, and keeps that folder as an
 # rpath of the program.
 wgpu=""
-for dir in $(otool -l "$build/wyrd" | awk '$1 == "path" { print $2 }'); do
+for dir in $(otool -l "$build/azoth" | awk '$1 == "path" { print $2 }'); do
   if [ -e "$dir/libwgpu_native.dylib" ]; then wgpu="$dir"; fi
 done
 if [ -z "$wgpu" ]; then
-  echo "package.sh: no rpath of build/wyrd holds libwgpu_native.dylib" >&2
+  echo "package.sh: no rpath of build/azoth holds libwgpu_native.dylib" >&2
   exit 1
 fi
 dylibbundler --overwrite-dir --bundle-deps --create-dir \
-  --fix-file "$app/Contents/MacOS/wyrd" \
+  --fix-file "$app/Contents/MacOS/azoth" \
   --dest-dir "$app/Contents/Frameworks" \
   --install-path "@executable_path/../Frameworks/" \
   --search-path "$wgpu"
@@ -49,5 +49,5 @@ rm -rf "$stage"
 mkdir -p "$stage"
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "Wyrd" -srcfolder "$stage" -ov -format UDZO \
-  "$dist/Wyrd-$version-macos-arm64.dmg"
+hdiutil create -volname "Azoth" -srcfolder "$stage" -ov -format UDZO \
+  "$dist/Azoth-$version-macos-arm64.dmg"

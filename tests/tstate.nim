@@ -1,5 +1,5 @@
 import std/[options, os, unittest]
-import wyrd/state
+import azoth/state
 
 suite "state":
   test "the newest folder comes first":
@@ -33,7 +33,7 @@ suite "state":
     check s.savedTabs("/a") == some((newSeq[string](), ""))
 
   test "the state lasts in its file":
-    let file = getTempDir() / "wyrd-tstate" / "state.db"
+    let file = getTempDir() / "azoth-tstate" / "state.db"
     removeDir(file.parentDir)
     let first = openState(file)
     first.touchFolder("/a")
@@ -47,10 +47,29 @@ suite "state":
 
   test "without a database, the state does nothing":
     # A file in the way stops the folder of the database on each system.
-    let blocker = getTempDir() / "wyrd-tstate-file"
+    let blocker = getTempDir() / "azoth-tstate-file"
     writeFile(blocker, "")
     let s = openState(blocker / "state.db")
     s.touchFolder("/a")
     check s.recentFolders.len == 0
     check s.savedTabs("/a").isNone
     removeFile(blocker)
+
+  test "the state of Wyrd moves to the folder of Azoth, once":
+    let root = getTempDir() / "azoth-tstate-move"
+    removeDir(root)
+    let old = root / "wyrd"
+    createDir(old)
+    writeFile(old / "state.db", "db")
+    writeFile(old / "wyrd.log", "line\n")
+    moveState(old, root / "azoth")
+    check not dirExists(old)
+    check readFile(root / "azoth" / "state.db") == "db"
+    check readFile(root / "azoth" / logName) == "line\n"
+    check not fileExists(root / "azoth" / "wyrd.log")
+    # A second folder of Wyrd does not replace the state of Azoth.
+    createDir(old)
+    writeFile(old / "state.db", "other")
+    moveState(old, root / "azoth")
+    check readFile(root / "azoth" / "state.db") == "db"
+    removeDir(root)

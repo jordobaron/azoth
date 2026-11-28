@@ -1,9 +1,9 @@
 import std/[math, options, os, sequtils, strutils, unittest]
 import limnen
-import wyrd/[drawingeditor, drawings, editor, markup, theme, workspace]
+import azoth/[drawingeditor, drawings, editor, markup, theme, workspace]
 import ./ui
 
-let dir = getTempDir() / "wyrd-teditor"
+let dir = getTempDir() / "azoth-teditor"
 
 suite "editor":
   var ui: Ui
@@ -148,11 +148,11 @@ suite "editor":
     removeDir(dir)
     for i in 1 .. saveTries: ui.ws.saveDue(monoSeconds() + saveDelay)
     ui.frame()
-    check "Wyrd can't save this note" in texts()
+    check "Azoth can't save this note" in texts()
     createDir(dir)
     ui.click(ui.pointOn("Try again"))
     ui.frame()
-    check "Wyrd can't save this note" notin texts()
+    check "Azoth can't save this note" notin texts()
     check readFile(dir / "Hash maps.md") == "Kept\n"
 
   test "Enter adds lines, and the caret stays after a heading mark":

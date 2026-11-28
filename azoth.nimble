@@ -3,12 +3,12 @@ author = "Jordan Baron"
 description = "A simple notes app: Markdown notes with links between them"
 license = "MIT"
 srcDir = "src"
-bin = @["wyrd"]
+bin = @["azoth"]
 
 requires "nim >= 2.4.0"
 requires "limnen"
 requires "debby >= 0.6.2"
 
 task lint, "Check the rules of AGENTS.md that a tool can check":
-  # The tool comes from the Limnen checkout next to Wyrd.
+  # The tool comes from the Limnen checkout next to Azoth.
   exec "nim r --hints:off ../limnen/tools/lint.nim src tests"

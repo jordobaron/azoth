@@ -1,9 +1,9 @@
-## Wyrd: Markdown notes with links between them. The notes are the `.md`
+## Azoth: Markdown notes with links between them. The notes are the `.md`
 ## files in a folder that the user opens.
 
 import std/options
 import limnen
-import wyrd/[attachments, drawingeditor, editor, icons, notesearch,
+import azoth/[attachments, drawingeditor, editor, icons, notesearch,
             settingsdialog, sidebar, store, tabbar, theme, workspace]
 
 const devBuild = defined(dev)
@@ -61,7 +61,7 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
   ws.saveDue()
   ws.showCurrent()
   gui:
-    Window(title = "Wyrd", size = (1280, 820), minSize = (720, 480),
+    Window(title = "Azoth", size = (1280, 820), minSize = (720, 480),
            background = bgBase,
            textFont = sansFont, textColor = ink, commands = commands,
            onDrop = (proc (paths: seq[string], pos: Option[Vec2]) =
@@ -97,14 +97,15 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
 
 when isMainModule:
   import std/os
-  import wyrd/[log, state]
+  import azoth/[log, state]
 
-  keepLog(stateFile().parentDir / "wyrd.log")
+  moveOldState()
+  keepLog(stateFile().parentDir / logName)
   info("started")
   let ws = newWorkspace(openState(stateFile()))
   let commands = commandsFor(ws)
   addFontDir(fontsDir)
-  run(proc (): Widget = app(ws, commands), theme = azoth)
+  run(proc (): Widget = app(ws, commands), theme = azothTheme)
   ws.saveAll()
   ws.state.close()
   info("closed")

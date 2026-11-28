@@ -1,5 +1,5 @@
 ## The pictures of the notes and the files that the user drops or pastes.
-## Wyrd copies the pictures into the attachments folder of the folder of
+## Azoth copies the pictures into the attachments folder of the folder of
 ## the notes, and links to them with paths from that folder.
 
 import std/[os, strutils, times]
@@ -82,7 +82,7 @@ func isWebLink(path: string): bool =
 
 func webLine*(url: string): string =
   ## The Markdown line for a link from a browser: an image for a picture,
-  ## else a plain link. Wyrd does not download the picture, thus the name
+  ## else a plain link. Azoth does not download the picture, thus the name
   ## of its file is the text that shows.
   var path = url
   for mark in ['?', '#']:

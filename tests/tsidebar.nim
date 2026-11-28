@@ -1,10 +1,10 @@
 import std/[os, sequtils, sets, unittest]
 import limnen
-import wyrd/[sidebar, store, theme, workspace]
+import azoth/[sidebar, store, theme, workspace]
 import ./ui
 
-let dir = getTempDir() / "wyrd-tsidebar"
-let data = getTempDir() / "wyrd-tsidebar-data"
+let dir = getTempDir() / "azoth-tsidebar"
+let data = getTempDir() / "azoth-tsidebar-data"
 let firstThree = ["Hash maps", "Load factor", "Reading list"]
   ## The newest notes, from the open note down.
 
@@ -124,9 +124,9 @@ suite "note list":
     check lit("Load factor")
     check not lit("Reading list")
     # A click opens the note and ends the selection.
-    ui.click(ui.last.buttonWith("Wyrd").frame.center)
+    ui.click(ui.last.buttonWith("Azoth").frame.center)
     ui.frame()
-    check ui.ws.note(ui.ws.current).title == "Wyrd"
+    check ui.ws.note(ui.ws.current).title == "Azoth"
     check not lit("Hash maps")
     # A note that opens elsewhere ends it too.
     ui.shiftClick("Rust lifetimes")

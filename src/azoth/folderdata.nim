@@ -1,4 +1,4 @@
-## The data that goes with a notes folder, as JSON files in its ".wyrd"
+## The data that goes with a notes folder, as JSON files in its ".azoth"
 ## folder: the creation times of the notes and the settings. Sync tools
 ## copy them with the notes. The device keeps the rest, in the `State`.
 
@@ -6,8 +6,19 @@ import std/[algorithm, json, os, sequtils, tables, times]
 import ./log
 
 const
-  dataDir* = ".wyrd" ## Hidden, thus the folder does not list it.
+  dataDir* = ".azoth" ## Hidden, thus the folder does not list it.
+  oldDataDir* = ".wyrd" ## The data folder of Azoth when it was Wyrd.
   createdFile = "notes.json"
+
+proc moveOldData*(dir: string) =
+  ## Moves the data folder of Wyrd in `dir` to the data folder of Azoth,
+  ## once: when `dir` has no data folder of Azoth.
+  let old = dir / oldDataDir
+  if dirExists(dir / dataDir) or not dirExists(old): return
+  try:
+    moveDir(old, dir / dataDir)
+  except IOError, OSError:
+    fail("move " & old)
 
 proc readData*(dir, name: string): JsonNode =
   ## The JSON object in the file `name` of the folder `dir`. A missing or

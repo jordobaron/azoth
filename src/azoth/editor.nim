@@ -10,7 +10,7 @@ import ./[attachments, drawingeditor, drawings, icons, log, markup,
 const titleSize = 30'f32 ## At the body size of the design.
 
 proc follow(ws: Workspace, id: NoteId, link: string) =
-  ## A link to a note opens it in Wyrd. Other links open in the browser.
+  ## A link to a note opens it in Azoth. Other links open in the browser.
   if link.startsWith(wikiScheme):
     ws.openLink(link[wikiScheme.len .. ^1])
     return
@@ -44,7 +44,7 @@ proc Title(ws: Workspace, note: Note): Widget =
 
 proc pictureOf(ws: Workspace, target: string): Picture =
   ## The file and the size of the picture of an image line. A picture on
-  ## the web does not show, because Wyrd does not download. The drawing in
+  ## the web does not show, because Azoth does not download. The drawing in
   ## edit shows its canvas in place of its picture.
   let path = ws.fileOf(target)
   if path.len == 0: return
@@ -425,8 +425,8 @@ proc FileError(ws: Workspace, note: Note): Widget =
         radius = 8, background = surface1, borderWidth = 1,
         borderColor = lineRaised, textFont = sansFont):
       Column(grow = 1, gap = 2):
-        Text(text = (if note.loaded: "Wyrd can't save this note"
-                     else: "Wyrd can't read this note"),
+        Text(text = (if note.loaded: "Azoth can't save this note"
+                     else: "Azoth can't read this note"),
              size = 13, weight = FontWeight.Medium, color = madder)
         Text(text = note.error, size = 12, maxLines = 2, color = inkSubtle)
       Button(onClick = (proc () = ws.retry(id)),

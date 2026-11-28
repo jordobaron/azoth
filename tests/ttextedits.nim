@@ -1,5 +1,5 @@
 import std/[options, unittest]
-import wyrd/textedits
+import azoth/textedits
 
 proc applied(text: string, edit: TextEdit): string =
   ## The text after the edit, with "|" at the caret, or "[" and "]" around

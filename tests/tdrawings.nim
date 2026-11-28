@@ -1,8 +1,8 @@
 import std/[options, os, strutils, unittest]
 import limnen
-import wyrd/[drawings, state, workspace]
+import azoth/[drawings, state, workspace]
 
-let dir = getTempDir() / "wyrd-tdrawings"
+let dir = getTempDir() / "azoth-tdrawings"
 
 proc line(points: varargs[Vec2]): Drawing =
   Drawing(shapes: @[Shape(kind: ShapeKind.Stroke, points: @points,

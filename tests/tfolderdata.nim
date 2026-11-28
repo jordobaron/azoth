@@ -1,7 +1,7 @@
 import std/[json, os, strutils, tables, times, unittest]
-import wyrd/folderdata
+import azoth/folderdata
 
-let dir = getTempDir() / "wyrd-tfolderdata"
+let dir = getTempDir() / "azoth-tfolderdata"
 
 suite "folder data":
   setup:
@@ -29,3 +29,14 @@ suite "folder data":
     check readCreated(dir).len == 0
     writeFile(dir / dataDir / "notes.json", """{"created": {"A": "soon"}}""")
     check readCreated(dir).len == 0
+
+  test "the data folder of Wyrd becomes the data folder of Azoth":
+    createDir(dir / oldDataDir)
+    writeFile(dir / oldDataDir / "notes.json", """{"created": {"A": 7}}""")
+    moveOldData(dir)
+    check not dirExists(dir / oldDataDir)
+    check readCreated(dir) == {"A": 7'i64}.toTable
+    createDir(dir / oldDataDir)
+    moveOldData(dir)
+    check dirExists(dir / oldDataDir)
+    check readCreated(dir) == {"A": 7'i64}.toTable

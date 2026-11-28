@@ -1,5 +1,5 @@
 ## The settings in a modal: the look of the text in Editor, and the
-## version and the log of Wyrd in About.
+## version and the log of Azoth in About.
 
 import std/[math, options, os, strutils]
 import limnen
@@ -10,10 +10,10 @@ func nimbleVersion(nimble: string): string =
     if line.startsWith("version"): return line.split('"')[1]
 
 const
-  wyrdVersion {.strdefine.} = ""
+  azothVersion {.strdefine.} = ""
     ## The version of a release build, from `packaging/version.sh`.
-  version* = if wyrdVersion.len > 0: wyrdVersion
-             else: nimbleVersion(staticRead("../../wyrd.nimble")) & "-dev"
+  version* = if azothVersion.len > 0: azothVersion
+             else: nimbleVersion(staticRead("../../azoth.nimble")) & "-dev"
 
 proc closeSettings(ws: Workspace) =
   ws.view.settings = SettingsView(section: ws.view.settings.section)
@@ -152,7 +152,7 @@ proc AboutSection(ws: Workspace): Widget =
           borderWidth = insets(0, 0, 1, 0), borderColor = line):
         Image(source = appIcon, width = 64, height = 64, shrink = 0)
         Column(gap = 6):
-          Text(text = "Wyrd", font = displayFont, size = 30, lineHeight = 1,
+          Text(text = "Azoth", font = displayFont, size = 30, lineHeight = 1,
                color = inkStrong)
           Text(text = "Version " & version, font = monoFont, size = 12.5,
                color = inkMuted)

@@ -1,16 +1,16 @@
-# Wyrd
+# Azoth
 
 Markdown notes with links between them, built on Limnen.
 
 Each note is a `.md` file in a folder, or in a folder inside it, and the
 file name is its title. A note saves one second after the last edit, when
-its tab closes, and when Wyrd quits.
+its tab closes, and when Azoth quits.
 
-Wyrd lists a folder by the names and the dates of its files, and reads
+Azoth lists a folder by the names and the dates of its files, and reads
 the text of a note only when the note shows. When its tab closes, the text
-leaves memory again. A file that changed outside Wyrd reads again when its
-note shows. When a note changed in Wyrd and its file changed outside too,
-the file keeps its text, and Wyrd's text goes to a new note, "Title
+leaves memory again. A file that changed outside Azoth reads again when its
+note shows. When a note changed in Azoth and its file changed outside too,
+the file keeps its text, and Azoth's text goes to a new note, "Title
 (conflict)", in the next tab. Thus a save never overwrites a change that
 another app made.
 
@@ -55,21 +55,25 @@ the top. `[[Folder/Title]]` names the folder. A link to a missing note
 makes it in the folder of the linking note, or in the folder that the link
 names.
 
-Each notes folder keeps its own data in a hidden `.wyrd` folder, as JSON,
+Each notes folder keeps its own data in a hidden `.azoth` folder, as JSON,
 so a sync tool copies it with the notes:
 
-* `.wyrd/notes.json` has the creation time of each note. A save replaces
+* `.azoth/notes.json` has the creation time of each note. A save replaces
   the file of a note, so the file system forgets that time. For a note
-  that Wyrd sees for the first time, it is the earlier of the birth time of
+  that Azoth sees for the first time, it is the earlier of the birth time of
   the file and its last change.
-* `.wyrd/settings.json` has the settings of the folder.
+* `.azoth/settings.json` has the settings of the folder.
 
 Each device keeps the recent folders and the tabs of each folder in SQLite,
 through the [Debby](https://github.com/treeform/debby) ORM, in
-`~/.local/state/wyrd/state.db` (`$XDG_STATE_HOME`), or in
-`%LOCALAPPDATA%\Wyrd` on Windows. At the next start, the last folder opens
+`~/.local/state/azoth/state.db` (`$XDG_STATE_HOME`), or in
+`%LOCALAPPDATA%\Azoth` on Windows. At the next start, the last folder opens
 with its tabs, and the folder of the open note shows its contents. On
 Windows, Debby needs `sqlite3_64.dll` next to the program.
+
+Azoth was called Wyrd. Its first start moves the state of Wyrd into the
+state folder of Azoth, and a notes folder with a `.wyrd` folder gets it as
+`.azoth` when it opens.
 
 ## Settings
 
@@ -81,14 +85,14 @@ of the headings and of the code follows the size of the text. A typeface
 that the system does not have shows the text in Inter. Without the title,
 a new note puts the caret in its body, and the sidebar renames notes.
 
-About shows the version, and "Export logs" copies `wyrd.log` to the
-Downloads folder, with the date in its name. Wyrd writes the log in the
+About shows the version, and "Export logs" copies `azoth.log` to the
+Downloads folder, with the date in its name. Azoth writes the log in the
 folder of its state: what it opened and saved, and the errors that it
 lived with. Each notes folder keeps its own settings.
 
 ## Running
 
-Wyrd builds against the Limnen checkout next to it, through
+Azoth builds against the Limnen checkout next to it, through
 `nimble.develop`. Nimble gets the WebGPU bindings of Limnen, the public
 [nim-webgpu](https://github.com/jordobaron/nim-webgpu), and the first
 build downloads wgpu-native into the cache of your user:
@@ -104,7 +108,7 @@ builds leave it out.
 
 ## Releases
 
-`.github/workflows/release.yml` builds Wyrd on GitHub for three systems.
+`.github/workflows/release.yml` builds Azoth on GitHub for three systems.
 Push a tag such as `v0.1.0` to make a draft release with the files, or run
 the workflow by hand to get them as artifacts. The scripts in `packaging/`
 do the packing, and `packaging/icon/` holds the icons of the design.
@@ -113,20 +117,20 @@ of the icon theme, with the SVG for the sizes between them. The SVG has
 round corners of its own, without a clip path, because some desktops
 draw SVG without clip paths.
 
-- **macOS:** `Wyrd-<version>-macos-arm64.dmg`, for Apple silicon and macOS
+- **macOS:** `Azoth-<version>-macos-arm64.dmg`, for Apple silicon and macOS
   14 or later. The app has the libraries of Homebrew in it. It has no
   signature of a developer, thus macOS blocks its first start: open
   System Settings › Privacy & Security and click Open Anyway.
-- **Windows:** `Wyrd-<version>-windows-x64-setup.exe`, an Inno Setup
+- **Windows:** `Azoth-<version>-windows-x64-setup.exe`, an Inno Setup
   installer. It has no signature either, thus SmartScreen warns: click
   More info, then Run anyway.
-- **Linux:** `Wyrd-<version>-x86_64.AppImage`, a single file that holds
-  its libraries, and `wyrd-<version>-linux-x86_64.tar.gz`. The tarball
+- **Linux:** `Azoth-<version>-x86_64.AppImage`, a single file that holds
+  its libraries, and `azoth-<version>-linux-x86_64.tar.gz`. The tarball
   holds wgpu-native and GLFW 3.4 beside the program, and takes FreeType,
   HarfBuzz, fontconfig, D-Bus and SQLite from the system.
 
 A release finds its fonts and art beside the program: in `assets`, in
-`Resources` of the macOS app, or in `share/wyrd` of the AppImage.
+`Resources` of the macOS app, or in `share/azoth` of the AppImage.
 
 The workflow checks out Limnen, a private repository, with the secret
 `LIMNEN_DEPLOY_KEY`: the private half of a read-only deploy key of
@@ -198,7 +202,7 @@ list or heading mark.
 ## Pictures
 
 Drop picture files on a note, or paste a picture or picture files with
-Ctrl+V. Wyrd copies them into the `attachments` folder of the notes folder
+Ctrl+V. Azoth copies them into the `attachments` folder of the notes folder
 and adds a line for each, such as `![](attachments/cat.png)`. A drop on the
 text goes after the line under the pointer, and a paste after the line of
 the caret. A pasted picture gets a name of its time, such as
@@ -217,7 +221,7 @@ place in the note: a bar shows where it goes, and Ctrl+Z moves it back. A
 click on a picture shows its Markdown. PNG, JPEG, GIF, BMP and SVG files
 show. A picture
 on the web shows its text as a link that opens in the browser, because
-Wyrd does not download. Pasting pictures on Linux needs wl-clipboard on
+Azoth does not download. Pasting pictures on Linux needs wl-clipboard on
 Wayland, or xclip on X11.
 
 ## Drawings
@@ -239,7 +243,7 @@ A click on a drawing in a note edits it in place. The expand button opens
 it in a large window, where Done, Ctrl+S, Escape and a click beside it
 save, and Discard drops the changes made there. The SVG keeps its lines in
 a hidden block, thus other apps, such as Obsidian, GitHub and browsers,
-show it as a picture, and Wyrd can still edit it. A click on another
+show it as a picture, and Azoth can still edit it. A click on another
 picture shows its Markdown, as before. Drag a drawing that is not in edit
 to move it, as any picture.
 
@@ -280,41 +284,41 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
 
 ## Layout
 
-- `src/wyrd.nim`: the window, the commands and `run`.
-- `src/wyrd/workspace.nim`: the app state (notes, folders, tabs, focus
+- `src/azoth.nim`: the window, the commands and `run`.
+- `src/azoth/workspace.nim`: the app state (notes, folders, tabs, focus
   requests) and the procs that change it.
-- `src/wyrd/view.nim`: the state of the view beside the notes: the open
+- `src/azoth/view.nim`: the state of the view beside the notes: the open
   menus and inputs, the hovers and the drawing in edit. The workspace
   holds it, thus no module keeps state of its own.
-- `src/wyrd/attachments.nim`: the pictures of the notes, and the files and
+- `src/azoth/attachments.nim`: the pictures of the notes, and the files and
   links that the user drops or pastes.
-- `src/wyrd/store.nim`: the note files and their folders: list, load,
+- `src/azoth/store.nim`: the note files and their folders: list, load,
   save, rename.
-- `src/wyrd/state.nim`: the recent folders, the tabs, the creation times
+- `src/azoth/state.nim`: the recent folders, the tabs, the creation times
   of the notes and the settings, in SQLite.
-- `src/wyrd/settings.nim`: the settings of the editor, and how they load
+- `src/azoth/settings.nim`: the settings of the editor, and how they load
   and save.
-- `src/wyrd/settingsdialog.nim`: the settings modal and the version.
-- `src/wyrd/folders.nim`: the short form and the name of a folder path.
-- `src/wyrd/markup.nim`: reads the Markdown of a note and gives the marks
+- `src/azoth/settingsdialog.nim`: the settings modal and the version.
+- `src/azoth/folders.nim`: the short form and the name of a folder path.
+- `src/azoth/markup.nim`: reads the Markdown of a note and gives the marks
   that style it in the editor.
-- `src/wyrd/notelinks.nim`: Markdown links between notes: the target of a
+- `src/azoth/notelinks.nim`: Markdown links between notes: the target of a
   note, the note of a target, and the notes that a search finds.
-- `src/wyrd/notesearch.nim`: "Search notes", a command palette of the
+- `src/azoth/notesearch.nim`: "Search notes", a command palette of the
   notes.
-- `src/wyrd/textedits.nim`: the edits of Enter, Tab, the format shortcuts,
+- `src/azoth/textedits.nim`: the edits of Enter, Tab, the format shortcuts,
   the line moves, links and the shortcuts of Markdown, such as `[]`.
-- `src/wyrd/drawings.nim` and `src/wyrd/drawingeditor.nim`: drawings in
+- `src/azoth/drawings.nim` and `src/azoth/drawingeditor.nim`: drawings in
   SVG files, and their editor in the note and in a modal.
-- `src/wyrd/log.nim`: reports what Wyrd did and the errors that it lives
-  with, in `wyrd.log`, and exports that file.
-- `src/wyrd/editor.nim`: a note as a page: the title and one text area with
+- `src/azoth/log.nim`: reports what Azoth did and the errors that it lives
+  with, in `azoth.log`, and exports that file.
+- `src/azoth/editor.nim`: a note as a page: the title and one text area with
   marks.
-- `src/wyrd/tabbar.nim`: the tabs.
-- `src/wyrd/sidebar.nim`: the sidebar components: the tree, its menus and
+- `src/azoth/tabbar.nim`: the tabs.
+- `src/azoth/sidebar.nim`: the sidebar components: the tree, its menus and
   its drags.
-- `src/wyrd/theme.nim`: the colors and fonts of the Azoth design.
-- `src/wyrd/icons.nim`: the Azoth icons.
+- `src/azoth/theme.nim`: the colors and fonts of the Azoth design.
+- `src/azoth/icons.nim`: the Azoth icons.
 - `tests/samples.nim`: the sample notes that the tests use.
 - `assets/`: the fonts (OFL), and two parts of February from the Très
   Riches Heures of the Duke of Berry by the Limbourg brothers. The top and
@@ -325,4 +329,4 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   `scribe.jpg` is a former sidebar image, not in use: a scribe from a scan
   of "The Art and Practice of Typography" on archive.org
   (`artpracticeoftyp00gres`). `icon.png` is the 128 px icon of
-  `packaging/icon/wyrd.ico`, for the About section.
+  `packaging/icon/azoth.ico`, for the About section.

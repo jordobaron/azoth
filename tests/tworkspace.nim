@@ -1,9 +1,9 @@
 import std/[os, sequtils, sets, strutils, times, unittest]
 import limnen/core/wake
-import wyrd/[folders, state, store, workspace]
+import azoth/[folders, state, store, workspace]
 import ./samples
 
-let dir = getTempDir() / "wyrd-tworkspace"
+let dir = getTempDir() / "azoth-tworkspace"
 
 proc fresh(): Workspace =
   removeDir(dir)
@@ -47,8 +47,8 @@ suite "tabs":
   test "a note opens in a tab after the current one":
     let ws = fresh()
     ws.open(ws.tabs[1])
-    ws.open(ws.findKey("Wyrd"))
-    check ws.titles == @["Hash maps", "Load factor", "Wyrd", "Reading list"]
+    ws.open(ws.findKey("Azoth"))
+    check ws.titles == @["Hash maps", "Load factor", "Azoth", "Reading list"]
     ws.open(ws.tabs[0])
     check ws.tabs.len == 4
 
@@ -183,7 +183,7 @@ suite "edits and saves":
     check again.listed[^1].title == "Graphs"
 
 suite "rename and delete":
-  let trashHome = getTempDir() / "wyrd-tworkspace-data"
+  let trashHome = getTempDir() / "azoth-tworkspace-data"
   let dataHome = getEnv("XDG_DATA_HOME")
 
   setup:
@@ -232,8 +232,8 @@ suite "rename and delete":
     check ws.note(ws.current).title == "Load factor"
 
 suite "folders":
-  let other = getTempDir() / "wyrd-tworkspace-other"
-  let db = getTempDir() / "wyrd-tworkspace-state" / "state.db"
+  let other = getTempDir() / "azoth-tworkspace-other"
+  let db = getTempDir() / "azoth-tworkspace-state" / "state.db"
   var states: seq[State]
 
   proc opened(): State =
@@ -272,13 +272,13 @@ suite "folders":
     let ws = newWorkspace(opened())
     ws.openFolder(dir)
     check ws.titles == @["Hash maps", "Load factor", "Reading list"]
-    ws.open(ws.findKey("Wyrd"))
+    ws.open(ws.findKey("Azoth"))
     ws.close(ws.findKey("Reading list"))
     ws.saveDue()
     let again = newWorkspace(opened())
     check again.dir == dir
-    check again.titles == @["Hash maps", "Wyrd", "Load factor"]
-    check again.note(again.current).title == "Wyrd"
+    check again.titles == @["Hash maps", "Azoth", "Load factor"]
+    check again.note(again.current).title == "Azoth"
 
   test "each folder keeps its own tabs, and a change saves first":
     let ws = newWorkspace(opened())
@@ -308,8 +308,8 @@ suite "folders":
     device.openFolder(dir)
     check device.note(device.findKey("Fresh")).created == created
     check device.settings.fontSize == 20
-    check ".wyrd" notin device.subfolders
-    check fileExists(dir / ".wyrd" / "notes.json")
+    check ".azoth" notin device.subfolders
+    check fileExists(dir / ".azoth" / "notes.json")
 
   test "a renamed note keeps its tab":
     let ws = newWorkspace(opened())
@@ -355,7 +355,7 @@ suite "reading notes":
     removeDir(dir)
 
   proc later(path: string) =
-    ## Marks the file as changed after Wyrd read it, as another app does.
+    ## Marks the file as changed after Azoth read it, as another app does.
     setLastModificationTime(path, getTime() + initDuration(seconds = 5))
 
   test "a folder reads only the text of the note on screen":
@@ -377,17 +377,17 @@ suite "reading notes":
     check ws.note(id).body == ""
     check readFile(dir / "Load factor.md") == "Saved first\n"
 
-  test "a note reads again when its file changed outside Wyrd":
+  test "a note reads again when its file changed outside Azoth":
     let ws = fresh()
     let id = ws.current
     ws.showCurrent()
-    ws.show(ws.findKey("Wyrd"))
+    ws.show(ws.findKey("Azoth"))
     writeFile(dir / "Hash maps.md", "Outside")
     later(dir / "Hash maps.md")
     ws.show(id)
     check ws.note(id).body == "Outside"
 
-  test "a save keeps a change outside Wyrd, and Wyrd's text goes to a " &
+  test "a save keeps a change outside Azoth, and Azoth's text goes to a " &
        "new note":
     let ws = fresh()
     let id = ws.current
@@ -471,7 +471,7 @@ suite "reading notes":
       check readFile(path) == before
 
 suite "folders in the folder":
-  let trashHome = getTempDir() / "wyrd-tworkspace-trash"
+  let trashHome = getTempDir() / "azoth-tworkspace-trash"
   let dataHome = getEnv("XDG_DATA_HOME")
 
   setup:

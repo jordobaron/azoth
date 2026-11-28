@@ -2,7 +2,7 @@
 ## into a folder.
 
 import std/[os, strutils, times]
-import wyrd/markup
+import azoth/markup
 
 type
   SampleNote* = tuple
@@ -94,7 +94,7 @@ fn longest<'a>(x: &'a str, y: &'a str) -> &'a str {
 ```
 
 The result is valid for as long as the shorter-lived of `x` and `y`."""),
-    ("Wyrd", 2, unwrap"""
+    ("Azoth", 2, unwrap"""
 What this should be, and nothing more:
 
 - A sidebar of notes

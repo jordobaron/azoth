@@ -44,8 +44,8 @@ type
     links: seq[tuple[target: string, wiki: bool]]
 
 const
-  wikiScheme* = "wyrd:" ## Marks the links to other notes.
-  taskScheme* = "wyrd-task:"
+  wikiScheme* = "azoth:" ## Marks the links to other notes.
+  taskScheme* = "azoth-task:"
     ## Marks the check box of a task, with the byte of its "[" after it.
   codeSize = 13'f32
   inlineCodeSize = 14'f32

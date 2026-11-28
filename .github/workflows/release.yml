@@ -1,4 +1,4 @@
-# Builds Wyrd for Linux, macOS and Windows. A tag such as v0.1.0 makes a
+# Builds Azoth for Linux, macOS and Windows. A tag such as v0.1.0 makes a
 # draft release with the files; a manual run only keeps them as artifacts.
 #
 # Limnen is a private repository. The secret LIMNEN_DEPLOY_KEY holds the
@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: wyrd
+          path: azoth
       - uses: actions/checkout@v4
         with:
           repository: jordobaron/limnen
@@ -37,7 +37,7 @@ jobs:
           ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
 
       - name: Version
-        run: wyrd/packaging/version.sh >> "$GITHUB_ENV"
+        run: azoth/packaging/version.sh >> "$GITHUB_ENV"
 
       - name: Install the libraries
         run: |
@@ -54,7 +54,7 @@ jobs:
             https://github.com/glfw/glfw/releases/download/3.4/glfw-3.4.zip
           unzip -q glfw.zip
           # niri 26.04 sends drag events that GLFW 3.4 has no handlers for.
-          patch -d glfw-3.4 -p1 < wyrd/packaging/linux/glfw-data-offer.patch
+          patch -d glfw-3.4 -p1 < azoth/packaging/linux/glfw-data-offer.patch
           cmake -S glfw-3.4 -B glfw-build -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_SHARED_LIBS=ON -DGLFW_BUILD_EXAMPLES=OFF \
             -DGLFW_BUILD_TESTS=OFF -DGLFW_BUILD_DOCS=OFF
@@ -72,14 +72,14 @@ jobs:
         run: nimble fetchdeps -y
 
       - name: Build
-        working-directory: wyrd
+        working-directory: azoth
         run: |
           nimble setup -y
-          nim c -d:release -d:strip -d:wyrdVersion="$VERSION" \
-            -o:build/wyrd src/wyrd.nim
+          nim c -d:release -d:strip -d:azothVersion="$VERSION" \
+            -o:build/azoth src/azoth.nim
 
       - name: Package
-        working-directory: wyrd
+        working-directory: azoth
         run: |
           curl -fsSL -o build/linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           chmod +x build/linuxdeploy
@@ -89,11 +89,11 @@ jobs:
       # as that file, not as a zip.
       - uses: actions/upload-artifact@v7
         with:
-          path: wyrd/dist/*.AppImage
+          path: azoth/dist/*.AppImage
           archive: false
       - uses: actions/upload-artifact@v7
         with:
-          path: wyrd/dist/*.tar.gz
+          path: azoth/dist/*.tar.gz
           archive: false
 
   macos:
@@ -106,7 +106,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: wyrd
+          path: azoth
       - uses: actions/checkout@v4
         with:
           repository: jordobaron/limnen
@@ -114,7 +114,7 @@ jobs:
           ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
 
       - name: Version
-        run: wyrd/packaging/version.sh >> "$GITHUB_ENV"
+        run: azoth/packaging/version.sh >> "$GITHUB_ENV"
 
       - name: Install the libraries
         run: brew install glfw freetype harfbuzz pkgconf dylibbundler
@@ -129,19 +129,19 @@ jobs:
         run: nimble fetchdeps -y
 
       - name: Build
-        working-directory: wyrd
+        working-directory: azoth
         run: |
           nimble setup -y
-          nim c -d:release -d:strip -d:wyrdVersion="$VERSION" \
-            -o:build/wyrd src/wyrd.nim
+          nim c -d:release -d:strip -d:azothVersion="$VERSION" \
+            -o:build/azoth src/azoth.nim
 
       - name: Package
-        working-directory: wyrd
+        working-directory: azoth
         run: packaging/macos/package.sh "$VERSION"
 
       - uses: actions/upload-artifact@v7
         with:
-          path: wyrd/dist/*.dmg
+          path: azoth/dist/*.dmg
           archive: false
 
   windows:
@@ -167,7 +167,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          path: wyrd
+          path: azoth
       - uses: actions/checkout@v4
         with:
           repository: jordobaron/limnen
@@ -175,7 +175,7 @@ jobs:
           ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
 
       - name: Version
-        run: wyrd/packaging/version.sh >> "$GITHUB_ENV"
+        run: azoth/packaging/version.sh >> "$GITHUB_ENV"
 
       - uses: jiro4989/setup-nim-action@v2
         with:
@@ -189,7 +189,7 @@ jobs:
       # The notes and the state on the file system of Windows. Debby opens
       # SQLite by another name than MSYS2 gives it.
       - name: Test the files
-        working-directory: wyrd
+        working-directory: azoth
         run: |
           nimble setup -y
           mkdir -p tests/bin
@@ -201,34 +201,34 @@ jobs:
           exit $status
 
       - name: Build
-        working-directory: wyrd
+        working-directory: azoth
         run: |
           mkdir -p build
-          windres --include-dir packaging/icon packaging/windows/wyrd.rc \
-            -O coff -o build/wyrd_res.o
+          windres --include-dir packaging/icon packaging/windows/azoth.rc \
+            -O coff -o build/azoth_res.o
           # -mwindows gives a program without a console. Nim 2.4.0 fails to
           # compile with --app:gui, because dyncalls.nim calls MessageBoxA.
-          nim c -d:release -d:strip -d:wyrdVersion="$VERSION" \
+          nim c -d:release -d:strip -d:azothVersion="$VERSION" \
             --passL:-mwindows \
-            --passL:"$(cygpath -m "$PWD/build/wyrd_res.o")" \
-            -o:build/wyrd.exe src/wyrd.nim
+            --passL:"$(cygpath -m "$PWD/build/azoth_res.o")" \
+            -o:build/azoth.exe src/azoth.nim
 
       - name: Gather the files
-        working-directory: wyrd
+        working-directory: azoth
         run: packaging/windows/package.sh
 
       - name: Make the installer
-        working-directory: wyrd
+        working-directory: azoth
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
             "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\build\windows" `
-            packaging\windows\wyrd.iss
+            packaging\windows\azoth.iss
 
       - uses: actions/upload-artifact@v7
         with:
-          path: wyrd/dist/*.exe
+          path: azoth/dist/*.exe
           archive: false
 
   release:

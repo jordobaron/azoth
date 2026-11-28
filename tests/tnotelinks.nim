@@ -1,8 +1,8 @@
 import std/[os, unittest]
-import wyrd/[notelinks, state, store, workspace]
+import azoth/[notelinks, state, store, workspace]
 import ./samples
 
-let dir = getTempDir() / "wyrd-tnotelinks"
+let dir = getTempDir() / "azoth-tnotelinks"
 
 proc fresh(): Workspace =
   ## The sample notes, with "Graphs/Dijkstra.md" and

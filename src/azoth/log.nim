@@ -1,4 +1,4 @@
-## Reports what Wyrd did and the errors that it can live with. The app goes
+## Reports what Azoth did and the errors that it can live with. The app goes
 ## on, and a warning tells what did not happen. Warnings go to stderr. After
 ## `keepLog`, they go to a file too, with Limnen's lines and the info lines,
 ## because a Windows app has no console.
@@ -33,11 +33,11 @@ proc keepLog*(path: string) =
   setLogSink(if path.len > 0: keep else: nil)
 
 proc info*(message: string) =
-  ## Tells what Wyrd did. Only the log file gets it.
-  keep("[wyrd] " & message)
+  ## Tells what Azoth did. Only the log file gets it.
+  keep("[azoth] " & message)
 
 proc warn*(message: string) =
-  logLine "[wyrd] ", message
+  logLine "[azoth] ", message
 
 proc fail*(action: string) =
   ## Reports the exception of the `except` branch, as "cannot <action>: why".
@@ -62,7 +62,7 @@ proc exportLog*(dir = downloadsDir()): string =
   ## Copies the log file to `dir` with the date in its name, and gives its
   ## path. Raises an `IOError` or an `OSError` when it cannot.
   if logPath.len == 0 or not fileExists(logPath):
-    raise newException(IOError, "Wyrd has no log yet")
+    raise newException(IOError, "Azoth has no log yet")
   createDir(dir)
-  result = dir / ("wyrd-" & now().format("yyyy-MM-dd-HHmmss") & ".log")
+  result = dir / ("azoth-" & now().format("yyyy-MM-dd-HHmmss") & ".log")
   copyFile(logPath, result)

@@ -1,8 +1,8 @@
 import std/[json, math, os, unittest]
 import limnen
-import wyrd/[folderdata, settings, theme]
+import azoth/[folderdata, settings, theme]
 
-let dir = getTempDir() / "wyrd-tsettings"
+let dir = getTempDir() / "azoth-tsettings"
 
 suite "settings":
   setup:
