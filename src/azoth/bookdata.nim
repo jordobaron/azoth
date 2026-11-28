@@ -35,16 +35,34 @@ type
       ## time of its file.
     highlights*: seq[Highlight]
 
-const booksFolder = "books" ## In the data folder.
+const
+  booksFolder = "books" ## In the data folder.
+  fnvBasis = 0xcbf29ce484222325'u64
+  fnvPrime = 0x100000001b3'u64
+  hashPart = 1 shl 20 ## The bytes that `readHash` reads at once.
 
 func fnv1a*(data: string): string =
   ## The 64-bit FNV-1a hash of the bytes, in 16 hex digits. It names the
   ## data of a book and finds a second copy, thus it does not need to resist
   ## an attack.
-  var hash = 0xcbf29ce484222325'u64
-  for c in data:
-    hash = (hash xor uint64(ord(c))) * 0x100000001b3'u64
+  var hash = fnvBasis
+  for c in data: hash = (hash xor uint64(ord(c))) * fnvPrime
   hash.toHex(16).toLowerAscii
+
+proc readHash*(path: string): tuple[hash: string, size: int] =
+  ## The `fnv1a` hash of the file at `path`, and its size. It reads the file
+  ## in parts, thus the whole file is never in memory. Raises an `IOError`.
+  var hash = fnvBasis
+  var part = newString(hashPart)
+  let file = open(path)
+  defer: file.close()
+  while true:
+    let count = file.readBuffer(addr part[0], hashPart)
+    for c in part.toOpenArray(0, count - 1):
+      hash = (hash xor uint64(ord(c))) * fnvPrime
+    result.size += count
+    if count < hashPart: break
+  result.hash = hash.toHex(16).toLowerAscii
 
 func started*(data: BookData): bool = data.openedAt > 0
 func finished*(data: BookData): bool = data.finishedAt > 0

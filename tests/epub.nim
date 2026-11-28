@@ -30,8 +30,10 @@ func paragraph*(title: string, chapter, i: int): string =
   title & ", chapter " & $chapter & ", paragraph " & $i &
     ". The sea was calm, and the ship went on to the west."
 
-proc epub*(title, author: string, chapters = 1, paragraphs = 3): string =
-  ## The chapters are "1. Chapter 1", "2. Chapter 2" and so on.
+proc epub*(title, author: string, chapters = 1, paragraphs = 3,
+           picture = false): string =
+  ## The chapters are "1. Chapter 1", "2. Chapter 2" and so on. With
+  ## `picture`, an SVG picture follows the title of each chapter.
   var manifest, spine, toc = ""
   var files = @[("mimetype", "application/epub+zip"),
                 ("META-INF/container.xml", "<?xml version=\"1.0\"?>" &
@@ -47,11 +49,16 @@ proc epub*(title, author: string, chapters = 1, paragraphs = 3): string =
     toc.add "<li><a href=\"" & href & "\">" & $n & ". Chapter " & $n &
       "</a></li>"
     var body = "<h1>Chapter " & $n & "</h1>"
+    if picture: body.add "<p><img src=\"dot.svg\"/></p>"
     for i in 1 .. paragraphs: body.add "<p>" & paragraph(title, n, i) & "</p>"
     files.add ("OEBPS/" & href, "<?xml version=\"1.0\" encoding=\"utf-8\"?>" &
                "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>" &
                "Chapter " & $n & "</title></head><body>" & body &
                "</body></html>")
+  if picture:
+    files.add ("OEBPS/dot.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" " &
+               "width=\"40\" height=\"20\"><rect width=\"40\" " &
+               "height=\"20\"/></svg>")
   files.add ("OEBPS/nav.xhtml", "<?xml version=\"1.0\" encoding=\"utf-8\"?>" &
              "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"" &
              "http://www.idpf.org/2007/ops\"><head><title>Contents</title>" &
@@ -70,9 +77,9 @@ proc epub*(title, author: string, chapters = 1, paragraphs = 3): string =
   storedZip(files)
 
 proc writeEpub*(dir, title, author: string, chapters = 1,
-                paragraphs = 3): string =
+                paragraphs = 3, picture = false): string =
   ## Writes the book to `dir/<title>.epub`, outside of a notes folder, and
   ## gives its path.
   createDir(dir)
   result = dir / title & ".epub"
-  writeFile(result, epub(title, author, chapters, paragraphs))
+  writeFile(result, epub(title, author, chapters, paragraphs, picture))

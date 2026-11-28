@@ -187,6 +187,17 @@ suite "reader page":
     let rail = ui.last.withKey("rail").frame
     check rail.x + rail.w == 860
 
+  test "closing the tab of a book frees its pictures":
+    ui.ws.addBooks([writeEpub(source, "The Atlas", "Ann Reed",
+                              picture = true)])
+    let atlas = ui.ws.books.filterIt(it.title == "The Atlas")[0].id
+    ui.ws.openBook(atlas)
+    ui.frame()
+    let r = ui.ws.readers[atlas]
+    check r.inMemory.pictures == @["OEBPS/dot.svg"]
+    ui.ws.close(bookTab(atlas))
+    check r.inMemory.pictures.len == 0
+
   test "a book whose file is broken tells so":
     ui.ws.close(bookTab(id))
     writeFile(ui.ws.book(id).path, "\0\1\2")

@@ -58,6 +58,14 @@ suite "adding books":
     check ui.last.withKey("book:" & $book.id) != nil
     check "The Voyage" in ui.texts
 
+  test "the hash of a file reads it in parts, as the hash of its bytes":
+    let path = source / "big.bin"
+    createDir(source)
+    let bytes = "The whale. ".repeat(300_000)
+    writeFile(path, bytes)
+    check readHash(path) == (bytes.fnv1a, bytes.len)
+    expect IOError: discard readHash(source / "none.bin")
+
   test "a second copy, a broken file and another file tell so":
     ui.ws.addBooks([voyagePath()])
     writeFile(source / "broken.epub", "not a zip")

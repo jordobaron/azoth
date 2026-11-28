@@ -61,15 +61,15 @@ proc showMarks(ws: Workspace, id: BookId) =
     let range = r.rangeOf(mark)
     if range.first < range.stop: r.highlights.add range
 
-proc dataFor(ws: Workspace, id: BookId, bytes: string, book: Book) =
+proc dataFor(ws: Workspace, id: BookId, book: Book) =
   ## Gives a book without data its data: the data that waits for its hash,
-  ## as after a move outside Azoth, else new data.
-  let hash = bytes.fnv1a
+  ## as after a move outside Azoth, else new data. Raises an `IOError`.
+  let (hash, size) = readHash(ws.book(id).path)
   let i = ws.loose.mapIt(it.hash).find(hash)
   var data = if i >= 0: ws.loose[i] else: BookData()
   if i >= 0: ws.loose.delete(i)
   data.hash = hash
-  data.size = bytes.len
+  data.size = size
   if data.title.len == 0: data.title = book.title.strip
   if data.authors.len == 0: data.authors = book.authors.join(", ")
   ws.book(id).data = data
@@ -92,22 +92,21 @@ proc anchorMarks(ws: Workspace, id: BookId, r: BookReader) =
   if moved: ws.saveData(id)
 
 proc readerOf*(ws: Workspace, id: BookId): BookReader =
-  ## The reader of the book, which opens its file on the first call. Gives
-  ## nil when the book does not open, and `failures` tells why.
+  ## The reader of the book, which opens its file on the first call. The
+  ## reader reads each section from the file when it shows. Gives nil when
+  ## the book does not open, and `failures` tells why.
   if id in ws.readers: return ws.readers[id]
   if not ws.hasBook(id) or id in ws.failures: return nil
-  var bytes: string
   var book: Book
   try:
-    bytes = readFile(ws.book(id).path)
-    book = openEpub(bytes)
+    book = readEpub(ws.book(id).path)
+    if ws.book(id).data.hash.len == 0: ws.dataFor(id, book)
   except IOError:
     ws.failures[id] = "The file of the book does not read."
     return nil
   except BookError as e:
     ws.failures[id] = e.msg
     return nil
-  if ws.book(id).data.hash.len == 0: ws.dataFor(id, bytes, book)
   result = newBookReader(book, ws.settings.readerSettings)
   let data = ws.book(id).data
   let section = book.sectionOf(data.section)

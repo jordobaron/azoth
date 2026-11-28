@@ -405,6 +405,11 @@ proc showHome*(ws: Workspace) =
   let homes = ws.tabs.filterIt(it.kind == tkHome)
   if homes.len > 0: ws.open(homes[0]) else: ws.openHome()
 
+proc dropReader(ws: Workspace, id: BookId) =
+  ## Frees the pictures of the reader of the book, and drops the reader.
+  if id in ws.readers: ws.readers[id].close()
+  ws.readers.del(id)
+
 proc close*(ws: Workspace, tab: Tab) =
   ## Closes the tab. The next tab, else the one before it, takes its place.
   ## The last tab gives its place to a Home tab. A note saves its changes
@@ -415,7 +420,7 @@ proc close*(ws: Workspace, tab: Tab) =
     ws.saveNow(ws.find(tab.note))
   ws.tabs.delete(i)
   if tab.kind == tkNote: ws.note(tab.note).unload()
-  if tab.kind == tkBook: ws.readers.del(tab.book)
+  if tab.kind == tkBook: ws.dropReader(tab.book)
   if ws.tabs.len == 0: ws.tabs.add ws.homeTab
   if ws.onScreen == tab: ws.onScreen = ws.tabs[min(i, ws.tabs.high)]
 
@@ -720,6 +725,7 @@ proc openFolder*(ws: Workspace, dir: string) =
   ws.matchData()
   ws.notice = ""
   ws.query = ""
+  for reader in ws.readers.values: reader.close()
   ws.readers.clear()
   ws.failures.clear()
   # The first visit of a folder shows a Home tab.

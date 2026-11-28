@@ -38,7 +38,7 @@ proc hashOf(ws: Workspace, i: int): string =
   ## The hash of a book. A book without data reads its file, and a file
   ## that does not read gives "".
   if ws.books[i].data.hash.len > 0: return ws.books[i].data.hash
-  try: readFile(ws.books[i].path).fnv1a except IOError: ""
+  try: readHash(ws.books[i].path).hash except IOError: ""
 
 proc sizeOf(book: BookFile): int64 =
   ## A file that is gone has no size.

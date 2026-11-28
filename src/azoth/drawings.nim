@@ -25,7 +25,7 @@ proc writeDrawing*(path: string, drawing: Drawing, font = "") =
   let temp = path & ".tmp"
   writeFile(temp, drawing.toSvg(font = font))
   moveFile(temp, path)
-  reloadImage(path)
+  unloadImage(path)
 
 proc newDrawingFile*(ws: Workspace): tuple[path, target: string] =
   ## A free file for a new drawing in the attachments, and its link target.
