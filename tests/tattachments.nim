@@ -9,6 +9,7 @@ proc fresh(): Workspace =
   seedNotes(dir)
   result = newWorkspace(openState(":memory:"))
   result.openFolder(dir)
+  result.openNewest()
 
 suite "pictures":
   teardown:

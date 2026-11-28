@@ -1,4 +1,4 @@
-import std/[os, times, unittest]
+import std/[os, sequtils, times, unittest]
 import azoth/store
 import ./samples
 
@@ -89,7 +89,7 @@ suite "notes on disk":
     writeFile(dir / ".git" / "Hidden.md", "")
     writeFile(dir / "attachments" / "Hidden.md", "")
     writeFile(dir / "Uni" / "attachments" / "Shown.md", "")
-    let (notes, folders) = readFolder(dir)
+    let (notes, folders, _) = readFolder(dir)
     check notes.len == 8
     var lexing: Note
     for note in notes:
@@ -117,3 +117,18 @@ suite "notes on disk":
     check "a".isInside("a")
     check "a/b".isInside("")
     check not "ab".isInside("a")
+
+  test "the EPUB files list as books, as the notes do":
+    createDir(dir)
+    createDir(dir / "Sea")
+    createDir(dir / ".hidden")
+    writeFile(dir / "Sea" / "Voyage.EPUB", "")
+    writeFile(dir / ".hidden" / "Gone.epub", "")
+    writeFile(dir / "notes.epub.md", "")
+    let listing = readFolder(dir)
+    check listing.books.len == 1
+    check listing.books[0].title == "Voyage"
+    check listing.books[0].folder == "Sea"
+    check listing.books[0].key == "Sea/Voyage.EPUB"
+    check listing.books[0].data.hash == ""
+    check listing.notes.anyIt(it.title == "notes.epub")

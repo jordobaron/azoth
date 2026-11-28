@@ -1,21 +1,32 @@
-## The sidebar: the wordmark, search, the tree of folders and notes, and the
-## folder of the notes. Halftone art at its top and its bottom fades into
-## it. A drag moves notes and folders between folders. A Shift-click selects
-## a range of notes, and a drag or a delete then takes all of them.
+## The sidebar: the wordmark, search, the tree of folders, notes and books,
+## and the folder of the notes. Halftone art at its top and its bottom
+## fades into it. A drag moves notes, books and folders between folders. A
+## Shift-click selects a range of notes, and a drag or a delete then takes
+## all of them. Dropped EPUB files become books of the folder under them.
 
-import std/[options, sequtils, sets, strutils]
+import std/[math, options, sequtils, sets, strutils]
 import limnen
-import ./[folders, icons, store, theme, workspace]
+import ./[bookdata, covers, folders, icons, library, reading, store, theme,
+          workspace]
 
 const
-  indentStep = 16'f32 ## The indent of each folder level.
-  chevronSize = 14'f32
+  indentStep = 20'f32 ## The indent of each folder level.
+  chevronSize = 12'f32
+  kindSize = 15'f32 ## The icon of the kind of a row.
   rowGap = 8'f32
   dropTint = rgba(201, 164, 92, 0.1) ## Gilt, faint.
 
 proc closeMenus(bar: SidebarView) =
+  bar.newOpen = false
   bar.menuNote = noNote
+  bar.menuBook = noBook
   bar.menuFolder = none(string)
+
+proc addBooksTo(ws: Workspace, folder: string): proc () =
+  ## Closes the menus and asks for books for `folder`.
+  result = proc () =
+    ws.view.sidebar.closeMenus()
+    ws.chooseBooks(folder)
 
 func searching(ws: Workspace): bool = ws.query.strip.len > 0
 
@@ -73,6 +84,16 @@ proc startRename*(ws: Workspace, note: Note) =
   bar.renaming = note.id
   bar.draft = note.title
 
+proc askDeleteBook(bar: SidebarView, id: BookId) =
+  bar.closeMenus()
+  bar.deletingBook = id
+
+proc startBookRename(ws: Workspace, book: BookFile) =
+  let bar = ws.view.sidebar
+  bar.closeMenus()
+  bar.renamingBook = book.id
+  bar.draft = book.title
+
 proc startFolderRename(bar: SidebarView, folder: string) =
   bar.closeMenus()
   bar.renamingFolder = folder
@@ -93,6 +114,13 @@ proc finishRename(ws: Workspace) =
   bar.renaming = noNote
   ws.renameNote(id, bar.draft)
 
+proc finishBookRename(ws: Workspace) =
+  let bar = ws.view.sidebar
+  if bar.renamingBook == noBook: return
+  let id = bar.renamingBook
+  bar.renamingBook = noBook
+  ws.renameBook(id, bar.draft)
+
 proc finishFolderName(ws: Workspace) =
   ## A blank name makes no folder and keeps the old name.
   let bar = ws.view.sidebar
@@ -106,6 +134,7 @@ proc finishFolderName(ws: Workspace) =
     ws.renameFolder(folder, bar.draft)
 
 func noteItem(id: NoteId): string = "note:" & $id
+func bookItem(id: BookId): string = "book:" & $id
 func folderItem(folder: string): string = "folder:" & folder
 
 proc draggedItem(): string =
@@ -117,6 +146,11 @@ func noteOf(item: string): NoteId =
   if not item.startsWith("note:"): return noNote
   try: NoteId(parseInt(item["note:".len .. ^1])) except ValueError: noNote
 
+func bookOf(item: string): BookId =
+  ## The book of a book item, or `noBook`.
+  if not item.startsWith("book:"): return noBook
+  try: BookId(parseInt(item["book:".len .. ^1])) except ValueError: noBook
+
 func folderOf(item: string): string =
   ## The folder in a folder item, or "".
   if item.startsWith("folder:"): item["folder:".len .. ^1] else: ""
@@ -124,11 +158,14 @@ func folderOf(item: string): string =
 proc canDrop(ws: Workspace, item, folder: string): bool =
   ## True when a drop of the item on the folder moves something.
   if item.folderOf.len > 0: return ws.canMove(item.folderOf, folder)
+  let book = item.bookOf
+  if book != noBook: return ws.hasBook(book) and ws.book(book).folder != folder
   ws.takenWith(item.noteOf).anyIt(ws.note(it).folder != folder)
 
 proc dropInto(ws: Workspace, item, folder: string) =
   if not ws.canDrop(item, folder): return
   if item.folderOf.len > 0: ws.moveFolder(item.folderOf, folder)
+  elif item.bookOf != noBook: ws.moveBook(item.bookOf, folder)
   else:
     for id in ws.takenWith(item.noteOf): ws.moveNote(id, folder)
 
@@ -155,24 +192,19 @@ proc SearchField(ws: Workspace): Widget =
                 textSize = 12.5, placeholderColor = inkFaint,
                 background = transparent, borderWidth = 0, padding = 0)
 
-proc HeaderButton(name: string, icon: IconName, action: proc ()): Widget =
-  ## A compact button with an icon, beside the search field. Its key is
-  ## `name`.
-  gui:
-    Button(key = name, onClick = action, width = 37, height = 30,
-           shrink = 0, padding = 0, radius = 8, background = bgField,
-           hoverBackground = hex"#1a1a1a", pressBackground = bgField,
-           borderWidth = 1, borderColor = line):
-      Icon(icon, 15, ink, stroke = 2)
-
 proc MenuItem(icon: IconName, label: string, color: Color,
-              action: proc ()): Widget =
+              action: proc (), note = ""): Widget =
+  ## A `note` shows in a second line, as what an item takes.
   gui:
     Button(onClick = action, justify = Start, gap = 10,
-           padding = insets(8, 10), radius = 8, background = transparent,
+           padding = insets(8, 10), radius = 6, background = transparent,
            hoverBackground = surfaceActive, pressBackground = surfaceActive):
-      Icon(icon, 15, color)
-      Text(text = label, size = 13, weight = FontWeight.Medium, color = color)
+      Icon(icon, 15, (if color == ink: inkMuted else: color))
+      Column(grow = 1, gap = 2):
+        Text(text = label, size = 13, weight = FontWeight.Medium,
+             lineHeight = 1.3, color = color)
+        if note.len > 0:
+          Text(text = note, size = 12, lineHeight = 1.4, color = inkSubtle)
 
 proc MenuDivider(): Widget =
   gui:
@@ -195,6 +227,7 @@ proc ListMenu(ws: Workspace, folder: string, rename, delete: proc (),
       MenuItem(IconName.FilePlus, "New note", ink, newNote)
       MenuItem(IconName.FolderPlus, "New folder", ink,
                proc () = ws.startNewFolder(folder))
+      MenuItem(IconName.Book, "Add books…", ink, ws.addBooksTo(folder))
       if not delete.isNil:
         MenuDivider()
         if not rename.isNil:
@@ -251,15 +284,36 @@ proc DeleteNoteDialog(ws: Workspace): Widget =
   DeleteDialog(if one: "Delete note?" else: "Delete " & name & "?", message,
                close, confirm)
 
+proc DeleteBookDialog(ws: Workspace): Widget =
+  ## Its highlights stay in the folder of the notes, for a restore.
+  let bar = ws.view.sidebar
+  let id = bar.deletingBook
+  let message = @[
+    span(ws.book(id).title, weight = FontWeight.Medium, color = inkStrong),
+    span(" moves to the trash of the system. You can get it back from " &
+         "there, with its place and its highlights.")]
+  let confirm = proc () =
+    bar.deletingBook = noBook
+    ws.deleteBook(id)
+  let close = proc () = bar.deletingBook = noBook
+  DeleteDialog("Delete book?", message, close, confirm)
+
+func contentsOf(count: int, noun: string): string =
+  ## "note", "3 notes", or "" for none.
+  case count
+  of 0: ""
+  of 1: noun
+  else: $count & " " & noun & "s"
+
 proc DeleteFolderDialog(ws: Workspace): Widget =
   let bar = ws.view.sidebar
   let folder = bar.deletingFolder
-  let count = ws.notesInside(folder)
-  let contents = case count
-    of 0: " moves"
-    of 1: " and its note move"
-    else: " and its " & $count & " notes move"
-  let them = if count == 0: "it" else: "them"
+  let parts = [contentsOf(ws.notesInside(folder), "note"),
+               contentsOf(ws.booksInside(folder), "book")].filterIt(
+                 it.len > 0)
+  let contents = if parts.len == 0: " moves"
+                 else: " and its " & parts.join(" and ") & " move"
+  let them = if parts.len == 0: "it" else: "them"
   let message = @[
     span(folder.folderLeaf, weight = FontWeight.Medium, color = inkStrong),
     span(contents & " to the trash of the system. You can get " & them &
@@ -294,20 +348,44 @@ proc FolderNameField(ws: Workspace, depth: int): Widget =
   bar.NameField("Folder name", indent(depth) - 10,
             (proc () = ws.finishFolderName()), cancel)
 
+proc Label(title, folder: string, color: Color, weight: FontWeight,
+           searching: bool): Widget =
+  ## In a search, the folder shows under the title.
+  gui:
+    if searching and folder.len > 0:
+      Column(grow = 1, gap = 2):
+        Text(text = title, size = 13.5, weight = weight, color = color,
+             maxLines = 1)
+        Text(text = folder, size = 12, color = inkFaint, maxLines = 1)
+    else:
+      Text(text = title, size = 13.5, weight = weight, color = color,
+           grow = 1, maxLines = 1)
+
+proc Meta(text: string): Widget =
+  ## The count of a folder or the read part of a book, at the right.
+  gui:
+    Text(text = text, font = monoFont, size = 11.5, color = inkFaint)
+
+func rowPadding(depth: int): Insets = insets(7, 10, 7, indent(depth))
+
+func kindLeft(depth: int): float32 =
+  ## Where the title of a row starts, after the space of a chevron and the
+  ## icon of its kind.
+  indent(depth) + chevronSize + kindSize + 2 * rowGap
+
 proc NoteItem(ws: Workspace, note: Note, depth: int,
-              spacer, searching: bool): Widget =
-  ## In a search, the folder of the note shows under its title, and the
-  ## note does not drag. The notes of a drag fade.
+              searching: bool): Widget =
+  ## In a search, the note does not drag. The notes of a drag fade.
   let bar = ws.view.sidebar
   let id = note.id
   let selection = ws.selected
   let selected = id == ws.current or id in selection
   let dragged = draggedItem().noteOf
   let item = noteItem(id)
-  let left = indent(depth) + (if spacer: chevronSize + rowGap else: 0)
   if bar.renaming == id:
-    return bar.NameField("Title", left - 10, (proc () = ws.finishRename()),
-                     (proc () = bar.renaming = noNote))
+    return bar.NameField("Title", kindLeft(depth) - 10,
+                         (proc () = ws.finishRename()),
+                         (proc () = bar.renaming = noNote))
   let color = if dragged == id or (id in selection and dragged in selection):
                 inkFaint
               elif selected: inkStrong
@@ -320,15 +398,13 @@ proc NoteItem(ws: Workspace, note: Note, depth: int,
              bar.closeMenus()
              bar.menuNote = id
              bar.menuAt = pos),
-           justify = Start, padding = insets(10, 10, 10, left), radius = 8,
+           justify = Start, gap = rowGap, padding = rowPadding(depth),
+           radius = 8,
            background = (if selected: threadSelected else: transparent),
            hoverBackground = threadHover, pressBackground = threadSelected):
-      if searching and note.folder.len > 0:
-        Column(gap = 2):
-          Text(text = note.title, size = 13.5, weight = weight, color = color)
-          Text(text = note.folder, size = 12, color = inkFaint, maxLines = 1)
-      else:
-        Text(text = note.title, size = 13.5, weight = weight, color = color)
+      Box(width = chevronSize, shrink = 0)
+      Icon(IconName.File, kindSize, inkFaint)
+      Label(note.title, note.folder, color, weight, searching)
       if bar.menuNote == id and selection.len > 1 and id in selection:
         ListMenu(ws, note.folder, nil, (proc () = ws.askDelete(id)),
                  "Delete " & ws.takenWith(id).countOf)
@@ -350,14 +426,15 @@ proc FolderHeader(ws: Workspace, folder: string, depth: int): Widget =
              bar.closeMenus()
              bar.menuFolder = some(folder)
              bar.menuAt = pos),
-           justify = Start, gap = rowGap,
-           padding = insets(10, 10, 10, indent(depth)), radius = 8,
-           background = transparent, hoverBackground = threadHover,
-           pressBackground = threadSelected):
+           justify = Start, gap = rowGap, padding = rowPadding(depth),
+           radius = 8, background = transparent,
+           hoverBackground = threadHover, pressBackground = threadSelected):
       Icon((if open: IconName.ChevronDown else: IconName.ChevronRight),
            chevronSize, inkFaint)
-      Text(text = folder.folderLeaf, size = 13.5,
+      Icon(IconName.Folder, kindSize, inkMuted)
+      Text(text = folder.folderLeaf, size = 13.5, grow = 1, maxLines = 1,
            color = (if draggedItem() == item: inkFaint else: inkMuted))
+      Meta($(ws.notesInside(folder) + ws.booksInside(folder)))
       if bar.menuFolder == some(folder):
         ListMenu(ws, folder, (proc () = bar.startFolderRename(folder)),
                  (proc () = bar.askDeleteFolder(folder)))
@@ -372,6 +449,8 @@ proc FolderNode(ws: Workspace, folder: string, depth: int): Widget =
            background = (if ws.dropTarget(folder): dropTint
                          else: transparent),
            onDropItem = (proc (item: string) = ws.dropInto(item, folder)),
+           onDrop = (proc (paths: seq[string], pos: Option[Vec2]) =
+             ws.dropFiles(paths, folder)),
            onDragOver = bar.dragOver(folder)):
       if bar.renamingFolder == folder:
         FolderNameField(ws, depth)
@@ -380,19 +459,64 @@ proc FolderNode(ws: Workspace, folder: string, depth: int): Widget =
       if folder in ws.expanded:
         FolderContents(ws, folder, depth + 1)
 
-proc FolderContents(ws: Workspace, folder: string, depth: int): Widget =
-  ## The folders first, by name, then the notes, the newest first. The
-  ## titles of the notes line up with the names of the folders.
+proc BookItem(ws: Workspace, book: BookFile, depth: int,
+              searching: bool): Widget =
+  ## A book in progress shows its read part. In a search, the book does not
+  ## drag.
   let bar = ws.view.sidebar
-  let spacer = ws.subfolders.len > 0
+  let id = book.id
+  let item = bookItem(id)
+  if bar.renamingBook == id:
+    return bar.NameField("Title", kindLeft(depth) - 10,
+                         (proc () = ws.finishBookRename()),
+                         (proc () = bar.renamingBook = noBook))
+  let selected = id == ws.currentBook
+  let color = if draggedItem() == item: inkFaint
+              elif selected: inkStrong
+              else: inkMuted
+  gui:
+    Button(key = item, dragItem = (if searching: "" else: item),
+           onClick = (proc () =
+             bar.selection = @[]
+             ws.openBook(id)),
+           onContextMenu = (proc (pos: Vec2) =
+             bar.closeMenus()
+             bar.menuBook = id
+             bar.menuAt = pos),
+           justify = Start, gap = rowGap, padding = rowPadding(depth),
+           radius = 8,
+           background = (if selected: threadSelected else: transparent),
+           hoverBackground = threadHover, pressBackground = threadSelected):
+      Box(width = chevronSize, shrink = 0)
+      TreeCover(book)
+      Label(book.title, book.folder, color,
+            (if selected: FontWeight.Medium else: FontWeight.Regular),
+            searching)
+      if book.data.reading:
+        Meta($int(round(book.data.progress * 100)) & "%")
+      if bar.menuBook == id:
+        ListMenu(ws, book.folder, (proc () = ws.startBookRename(book)),
+                 (proc () = bar.askDeleteBook(id)))
+
+proc EntryItem(ws: Workspace, entry: Entry, depth: int,
+               searching: bool): Widget =
+  if entry.kind == ekNote:
+    NoteItem(ws, ws.note(entry.note), depth, searching)
+  else:
+    BookItem(ws, ws.book(entry.book), depth, searching)
+
+proc FolderContents(ws: Workspace, folder: string, depth: int): Widget =
+  ## The folders first, by name, then the notes and the books, the newest
+  ## first. The titles of the notes line up with the names of the folders.
+  let bar = ws.view.sidebar
   gui:
     Column(gap = 2):
       if bar.creatingIn == some(folder):
         FolderNameField(ws, depth)
       for inner in ws.foldersIn(folder):
         FolderNode(ws, inner, depth)
-      for note in ws.notesIn(folder):
-        NoteItem(ws, note, depth, spacer, searching = false)
+      for entry in ws.entriesIn(folder):
+        EntryItem(ws, entry, depth, searching = false)
 
 proc Placeholder(text: string): Widget =
   ## A line in place of the list of notes.
@@ -405,10 +529,10 @@ proc Notes(ws: Workspace): Widget =
   ## beside the folders moves to the top.
   let bar = ws.view.sidebar
   let searching = ws.searching
-  let found = if searching: ws.listed else: @[]
+  let found = if searching: ws.found else: @[]
   let empty = if searching: found.len == 0
-              else: ws.notes.len == 0 and ws.subfolders.len == 0 and
-                    bar.creatingIn.isNone
+              else: ws.notes.len == 0 and ws.books.len == 0 and
+                    ws.subfolders.len == 0 and bar.creatingIn.isNone
   let drop = proc (item: string) =
     if not searching: ws.dropInto(item, "")
   gui:
@@ -416,24 +540,29 @@ proc Notes(ws: Workspace): Widget =
                background = (if ws.dropTarget(""): dropTint
                              else: transparent),
                onDropItem = drop, onDragOver = bar.dragOver(""),
+               onDrop = (proc (paths: seq[string], pos: Option[Vec2]) =
+                 ws.dropFiles(paths)),
                onContextMenu = (proc (pos: Vec2) =
                  bar.closeMenus()
                  bar.menuFolder = some("")
                  bar.menuAt = pos)):
       if searching:
-        for note in found:
-          NoteItem(ws, note, 0, spacer = false, searching = true)
+        for entry in found:
+          EntryItem(ws, entry, 0, searching = true)
       else:
         FolderContents(ws, "", 0)
       if empty:
-        Placeholder(if searching: "No notes match." else: "No notes yet.")
+        Placeholder(if searching: "Nothing matches." else: "No notes yet.")
       if bar.menuFolder == some(""):
         ListMenu(ws, "", nil, nil)
 
 proc dragTitle(ws: Workspace, item: string): string =
-  ## The name of the dragged folder or note, the count of the dragged
+  ## The name of the dragged folder, note or book, the count of the dragged
   ## notes, or "".
   if item.folderOf.len > 0: return item.folderOf.folderLeaf
+  let book = item.bookOf
+  if book != noBook:
+    return if ws.hasBook(book): ws.book(book).title else: ""
   let notes = ws.takenWith(item.noteOf)
   case notes.len
   of 0: ""
@@ -555,6 +684,57 @@ proc Footer(ws: Workspace): Widget =
              pressBackground = threadSelected):
         Icon(IconName.Settings, 18, settingsInk, shadows = artShadows)
 
+proc NewMenu(ws: Workspace): Widget =
+  ## What the "+" button makes, at the top of the tree.
+  let bar = ws.view.sidebar
+  let newNote = proc () =
+    bar.closeMenus()
+    ws.newNote()
+  gui:
+    Popover(key = "new menu", alignTo = Align.End, offset = 6, width = 232,
+            padding = 6, background = surface4, borderWidth = 1,
+            borderColor = linePopover, radius = 12, shadows = popoverShadows,
+            onDismiss = proc () = bar.newOpen = false):
+      MenuItem(IconName.FilePlus, "New note", ink, newNote)
+      MenuItem(IconName.FolderPlus, "New folder", ink,
+               proc () = ws.startNewFolder(""))
+      MenuDivider()
+      MenuItem(IconName.Book, "Add books…", ink, ws.addBooksTo(""),
+               note = "EPUB")
+
+proc NewButton(ws: Workspace): Widget =
+  ## A compact button beside the search field, which opens `NewMenu`.
+  let bar = ws.view.sidebar
+  let toggle = proc () =
+    let open = not bar.newOpen
+    bar.closeMenus()
+    bar.newOpen = open
+  gui:
+    Button(key = "new", onClick = toggle, width = 30, height = 30,
+           shrink = 0, padding = 0, radius = 8,
+           background = (if bar.newOpen: surface6 else: bgField),
+           hoverBackground = surface6, pressBackground = bgField,
+           borderWidth = 1,
+           borderColor = (if bar.newOpen: lineStrong else: lineFaint)):
+      Icon(IconName.Plus, 15, (if bar.newOpen: inkStrong else: inkMuted),
+           stroke = 2)
+      if bar.newOpen:
+        NewMenu(ws)
+
+proc Notice(ws: Workspace): Widget =
+  ## What the last add of books did, with a button that hides it.
+  gui:
+    Row(padding = insets(0, 14, 10, 14)):
+      Row(key = "notice", grow = 1, align = Center, gap = 8,
+          padding = insets(7, 6, 7, 10), background = surface1,
+          borderWidth = 1, borderColor = lineRaised, radius = 8):
+        Text(text = ws.notice, grow = 1, size = 12.5, lineHeight = 1.4,
+             color = inkMuted)
+        Button(onClick = (proc () = ws.notice = ""), width = 22, height = 22,
+               shrink = 0, padding = 0, radius = 6, background = transparent,
+               hoverBackground = surface6, pressBackground = surface6):
+          Icon(IconName.Close, 12, inkMuted)
+
 proc Sidebar*(ws: Workspace): Widget =
   let bar = ws.view.sidebar
   let drag = currentDrag()
@@ -585,10 +765,9 @@ proc Sidebar*(ws: Workspace): Widget =
         else:
           Row(gap = 6, align = Center, padding = insets(0, 14, 10, 14)):
             SearchField(ws)
-            HeaderButton("New note", IconName.FilePlus,
-                         proc () = ws.newNote())
-            HeaderButton("New folder", IconName.FolderPlus,
-                         proc () = ws.startNewFolder(""))
+            NewButton(ws)
+          if ws.notice.len > 0:
+            Notice(ws)
           Notes(ws)
         Footer(ws)
         if ghost.len > 0:
@@ -597,3 +776,5 @@ proc Sidebar*(ws: Workspace): Widget =
           DeleteNoteDialog(ws)
         if bar.deletingFolder.len > 0 and ws.hasFolder(bar.deletingFolder):
           DeleteFolderDialog(ws)
+        if ws.hasBook(bar.deletingBook):
+          DeleteBookDialog(ws)

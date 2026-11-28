@@ -6,7 +6,7 @@ type IconName* {.pure.} = enum
   Plus, Search, Folder, Settings, Close, Check, ChevronDown, ChevronUp,
   Pencil, Trash, Eraser, Undo, Redo, Expand, ChevronRight, File, FilePlus,
   FolderPlus, Pen, Rectangle, Ellipse, Diamond, Line, Arrow, Text, Pointer,
-  Code, Copy
+  Code, Copy, Book, List, ChevronLeft
 
 const shapes: array[IconName, string] = [
   "<path d='M12 5v14M5 12h14'/>",
@@ -44,7 +44,11 @@ const shapes: array[IconName, string] = [
   "<path d='M5 4l5.5 15 2.2-6.3L19 10.5z'/>",
   "<path d='M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5.5l-3 13'/>",
   "<rect x='9' y='9' width='11' height='11' rx='2'/>" &
-    "<path d='M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3'/>"]
+    "<path d='M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3'/>",
+  "<path d='M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z'/>" &
+    "<path d='M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3'/>",
+  "<path d='M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01'/>",
+  "<path d='M15 6l-6 6 6 6'/>"]
 
 func defaultStroke(size: float32): float32 =
   ## Small icons get thicker strokes, so they stay legible.

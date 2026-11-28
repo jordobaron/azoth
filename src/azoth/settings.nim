@@ -1,6 +1,7 @@
 ## The settings of the editor: the size, the line height and the typeface
-## of the text, and the title above it. Each notes folder keeps its own, in
-## ".azoth/settings.json".
+## of the text, and the title above it. Also the display of the books: the
+## size and the width of their text, and their highlights. Each notes
+## folder keeps its own, in ".azoth/settings.json".
 
 import std/[json, math, strutils, tables]
 import limnen
@@ -11,6 +12,12 @@ type
     ## How wide the text of a note gets. Full takes all of the window.
     Normal, Wide, Full
 
+  BookSize* {.pure.} = enum
+    Small, Medium, Large
+
+  BookWidth* {.pure.} = enum
+    Narrow, Normal, Wide
+
   EditorSettings* = object
     fontSize*: float32 = bodySize
     lineHeight*: float32 = bodyLineHeight
@@ -19,6 +26,9 @@ type
       ## the sans font of Azoth.
     showTitle*: bool = true
     width*: EditorWidth
+    bookSize*: BookSize = BookSize.Medium
+    bookWidth*: BookWidth = BookWidth.Normal
+    showHighlights*: bool = true
 
 const
   minFontSize* = 14'f32
@@ -45,6 +55,9 @@ func numberIn(node: JsonNode, low, high: float32): float32 =
   let value = float32(node.getFloat)
   if value >= low and value <= high: value else: NaN
 
+func boolOr(node: JsonNode, default: bool): bool =
+  if node.isNil or node.kind != JBool: default else: node.getBool
+
 func settingsOf*(saved: JsonNode): EditorSettings =
   ## A saved value that is not valid keeps the default.
   result = EditorSettings()
@@ -53,14 +66,18 @@ func settingsOf*(saved: JsonNode): EditorSettings =
   let height = saved{"lineHeight"}.numberIn(minLineHeight, maxLineHeight)
   if not height.isNaN: result.lineHeight = height
   result.typeface = saved{"typeface"}.getStr
-  let title = saved{"showTitle"}
-  if not title.isNil and title.kind == JBool: result.showTitle = title.getBool
+  result.showTitle = saved{"showTitle"}.boolOr(true)
   result.width = parseEnum(saved{"width"}.getStr, EditorWidth.Normal)
+  result.bookSize = parseEnum(saved{"bookSize"}.getStr, BookSize.Medium)
+  result.bookWidth = parseEnum(saved{"bookWidth"}.getStr, BookWidth.Normal)
+  result.showHighlights = saved{"showHighlights"}.boolOr(true)
 
 proc `%`*(settings: EditorSettings): JsonNode =
   %*{"fontSize": settings.fontSize, "lineHeight": settings.lineHeight,
      "typeface": settings.typeface, "showTitle": settings.showTitle,
-     "width": $settings.width}
+     "width": $settings.width, "bookSize": $settings.bookSize,
+     "bookWidth": $settings.bookWidth,
+     "showHighlights": settings.showHighlights}
 
 proc loadSettings*(dir: string): EditorSettings =
   ## The settings of the notes folder `dir`. A folder without them gives

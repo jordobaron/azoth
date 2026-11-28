@@ -1,10 +1,10 @@
-## Notes on disk: one Markdown file for each note, in a folder and the
-## folders in it. The name of the file is the title of the note. A folder
-## lists its notes without their text, and a note reads its text when it
-## shows.
+## Notes and books on disk: one Markdown file for each note, and one EPUB
+## file for each book, in a folder and the folders in it. The name of the
+## file is the title of the note or of the book. A folder lists its notes
+## without their text, and a note reads its text when it shows.
 
 import std/[options, os, strutils, times]
-import ./log
+import ./[bookdata, log]
 
 type
   NoteId* = distinct int
@@ -29,16 +29,32 @@ type
       ## Why the last read or save of the file failed, or "". The note shows
       ## it.
 
+  BookId* = distinct int
+    ## Stays the same while the app runs, also after a rename.
+
+  BookFile* = object
+    id*: BookId
+    title*: string ## The name of the file without its extension.
+    folder*: string ## As `Note.folder`.
+    path*: string
+    created*: Time
+      ## When the book came into the folder, from its data, else from its
+      ## file.
+    data*: BookData ## Without a data file, its `hash` is "".
+
 const
   unsafeChars = {'/', '\\', ':', '*', '?', '"', '<', '>', '|'}
     ## Characters that a file name cannot have on Linux, macOS or Windows.
   attachmentsDir* = "attachments"
     ## The folder in the folder of the notes that keeps their pictures.
-
-const noNote* = NoteId(-1) ## No note.
+  noNote* = NoteId(-1) ## No note.
+  noBook* = BookId(-1) ## No book.
+  bookExt* = ".epub" ## The extension of the book files.
 
 proc `==`*(a, b: NoteId): bool {.borrow.}
 proc `$`*(id: NoteId): string {.borrow.}
+proc `==`*(a, b: BookId): bool {.borrow.}
+proc `$`*(id: BookId): string {.borrow.}
 
 func joinFolder*(parent, name: string): string =
   if parent.len == 0: name else: parent & "/" & name
@@ -58,6 +74,12 @@ func isInside*(folder, parent: string): bool =
 func key*(note: Note): string =
   ## The path of the note from the folder of the notes, without ".md".
   joinFolder(note.folder, note.title)
+
+func isBookFile*(name: string): bool = name.toLowerAscii.endsWith(bookExt)
+
+func key*(book: BookFile): string =
+  ## The path of the book from the folder of the notes, with its extension.
+  joinFolder(book.folder, book.path.extractFilename)
 
 when defined(linux):
   type
@@ -121,8 +143,10 @@ func hidden(name, folder: string): bool =
   ## Hidden folders, such as ".git", and the attachments do not list.
   name.startsWith('.') or (folder.len == 0 and name == attachmentsDir)
 
-proc readInto(dir, folder: string,
-              found: var tuple[notes: seq[Note], folders: seq[string]]) =
+type Listing* = tuple[notes: seq[Note], folders: seq[string],
+                      books: seq[BookFile]]
+
+proc readInto(dir, folder: string, found: var Listing) =
   for kind, path in walkDir(dir / folder):
     let name = path.extractFilename
     if kind == pcDir and not name.hidden(folder):
@@ -138,11 +162,19 @@ proc readInto(dir, folder: string,
                              created: createdTime(path))
       except OSError:
         fail("read " & path)
+    elif kind in {pcFile, pcLinkToFile} and name.isBookFile:
+      try:
+        found.books.add BookFile(id: BookId(found.books.len),
+                                 title: name[0 ..< name.len - bookExt.len],
+                                 folder: folder, path: path,
+                                 created: createdTime(path))
+      except OSError:
+        fail("read " & path)
 
-proc readFolder*(dir: string): tuple[notes: seq[Note], folders: seq[string]] =
-  ## Lists the `.md` files in `dir` and in the folders in it. Their text
-  ## stays on disk until `load`. A link to a folder does not list, thus a
-  ## loop of links cannot stop the list.
+proc readFolder*(dir: string): Listing =
+  ## Lists the `.md` and `.epub` files in `dir` and in the folders in it.
+  ## The text of a note stays on disk until `load`. A link to a folder does
+  ## not list, thus a loop of links cannot stop the list.
   readInto(dir, "", result)
 
 proc load*(note: var Note) =

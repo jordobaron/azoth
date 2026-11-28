@@ -1,14 +1,15 @@
-## The state of the app: the folder, its notes, the open tabs and the
-## requests to move the focus in a note. The view reads it, and the event
+## The state of the app: the folder, its notes and books, the open tabs and
+## the requests to move the focus in a note. The view reads it, and the event
 ## handlers change it through the procs here. The recent folders and the
 ## tabs persist in the `State` of the device. The creation times of the
 ## notes and the settings persist in the folder, through `folderdata`.
 
 import std/[algorithm, options, os, sequtils, sets, strutils, tables, times]
 import limnen
-import ./[folderdata, folders, log, settings, state, store, view]
+import limnen/books except fail
+import ./[bookdata, folderdata, folders, log, settings, state, store, view]
 
-export settings, view
+export settings, state, view
 
 
 const
@@ -18,6 +19,13 @@ const
     ## for the next edit or "Try again".
 
 type
+  Tab* = object
+    ## What a tab shows.
+    case kind*: TabKind
+    of tkHome: discard
+    of tkNote: note*: NoteId
+    of tkBook: book*: BookId
+
   FocusRequest* = object
     ## Moves the focus to the title or to the body of a note.
     note*: NoteId = noNote
@@ -31,12 +39,23 @@ type
     state*: State
     saved: SavedTabs ## The tabs at their last save.
     notes*: seq[Note]
+    books*: seq[BookFile]
+    loose*: seq[BookData]
+      ## The data of the books that are not at the path of their data, as
+      ## after a move outside Azoth. A book finds its data here by its hash.
+    notice*: string ## What the last add of books did, or "".
     subfolders*: seq[string]
       ## The folders in the folder of the notes, as `Note.folder` names
       ## them. Empty folders are in the list too.
     expanded*: HashSet[string] ## The folders that show their contents.
-    tabs*: seq[NoteId] ## The open notes, in tab order.
-    current*: NoteId ## The note on screen, or `noNote`.
+    tabs*: seq[Tab]
+      ## The open notes and books, in tab order. Home is always the first
+      ## tab, before them, thus it is not in the list.
+    onScreen*: Tab ## The tab on screen.
+    readers*: Table[BookId, BookReader]
+      ## The open books, from the first show of their tabs.
+    failures*: Table[BookId, string]
+      ## Why a book did not open, for the books that did not.
     titleEdit*: NoteId
       ## The note whose title the user types, or `noNote`. Its file keeps
       ## the old name until the edit ends.
@@ -48,13 +67,35 @@ type
     view*: View ## The menus, the inputs and the drawing in edit.
     shown: NoteId ## The note that `showCurrent` read last.
     nextId: int
+    nextBook: int
 
-proc openNewest(ws: Workspace, count: int) =
-  ws.tabs.setLen(0)
-  ws.current = noNote
-  let newest = ws.notes.sortedByIt(-it.modified.toUnixFloat)
-  for note in newest[0 ..< min(count, newest.len)]: ws.tabs.add note.id
-  if ws.tabs.len > 0: ws.current = ws.tabs[0]
+  EntryKind* = enum
+    ekNote, ekBook
+
+  Entry* = object
+    ## A note or a book, as the tree lists them.
+    created*: Time
+    case kind*: EntryKind
+    of ekNote: note*: NoteId
+    of ekBook: book*: BookId
+
+func `==`*(a, b: Tab): bool =
+  a.kind == b.kind and (case a.kind
+                        of tkHome: true
+                        of tkNote: a.note == b.note
+                        of tkBook: a.book == b.book)
+
+func noteTab*(id: NoteId): Tab = Tab(kind: tkNote, note: id)
+func bookTab*(id: BookId): Tab = Tab(kind: tkBook, book: id)
+const homeTab* = Tab(kind: tkHome)
+
+func current*(ws: Workspace): NoteId =
+  ## The note on screen, or `noNote`.
+  if ws.onScreen.kind == tkNote: ws.onScreen.note else: noNote
+
+func currentBook*(ws: Workspace): BookId =
+  ## The book on screen, or `noBook`.
+  if ws.onScreen.kind == tkBook: ws.onScreen.book else: noBook
 
 proc keepCreated(ws: Workspace) =
   ## Writes the creation times of the notes into the folder when they
@@ -81,6 +122,50 @@ proc note*(ws: Workspace, id: NoteId): var Note =
 func hasNote*(ws: Workspace, id: NoteId): bool =
   ## True when the folder has a note with the id.
   ws.find(id) >= 0
+
+func findBook(ws: Workspace, id: BookId): int =
+  for i, book in ws.books:
+    if book.id == id: return i
+  -1
+
+proc book*(ws: Workspace, id: BookId): var BookFile =
+  ## The book must exist. Check a stored id with `hasBook` first.
+  ws.books[ws.findBook(id)]
+
+func hasBook*(ws: Workspace, id: BookId): bool = ws.findBook(id) >= 0
+
+func findBookKey*(ws: Workspace, key: string): BookId =
+  ## The book with the key, in any case, or `noBook`.
+  for book in ws.books:
+    if cmpIgnoreCase(book.key, key) == 0: return book.id
+  noBook
+
+proc addBookFile*(ws: Workspace, book: BookFile): BookId =
+  ## Lists a book that came into the folder, and gives its new id.
+  result = BookId(ws.nextBook)
+  inc ws.nextBook
+  var listed = book
+  listed.id = result
+  ws.books.add listed
+
+proc saveData*(ws: Workspace, id: BookId) =
+  ## Writes the data of the book, with its key as its path.
+  let i = ws.findBook(id)
+  if i < 0: return
+  ws.books[i].data.path = ws.books[i].key
+  writeBookData(ws.dir, ws.books[i].data)
+
+proc matchData(ws: Workspace) =
+  ## Gives each book the data whose path is its key. The other data waits
+  ## in `loose` for its book.
+  ws.loose.setLen(0)
+  for data in readBookData(ws.dir):
+    let i = ws.findBook(ws.findBookKey(data.path))
+    if i < 0 or ws.books[i].data.hash.len > 0:
+      ws.loose.add data
+      continue
+    ws.books[i].data = data
+    if data.addedAt > 0: ws.books[i].created = fromUnixFloat(data.addedAt)
 
 func findKey*(ws: Workspace, key: string): NoteId =
   ## The note with the key, in any case, or `noNote`.
@@ -193,8 +278,8 @@ proc keepBoth(ws: Workspace, i: int) =
                     loaded: true, dirty: true, modified: now, created: now)
   ws.saveNow(ws.notes.high)
   ws.keepCreated()
-  let tab = ws.tabs.find(ws.notes[i].id)
-  ws.tabs.insert(id, if tab < 0: ws.tabs.len else: tab + 1)
+  let tab = ws.tabs.find(noteTab(ws.notes[i].id))
+  ws.tabs.insert(noteTab(id), if tab < 0: ws.tabs.len else: tab + 1)
 
 proc endTitleEdit*(ws: Workspace, id: NoteId) =
   ## Ends the edit of the title of the note, for example when the focus
@@ -204,16 +289,22 @@ proc endTitleEdit*(ws: Workspace, id: NoteId) =
   let i = ws.find(id)
   if i >= 0: ws.saveNow(i)
 
+proc savedTab(ws: Workspace, tab: Tab): SavedTab =
+  case tab.kind
+  of tkHome: (tkHome, "")
+  of tkNote: (tkNote, ws.note(tab.note).key)
+  of tkBook: (tkBook, ws.book(tab.book).key)
+
 proc tabsNow(ws: Workspace): SavedTabs =
-  for id in ws.tabs: result.notes.add ws.note(id).key
-  if ws.current != noNote: result.current = ws.note(ws.current).key
+  for tab in ws.tabs: result.tabs.add ws.savedTab(tab)
+  result.current = ws.savedTab(ws.onScreen)
 
 proc saveTabs(ws: Workspace) =
   ## Saves the tabs when they changed. A changed note in a tab waits for
   ## its save, because the save can change its title.
   if ws.dir.len == 0: return
-  for id in ws.tabs:
-    if ws.unsaved(ws.find(id)): return
+  for tab in ws.tabs:
+    if tab.kind == tkNote and ws.unsaved(ws.find(tab.note)): return
   let tabs = ws.tabsNow
   if tabs != ws.saved:
     ws.state.saveTabs(ws.dir, tabs)
@@ -286,31 +377,37 @@ proc setBody*(ws: Workspace, id: NoteId, body: string) =
   ws.note(id).loaded = true
   ws.touch(id)
 
-proc open*(ws: Workspace, id: NoteId) =
-  ## Shows the note. A note without a tab gets one after the current tab.
-  if id notin ws.tabs:
-    let at = ws.tabs.find(ws.current)
-    ws.tabs.insert(id, if at < 0: ws.tabs.len else: at + 1)
-  ws.current = id
+proc open*(ws: Workspace, tab: Tab) =
+  ## Shows the tab. A note or a book without a tab gets one after the tab
+  ## on screen.
+  if tab.kind != tkHome and tab notin ws.tabs:
+    ws.tabs.insert(tab, ws.tabs.find(ws.onScreen) + 1)
+  ws.onScreen = tab
 
-proc close*(ws: Workspace, id: NoteId) =
-  ## Closes the tab of the note. The next tab, else the one before it,
-  ## takes its place.
-  let i = ws.tabs.find(id)
+proc open*(ws: Workspace, id: NoteId) = ws.open(noteTab(id))
+
+proc close*(ws: Workspace, tab: Tab) =
+  ## Closes the tab. The next tab, else the one before it, else Home, takes
+  ## its place. A note saves its changes first, and a book drops its reader.
+  let i = ws.tabs.find(tab)
   if i < 0: return
-  if ws.unsaved(ws.find(id)): ws.saveNow(ws.find(id))
+  if tab.kind == tkNote and ws.unsaved(ws.find(tab.note)):
+    ws.saveNow(ws.find(tab.note))
   ws.tabs.delete(i)
-  ws.note(id).unload()
-  if ws.current == id:
-    ws.current = if i < ws.tabs.len: ws.tabs[i]
-                 elif i > 0: ws.tabs[i - 1]
-                 else: noNote
+  if tab.kind == tkNote: ws.note(tab.note).unload()
+  if tab.kind == tkBook: ws.readers.del(tab.book)
+  if ws.onScreen == tab:
+    ws.onScreen = if i < ws.tabs.len: ws.tabs[i]
+                  elif i > 0: ws.tabs[i - 1]
+                  else: homeTab
+
+proc close*(ws: Workspace, id: NoteId) = ws.close(noteTab(id))
 
 proc cycle*(ws: Workspace, step: int) =
-  ## Moves to the tab `step` places away, and wraps at the ends.
-  if ws.tabs.len == 0: return
-  let i = max(ws.tabs.find(ws.current), 0)
-  ws.open(ws.tabs[(i + step + ws.tabs.len * abs(step)) mod ws.tabs.len])
+  ## Moves to the tab `step` places away, Home too, and wraps at the ends.
+  let all = @[homeTab] & ws.tabs
+  let i = max(all.find(ws.onScreen), 0)
+  ws.open(all[(i + step + all.len * abs(step)) mod all.len])
 
 func hasFolder*(ws: Workspace, folder: string, skip = ""): bool =
   ## Case does not count, because some file systems ignore it.
@@ -437,6 +534,12 @@ proc relocate(ws: Workspace, before, after: string) =
     if note.path.len > 0:
       note.path = ws.dir / note.folder / note.path.extractFilename
   ws.keepCreated()
+  for book in ws.books.mitems:
+    if not book.folder.isInside(before): continue
+    book.folder = book.folder.moved(before, after)
+    book.path = ws.dir / book.folder / book.path.extractFilename
+    book.data.path = book.key
+    writeBookData(ws.dir, book.data)
 
 proc moveFolderTo(ws: Workspace, folder, target: string) =
   try:
@@ -492,6 +595,11 @@ func notesInside*(ws: Workspace, folder: string): int =
   for note in ws.notes:
     if note.folder.isInside(folder): inc result
 
+func booksInside*(ws: Workspace, folder: string): int =
+  ## The count of the books in the folder and in the folders in it.
+  for book in ws.books:
+    if book.folder.isInside(folder): inc result
+
 proc deleteFolder*(ws: Workspace, folder: string) =
   ## Moves the folder with its notes to the trash, and closes their tabs.
   ## Changes save first, thus the trash has them.
@@ -512,6 +620,12 @@ proc deleteFolder*(ws: Workspace, folder: string) =
     ws.close(id)
     ws.notes.delete(ws.find(id))
   ws.keepCreated()
+  # The data of the books stays, thus they find it again after a restore.
+  for book in ws.books:
+    if not book.folder.isInside(folder): continue
+    ws.close(bookTab(book.id))
+    if book.data.hash.len > 0: ws.loose.add book.data
+  ws.books.keepItIf(not it.folder.isInside(folder))
   ws.subfolders.keepItIf(not it.isInside(folder))
   var expanded: HashSet[string]
   for path in ws.expanded:
@@ -525,16 +639,25 @@ proc forgetFolder*(ws: Workspace, dir: string) =
   if at >= 0: ws.folders.delete(at)
   ws.state.forgetFolder(dir)
 
+proc tabOf(ws: Workspace, saved: SavedTab): Tab =
+  ## The tab of the note or the book with the key, else Home.
+  case saved.kind
+  of tkHome: homeTab
+  of tkNote:
+    let id = ws.findKey(saved.key)
+    if id == noNote: homeTab else: noteTab(id)
+  of tkBook:
+    let id = ws.findBookKey(saved.key)
+    if id == noBook: homeTab else: bookTab(id)
+
 proc restoreTabs(ws: Workspace, saved: SavedTabs) =
-  ## Opens the saved tabs whose notes still exist.
+  ## Opens the saved tabs whose notes and books still exist. When the tab
+  ## on screen is gone, Home shows.
   ws.tabs.setLen(0)
-  for key in saved.notes:
-    let id = ws.findKey(key)
-    if id != noNote and id notin ws.tabs: ws.tabs.add id
-  let current = ws.findKey(saved.current)
-  ws.current = if current in ws.tabs: current
-               elif ws.tabs.len > 0: ws.tabs[0]
-               else: noNote
+  for tab in saved.tabs.mapIt(ws.tabOf(it)):
+    if tab.kind != tkHome and tab notin ws.tabs: ws.tabs.add tab
+  let current = ws.tabOf(saved.current)
+  ws.onScreen = if current in ws.tabs: current else: homeTab
 
 proc openFolder*(ws: Workspace, dir: string) =
   ## Saves the open notes, then shows the notes of `dir` in the tabs of its
@@ -563,10 +686,19 @@ proc openFolder*(ws: Workspace, dir: string) =
     if note.key in ws.created: note.created = timeOf(ws.created[note.key])
   ws.keepCreated()
   ws.nextId = ws.notes.len
+  ws.books = listing.books
+  ws.nextBook = ws.books.len
+  ws.matchData()
+  ws.notice = ""
   ws.query = ""
+  ws.readers.clear()
+  ws.failures.clear()
+  # The first visit of a folder shows Home.
+  ws.tabs.setLen(0)
+  ws.onScreen = homeTab
   if saved.isSome: ws.restoreTabs(saved.get)
-  else: ws.openNewest(3)
   if ws.current != noNote: ws.reveal(ws.note(ws.current).folder)
+  if ws.currentBook != noBook: ws.reveal(ws.book(ws.currentBook).folder)
   ws.folders = ws.folders.movedToFront(dir)
   ws.saved = ws.tabsNow
   ws.state.saveTabs(dir, ws.saved)
@@ -579,7 +711,7 @@ proc saveSettings*(ws: Workspace) =
 proc newWorkspace*(state: State): Workspace =
   ## Opens the newest of the recent folders that still exist. Without one,
   ## no folder is open.
-  result = Workspace(current: noNote, shown: noNote, titleEdit: noNote,
+  result = Workspace(shown: noNote, titleEdit: noNote,
                      state: state, view: newView())
   for path in state.recentFolders:
     if dirExists(path): result.folders.add path
@@ -621,6 +753,34 @@ proc notesIn*(ws: Workspace, folder: string): seq[Note] =
   for note in ws.notes:
     if note.folder == folder: result.add note
   result.sort(newestFirst)
+
+func matches*(book: BookFile, query: string): bool =
+  ## The title of the file, the title of the book or its author matches.
+  let q = query.strip.toLowerAscii
+  q.len == 0 or q in book.title.toLowerAscii or
+    q in book.data.title.toLowerAscii or q in book.data.authors.toLowerAscii
+
+func byNewest(a, b: Entry): int = cmp(b.created, a.created)
+
+proc entries(ws: Workspace, keep: proc (folder: string): bool,
+             query: string): seq[Entry] =
+  for note in ws.notes:
+    if keep(note.folder) and note.matches(query):
+      result.add Entry(created: note.created, kind: ekNote, note: note.id)
+  for book in ws.books:
+    if keep(book.folder) and book.matches(query):
+      result.add Entry(created: book.created, kind: ekBook, book: book.id)
+  result.sort(byNewest)
+
+proc entriesIn*(ws: Workspace, folder: string): seq[Entry] =
+  ## The notes and books in the folder, but not in the folders in it, the
+  ## newest first.
+  ws.entries((proc (inner: string): bool = inner == folder), "")
+
+proc found*(ws: Workspace): seq[Entry] =
+  ## The notes and books in all folders that match the search, the newest
+  ## first.
+  ws.entries((proc (inner: string): bool = true), ws.query)
 
 proc foldersIn*(ws: Workspace, parent: string): seq[string] =
   ## The folders in `parent`, but not in the folders in it, by name.

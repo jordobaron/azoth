@@ -176,10 +176,16 @@ suite "folders in the sidebar":
     ui.click(ui.last.buttonWith(label).frame.center)
     ui.frame()
 
-  test "the folder button asks for a name, and Enter makes the folder":
+  proc newFolderFromMenu() =
+    ## "New folder" in the menu of the "+" button.
+    ui.click(ui.last.withKey("new").frame.center)
     ui.frame()
-    ui.click(ui.last.withKey("New folder").frame.center)
+    ui.click(ui.last.buttonWith("New folder").frame.center)
     ui.frame()
+
+  test "New folder asks for a name, and Enter makes the folder":
+    ui.frame()
+    newFolderFromMenu()
     check nameField() != nil
     check nameField().focused
     ui.typeText("Uni")
@@ -188,7 +194,7 @@ suite "folders in the sidebar":
     check nameField() == nil
     check dirExists(dir / "Uni")
     check ui.last.buttonWith("Uni") != nil
-    ui.click(ui.last.withKey("New folder").frame.center)
+    newFolderFromMenu()
     ui.typeText("Other")
     ui.pressKey(Key.Escape)
     ui.frame()
@@ -205,7 +211,7 @@ suite "folders in the sidebar":
     pick("Uni")
     check ui.last.buttonWith("Lexing") != nil
     # The titles of the notes line up with the names of the folders.
-    check textOf("Lexing").frame.x - textOf("Uni").frame.x == 16
+    check textOf("Lexing").frame.x - textOf("Uni").frame.x == 20
     check textOf("Load factor").frame.x == textOf("Uni").frame.x
     pick("Uni")
     check ui.last.buttonWith("Lexing") == nil

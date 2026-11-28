@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Azoth is a Markdown notes app built on Limnen. Each note is a `.md` file in
-a folder that the user opens. `README.md` describes the behavior and the
-module layout.
+Azoth is a notes app with an e-reader, built on Limnen. Each note is a
+`.md` file, and each book an `.epub` file, in a folder that the user
+opens. `README.md` describes the behavior and the module layout.
 
 ## Commands
 
@@ -40,6 +40,8 @@ uses.
   never open a window.
 - Tests that touch the trash set `XDG_DATA_HOME` to a folder of their own.
 - The SQLite state of a test is `openState(":memory:")`.
-- The data that goes with a notes folder, such as the creation times and
-  the settings, is JSON in its `.azoth` folder, through `folderdata`. Only
-  the state of the device, the recent folders and the tabs, is in SQLite.
+- The data that goes with a notes folder, such as the creation times, the
+  settings and the data of the books, is JSON in its `.azoth` folder,
+  through `folderdata` and `bookdata`. Only the state of the device, the
+  recent folders and the tabs, is in SQLite.
+- The tests make their books with `tests/epub.nim`.

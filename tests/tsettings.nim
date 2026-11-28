@@ -16,9 +16,15 @@ suite "settings":
     check fresh.typeface == ""
     check fresh.showTitle
     check fresh.width == EditorWidth.Normal
+    check fresh.bookSize == BookSize.Medium
+    check fresh.bookWidth == BookWidth.Normal
+    check fresh.showHighlights
     let changed = EditorSettings(fontSize: 20, lineHeight: 2.25,
                                  typeface: "Georgia", showTitle: false,
-                                 width: EditorWidth.Wide)
+                                 width: EditorWidth.Wide,
+                                 bookSize: BookSize.Large,
+                                 bookWidth: BookWidth.Narrow,
+                                 showHighlights: false)
     saveSettings(dir, changed)
     check fileExists(dir / dataDir / "settings.json")
     check loadSettings(dir) == changed
@@ -26,7 +32,8 @@ suite "settings":
 
   test "a saved value that is not valid keeps the default":
     let saved = settingsOf(%*{"fontSize": 99, "lineHeight": "tall",
-                              "showTitle": "no", "width": "Huge"})
+                              "showTitle": "no", "width": "Huge",
+                              "bookSize": "Tiny", "showHighlights": 1})
     check saved == EditorSettings()
     createDir(dir / dataDir)
     writeFile(dir / dataDir / "settings.json", "{\"fontSize\": ")

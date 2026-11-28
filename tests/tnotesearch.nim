@@ -24,7 +24,7 @@ suite "search notes":
     var found: seq[CommandPalette]
     findAll(ui.last, found)
     for palette in found:
-      if palette.placeholder == "Search notes": return palette
+      if palette.placeholder == "Search notes and books": return palette
 
   test "Ctrl+O lists the notes with their folders, and Enter opens one":
     discard ui.ws.newFolder("", "Uni")
@@ -47,7 +47,7 @@ suite "search notes":
     openSearch()
     ui.typeText("zzz")
     ui.frame()
-    check ui.glyphRuns.anyIt(it.text == "No notes match")
+    check ui.glyphRuns.anyIt(it.text == "Nothing matches")
     ui.pressKey(Key.Escape)
     ui.frame()
     check search() == nil

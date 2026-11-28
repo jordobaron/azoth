@@ -10,6 +10,7 @@ proc fresh(): Workspace =
   seedNotes(dir)
   result = newWorkspace(openState(":memory:"))
   result.openFolder(dir)
+  result.openNewest()
 
 proc show(ws: Workspace, id: NoteId) =
   ## Puts the note on screen, as a frame of the app does.
@@ -17,16 +18,25 @@ proc show(ws: Workspace, id: NoteId) =
   ws.showCurrent()
 
 proc titles(ws: Workspace): seq[string] =
-  for id in ws.tabs: result.add ws.note(id).title
+  for tab in ws.tabs: result.add ws.note(tab.note).title
 
 suite "tabs":
   teardown:
     removeDir(dir)
 
-  test "the newest notes open in tabs":
-    let ws = fresh()
-    check ws.titles == @["Hash maps", "Load factor", "Reading list"]
-    check ws.note(ws.current).title == "Hash maps"
+  test "the first visit of a folder shows Home, without tabs":
+    removeDir(dir)
+    seedNotes(dir)
+    let ws = newWorkspace(openState(":memory:"))
+    ws.openFolder(dir)
+    check ws.tabs.len == 0
+    check ws.onScreen == homeTab
+    check ws.current == noNote
+    ws.open(ws.findKey("Load factor"))
+    check ws.titles == @["Load factor"]
+    ws.open(homeTab)
+    ws.open(ws.findKey("Hash maps"))
+    check ws.titles == @["Hash maps", "Load factor"]
 
   test "a note id is not a place in the list of notes":
     let ws = fresh()
@@ -64,10 +74,14 @@ suite "tabs":
     ws.cycle(1)
     check ws.current == noNote
 
-  test "cycle wraps at both ends":
+  test "cycle goes through Home, and wraps at both ends":
     let ws = fresh()
     ws.cycle(-1)
+    check ws.onScreen == homeTab
+    ws.cycle(-1)
     check ws.note(ws.current).title == "Reading list"
+    ws.cycle(1)
+    check ws.onScreen == homeTab
     ws.cycle(1)
     check ws.note(ws.current).title == "Hash maps"
 
@@ -132,7 +146,7 @@ suite "edits and saves":
     check fileExists(dir / "Untitled.md")
     check ws.focusOf(ws.current, title = true).serial > 0
     check ws.focusOf(ws.current, title = false).serial == 0
-    check ws.tabs.find(ws.current) == 1
+    check ws.tabs.find(noteTab(ws.current)) == 1
 
   test "a hidden title gives its focus to the start of the body":
     let ws = fresh()
@@ -271,6 +285,7 @@ suite "folders":
   test "the open folder and its tabs come back at the next start":
     let ws = newWorkspace(opened())
     ws.openFolder(dir)
+    ws.openNewest()
     check ws.titles == @["Hash maps", "Load factor", "Reading list"]
     ws.open(ws.findKey("Azoth"))
     ws.close(ws.findKey("Reading list"))
@@ -279,16 +294,20 @@ suite "folders":
     check again.dir == dir
     check again.titles == @["Hash maps", "Azoth", "Load factor"]
     check again.note(again.current).title == "Azoth"
+    again.open(homeTab)
+    again.saveDue()
+    check newWorkspace(opened()).onScreen == homeTab
 
   test "each folder keeps its own tabs, and a change saves first":
     let ws = newWorkspace(opened())
     ws.openFolder(dir)
+    ws.openNewest()
     ws.close(ws.findKey("Load factor"))
     ws.setBody(ws.current, "Changed")
     ws.openFolder(other / "")
     check readFile(dir / "Hash maps.md") == "Changed\n"
     check ws.dir == other
-    check ws.titles == @["New", "Old"]
+    check ws.titles.len == 0
     check ws.folders == @[other, dir]
     ws.openFolder(dir)
     check ws.titles == @["Hash maps", "Reading list"]
@@ -314,6 +333,8 @@ suite "folders":
   test "a renamed note keeps its tab":
     let ws = newWorkspace(opened())
     ws.openFolder(dir)
+    ws.openNewest()
+    ws.saveDue()
     ws.setTitle(ws.current, "Hashing")
     ws.saveDue()
     check newWorkspace(opened()).titles[0] == "Hash maps"
@@ -402,7 +423,7 @@ suite "reading notes":
     let copy = ws.findKey("Hash maps (conflict)")
     check copy != noNote
     check readFile(dir / "Hash maps (conflict).md") == "Mine\n"
-    check ws.tabs[1] == copy
+    check ws.tabs[1] == noteTab(copy)
 
   test "a failed save tries again twice, then the note shows the error":
     let ws = fresh()
@@ -520,7 +541,7 @@ suite "folders in the folder":
     check readFile(dir / "Archive" / "Load factor 2.md") == "Changed\n"
     check readFile(dir / "Archive" / "Load factor.md") == "Older\n"
     check ws.note(id).created == created
-    check id in ws.tabs
+    check noteTab(id) in ws.tabs
     ws.moveNote(id, "")
     check ws.note(id).key == "Load factor 2"
     ws.moveNote(id, "Missing")
@@ -542,7 +563,7 @@ suite "folders in the folder":
     check ws.note(id).path == dir / "School" / "Compilers" / "Lexing.md"
     check "School/Compilers" in ws.expanded
     check "Uni" notin ws.expanded
-    check id in ws.tabs
+    check noteTab(id) in ws.tabs
     check not ws.canMove("School", "School/Compilers")
     check not ws.canMove("School", "School")
     check not ws.canMove("School/Compilers", "School")
@@ -569,7 +590,7 @@ suite "folders in the folder":
     let again = newWorkspace(db)
     again.openFolder(dir)
     check again.note(again.current).key == "Lexing"
-    check again.findKey("Uni/Lexing") in again.tabs
+    check noteTab(again.findKey("Uni/Lexing")) in again.tabs
     check "Uni" notin again.expanded
 
   test "a deleted folder goes to the trash with its notes":
@@ -586,7 +607,7 @@ suite "folders in the folder":
       let trashed = trashHome / "Trash" / "files" / "Uni"
       check readFile(trashed / "Compilers" / "Lexing.md") == "Tokens\n"
     check not ws.hasNote(id)
-    check id notin ws.tabs
+    check noteTab(id) notin ws.tabs
     check ws.subfolders.len == 0
 
   test "a link finds the note in its own folder first, then near the top":

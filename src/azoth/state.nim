@@ -1,6 +1,6 @@
 ## The state of Azoth on this device between runs, in SQLite through the
 ## Debby ORM: the recent folders, and the open tabs of each folder. A note
-## goes by its key, its path from the folder without ".md", thus notes in
+## or a book goes by its key, its path from the folder, thus notes in
 ## different folders can have one title. An error in the database goes to
 ## stderr. Then the state does not persist, but the notes still work. The
 ## data that goes with a folder is in `folderdata`.
@@ -10,28 +10,41 @@ import debby/sqlite
 import ./log
 
 type
+  TabKind* = enum
+    ## What a tab shows. The names are the values in the database.
+    tkHome = "home"
+    tkNote = "note"
+    tkBook = "book"
+
   RecentFolder* = ref object
     id*: int
     path*: string
     openedAt*: float64 ## The Unix time of the last open.
-    currentNote*: string ## The key of the note on screen, or "".
+    currentNote*: string ## The key of the note or the book on screen, or "".
+    currentKind*: string ## The `TabKind` of the tab on screen.
 
   OpenTab* = ref object
     id*: int
     folderId*: int
     note*: string
-      ## The key of the note: its path from the folder, without ".md".
+      ## The key of the note or the book: its path from the folder, without
+      ## ".md" for a note.
+    kind*: string ## The `TabKind`.
     position*: int ## 0 is the tab at the left.
 
   State* = ref object
     db: Db
     ready: bool ## False when the database did not open.
 
-  SavedTabs* = tuple[notes: seq[string], current: string]
+  SavedTab* = tuple[kind: TabKind, key: string] ## Home has no key.
+  SavedTabs* = tuple[tabs: seq[SavedTab], current: SavedTab]
 
 const
   oldName = "Wyrd" ## The name of Azoth before its notes had books.
   logName* = "azoth.log"
+  schemaVersion = 1
+    ## Version 0 is the state of Wyrd, or a new file. Version 1 gives each
+    ## tab a kind, because a tab can show a book or Home.
 
 proc stateDir(name: string): string =
   ## Linux keeps the state of apps in the XDG state folder.
@@ -65,7 +78,25 @@ proc moveOldState*() =
 
 proc ensureTable[T: ref object](db: Db, t: typedesc[T]) =
   if not db.tableExists(T): db.createTable(T)
-  db.checkTable(T)
+
+proc version(db: Db): int = parseInt(db.query("PRAGMA user_version")[0][0])
+
+proc migrate(db: Db) =
+  ## Brings the tables to `schemaVersion`, one step at a time. A step adds
+  ## columns, and keeps the rows.
+  var version = db.version
+  if version > schemaVersion:
+    raise newException(DbError, "the state is from a later Azoth")
+  while version < schemaVersion:
+    db.withTransaction:
+      if version == 0 and db.tableExists(OpenTab):
+        # The tabs of Wyrd show notes.
+        db.query("ALTER TABLE open_tab ADD COLUMN kind TEXT NOT NULL " &
+                 "DEFAULT 'note'")
+        db.query("ALTER TABLE recent_folder ADD COLUMN current_kind TEXT " &
+                 "NOT NULL DEFAULT 'note'")
+      inc version
+      db.query("PRAGMA user_version = " & $version)
 
 proc openState*(path: string): State =
   ## Opens the database at `path` and makes its tables. ":memory:" keeps the
@@ -76,11 +107,14 @@ proc openState*(path: string): State =
     result.db = openDatabase(path)
     # The state is small and changes often. WAL makes each write cheap.
     result.db.query("PRAGMA journal_mode = WAL")
+    result.db.migrate()
     result.db.ensureTable(RecentFolder)
     result.db.ensureTable(OpenTab)
     result.db.createIndexIfNotExists(OpenTab, "folderId")
+    result.db.checkTable(RecentFolder)
+    result.db.checkTable(OpenTab)
     result.ready = true
-  except DbError, OSError, IOError:
+  except DbError, OSError, IOError, ValueError:
     fail("open the state in " & path)
 
 proc close*(s: State) =
@@ -129,6 +163,12 @@ proc forgetFolder*(s: State, path: string) =
   except DbError:
     fail("forget a folder")
 
+func savedTab(kind, key: string): SavedTab =
+  ## A tab without a key, as the current tab of a folder of Wyrd without
+  ## notes, is Home.
+  result = (parseEnum[TabKind](kind, tkNote), key)
+  if key.len == 0: result = (tkHome, "")
+
 proc savedTabs*(s: State, path: string): Option[SavedTabs] =
   ## The tabs of the folder at its last save. Gives none for a folder that
   ## was never open.
@@ -136,10 +176,10 @@ proc savedTabs*(s: State, path: string): Option[SavedTabs] =
   try:
     let folder = s.folderOf(path)
     if folder.isNil: return
-    var tabs: SavedTabs = (@[], folder.currentNote)
+    var tabs: SavedTabs = (@[], folder.currentKind.savedTab(folder.currentNote))
     for tab in s.db.query(OpenTab, "SELECT * FROM open_tab " &
                           "WHERE folder_id = ? ORDER BY position", folder.id):
-      tabs.notes.add tab.note
+      tabs.tabs.add tab.kind.savedTab(tab.note)
     result = some(tabs)
   except DbError:
     fail("read the open tabs")
@@ -152,9 +192,11 @@ proc saveTabs*(s: State, path: string, tabs: SavedTabs) =
     if folder.isNil: return
     s.db.withTransaction:
       s.db.query("DELETE FROM open_tab WHERE folder_id = ?", folder.id)
-      for i, note in tabs.notes:
-        s.db.insert(OpenTab(folderId: folder.id, note: note, position: i))
-      folder.currentNote = tabs.current
+      for i, tab in tabs.tabs:
+        s.db.insert(OpenTab(folderId: folder.id, note: tab.key,
+                            kind: $tab.kind, position: i))
+      folder.currentNote = tabs.current.key
+      folder.currentKind = $tabs.current.kind
       s.db.update(folder)
   except DbError:
     fail("save the open tabs")

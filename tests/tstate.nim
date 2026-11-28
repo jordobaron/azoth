@@ -1,4 +1,5 @@
 import std/[options, os, unittest]
+import debby/sqlite
 import azoth/state
 
 suite "state":
@@ -10,27 +11,54 @@ suite "state":
     s.touchFolder("/a", now = 3)
     check s.recentFolders == @["/a", "/b"]
 
-  test "each folder keeps its tabs and its current note":
+  let home: SavedTab = (tkHome, "")
+  let none: seq[SavedTab] = @[]
+
+  test "each folder keeps its tabs and its current tab":
     let s = openState(":memory:")
     check s.savedTabs("/a").isNone
     s.touchFolder("/a")
     s.touchFolder("/b")
-    check s.savedTabs("/a") == some((newSeq[string](), ""))
-    s.saveTabs("/a", (@["One", "Two", "Three"], "Two"))
-    s.saveTabs("/b", (@["Other"], "Other"))
-    s.saveTabs("/a", (@["Three", "One"], "One"))
-    check s.savedTabs("/a") == some((@["Three", "One"], "One"))
-    check s.savedTabs("/b") == some((@["Other"], "Other"))
+    check s.savedTabs("/a") == some((none, home))
+    let one = (tkNote, "One")
+    let two = (tkBook, "Two.epub")
+    s.saveTabs("/a", (@[one, two, (tkNote, "Three")], two))
+    s.saveTabs("/b", (@[(tkNote, "Other")], home))
+    s.saveTabs("/a", (@[two, one], one))
+    check s.savedTabs("/a") == some((@[two, one], one))
+    check s.savedTabs("/b") == some((@[(tkNote, "Other")], home))
 
   test "a forgotten folder loses its tabs":
     let s = openState(":memory:")
     s.touchFolder("/a")
-    s.saveTabs("/a", (@["One"], "One"))
+    s.saveTabs("/a", (@[(tkNote, "One")], (tkNote, "One")))
     s.forgetFolder("/a")
     check s.recentFolders.len == 0
     check s.savedTabs("/a").isNone
     s.touchFolder("/a")
-    check s.savedTabs("/a") == some((newSeq[string](), ""))
+    check s.savedTabs("/a") == some((none, home))
+
+  test "the tabs of Wyrd show notes":
+    let file = getTempDir() / "azoth-tstate-wyrd" / "state.db"
+    removeDir(file.parentDir)
+    createDir(file.parentDir)
+    let db = openDatabase(file)
+    db.query("CREATE TABLE recent_folder (id INTEGER PRIMARY KEY, " &
+             "path TEXT NOT NULL, opened_at REAL NOT NULL, " &
+             "current_note TEXT NOT NULL)")
+    db.query("CREATE TABLE open_tab (id INTEGER PRIMARY KEY, " &
+             "folder_id INTEGER NOT NULL, note TEXT NOT NULL, " &
+             "position INTEGER NOT NULL)")
+    db.query("INSERT INTO recent_folder VALUES (1, '/a', 5, 'Two')")
+    db.query("INSERT INTO open_tab VALUES (1, 1, 'One', 0)")
+    db.query("INSERT INTO open_tab VALUES (2, 1, 'Two', 1)")
+    db.close()
+    let s = openState(file)
+    check s.recentFolders == @["/a"]
+    check s.savedTabs("/a") == some((@[(tkNote, "One"), (tkNote, "Two")],
+                                     (tkNote, "Two")))
+    s.close()
+    removeDir(file.parentDir)
 
   test "the state lasts in its file":
     let file = getTempDir() / "azoth-tstate" / "state.db"

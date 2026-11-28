@@ -18,11 +18,14 @@ type
   SidebarView* = ref object
     recentsOpen*: bool ## True while the recent folders show.
     hoveredRecent*: string ## The recent folder under the pointer.
+    newOpen*: bool ## True while the menu of the "+" button shows.
     menuNote*: NoteId ## The note with an open context menu.
+    menuBook*: BookId ## The book with an open context menu.
     menuFolder*: Option[string]
       ## The folder with an open context menu. "" is the blank list.
     menuAt*: Vec2 ## The place of the context menu.
     renaming*: NoteId ## The note whose title is an input.
+    renamingBook*: BookId ## The book whose title is an input.
     renamingFolder*: string ## The folder whose name is an input.
     creatingIn*: Option[string] ## The folder that gets a new folder.
     draft*: string ## The text of the input.
@@ -31,6 +34,7 @@ type
       ## The selection counts only while the open note is in it.
     deleting*: seq[NoteId] ## The notes that wait for a confirmation.
     deletingFolder*: string ## The folder that waits for a confirmation.
+    deletingBook*: BookId ## The book that waits for a confirmation.
     dropOver*: Option[string] ## The folder under a drag. "" is the top.
     hoveredFooter*: string
       ## The button of the footer under the pointer: "folder", "settings"
@@ -84,13 +88,23 @@ type
     exported*: string ## Where Export logs put the log, or "".
     exportError*: string ## Why Export logs failed, or "".
 
+  Panel* {.pure.} = enum
+    ## The panel beside a book, or none.
+    None, Contents, Notes, Display
+
   View* = ref object
     paletteOpen*: bool
     searchOpen*: bool ## True while "Search notes" shows.
     sidebarOpen*: bool
     sidebar*: SidebarView
     settings*: SettingsView
-    hoveredTab*: NoteId ## The note whose tab is under the pointer.
+    hoveredTab*: string ## The key of the tab under the pointer, or "".
+    panel*: Panel = Panel.Notes ## The panel beside the book on screen.
+    hoveredRail*: string ## The key of the rail toggle under the pointer.
+    menuMark*: int = -1
+      ## The highlight of the book on screen with an open context menu, or
+      ## -1.
+    markMenuAt*: Vec2 ## The place of that menu.
     drawing*: DrawingEdit ## The drawing in edit, or nil.
     links*: LinkList
     body*: tuple[id: NoteId, area: TextArea]
@@ -99,6 +113,8 @@ type
       ## buffer, thus it is one undo step.
 
 proc newView*(): View =
-  View(sidebarOpen: true, hoveredTab: noNote, body: (noNote, nil),
+  View(sidebarOpen: true, body: (noNote, nil),
        settings: SettingsView(),
-       sidebar: SidebarView(menuNote: noNote, renaming: noNote))
+       sidebar: SidebarView(menuNote: noNote, renaming: noNote,
+                            menuBook: noBook, renamingBook: noBook,
+                            deletingBook: noBook))

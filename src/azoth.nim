@@ -1,9 +1,10 @@
-## Azoth: Markdown notes with links between them. The notes are the `.md`
-## files in a folder that the user opens.
+## Azoth: Markdown notes with links between them, and the books that they
+## are about. The notes are the `.md` files in a folder that the user opens,
+## and the books are the `.epub` files in it.
 
 import std/options
 import limnen
-import azoth/[attachments, drawingeditor, editor, icons, notesearch,
+import azoth/[drawingeditor, editor, home, icons, library, notesearch, reader,
             settingsdialog, sidebar, store, tabbar, theme, workspace]
 
 const devBuild = defined(dev)
@@ -15,7 +16,8 @@ proc commandsFor*(ws: Workspace): seq[Command] = @[
     ws.view.searchOpen = false
     ws.view.paletteOpen = true),
           shortcut"Mod+K"),
-  command("Search notes", proc () = ws.openNoteSearch(), shortcut"Mod+O"),
+  command("Search notes and books", proc () = ws.openNoteSearch(),
+          shortcut"Mod+O"),
   command("Toggle sidebar", (proc () =
     ws.view.sidebarOpen = not ws.view.sidebarOpen),
           shortcut"Mod+Shift+B"),
@@ -32,30 +34,19 @@ proc commandsFor*(ws: Workspace): seq[Command] = @[
     if ws.current != noNote: ws.askDelete(ws.current)),
   command("New drawing", proc () = ws.newDrawing(), shortcut"Mod+Shift+D"),
   command("Insert link", proc () = ws.insertLink(), shortcut"Mod+L"),
-  command("Close tab", proc () = ws.close(ws.current), shortcut"Mod+W"),
+  command("Close tab", proc () = ws.close(ws.onScreen), shortcut"Mod+W"),
   command("Next tab", proc () = ws.cycle(1), shortcut"Ctrl+Tab",
           repeat = true),
   command("Previous tab", proc () = ws.cycle(-1), shortcut"Ctrl+Shift+Tab",
           repeat = true)]
 
-proc EmptyPage(ws: Workspace): Widget =
-  ## Without a folder, the button opens one. Else it makes a note.
-  let folder = ws.dir.len > 0
-  let action = if folder: (proc () = ws.newNote())
-               else: (proc () = ws.openFolderDialog())
+proc NoFolder(ws: Workspace): Widget =
+  ## The button opens a folder of notes.
   gui:
     Column(grow = 1, align = Center, justify = Center, gap = 16):
-      Text(text = (if folder: "No note open" else: "No folder open"),
-           size = 15, color = inkFaint)
-      Button(onClick = action,
-             height = 34, padding = insets(0, 14), gap = 6, radius = 8,
-             background = surface1, hoverBackground = surface6,
-             pressBackground = surface1, borderWidth = 1,
-             borderColor = lineRaised):
-        Icon((if folder: IconName.Plus else: IconName.Folder), 14, ink,
-             stroke = 2)
-        Text(text = (if folder: "New note" else: "Open folder…"), size = 13,
-             weight = FontWeight.Medium, color = ink)
+      Text(text = "No folder open", size = 15, color = inkFaint)
+      PageButton(IconName.Folder, "Open folder…",
+                 proc () = ws.openFolderDialog())
 
 proc app*(ws: Workspace, commands: seq[Command]): Widget =
   ws.saveDue()
@@ -65,7 +56,7 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
            background = bgBase,
            textFont = sansFont, textColor = ink, commands = commands,
            onDrop = (proc (paths: seq[string], pos: Option[Vec2]) =
-             ws.appendDropped(paths))):
+             ws.dropFiles(paths))):
       if ws.view.paletteOpen:
         CommandPalette(commands = commands,
                        onClose = proc () = ws.view.paletteOpen = false)
@@ -82,14 +73,20 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
           Box(width = 1, shrink = 0, background = lineEdge)
           Column(grow = 1):
             TabBar(ws)
-            if ws.current == noNote:
-              EmptyPage(ws)
-            else:
+            if ws.dir.len == 0:
+              NoFolder(ws)
+            elif ws.currentBook != noBook:
+              BookPage(ws, ws.currentBook)
+            elif ws.current != noNote:
               ScrollView(grow = 1, pastEnd = 0.5):
                 Column(width = percent(100), maxWidth = ws.settings.textWidth,
                        alignSelf = Center, grow = 1,
                        padding = insets(72, 48, 0, 48)):
                   NoteEditor(ws, ws.note(ws.current))
+            else:
+              HomePage(ws)
+          if ws.currentBook != noBook:
+            BookTools(ws, ws.currentBook)
         when devBuild:
           # The monitor takes no input, so clicks go to the app below it.
           Column(align = End, justify = End, padding = 16):

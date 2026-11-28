@@ -1,6 +1,7 @@
 # Azoth
 
-Markdown notes with links between them, built on Limnen.
+Markdown notes with links between them, and the books that they are about,
+in one library. Built on Limnen.
 
 Each note is a `.md` file in a folder, or in a folder inside it, and the
 file name is its title. A note saves one second after the last edit, when
@@ -19,25 +20,33 @@ the sidebar lists the recent folders, and "Open folder…" shows the folder
 dialog of the system, as "Open folder" in the command palette does. Each
 folder keeps its own tabs.
 
-Ctrl+O opens "Search notes", a list in the look of the command palette.
-Type a part of a title to find a note, and Enter or a click opens it. The
-notes changed last come first, each with its folder after its title.
+The first tab is Home, which has no close button. The first visit of a
+folder shows Home, and so does the close of the last tab.
 
-The sidebar shows the folders and the notes as a tree. In each folder, the
-folders come first, by name, and then the notes, the newest first by the
-time they came into being. An edit or a rename does not move a note. A
-click on a folder shows or hides its contents. Hidden folders, such as
-`.git`, and the `attachments` folder at the top do not show. In a search,
-the sidebar lists the matching notes of all folders, each with its folder.
+Ctrl+O opens "Search notes and books", a list in the look of the command
+palette. Type a part of a title to find a note or a book, and Enter or a
+click opens it. The notes changed last come first, then the books by
+title, each with its folder after its title.
 
-The two buttons beside the search field make a note and a folder at the
-top. A new folder asks for its name in the tree: Enter or a click
-elsewhere makes it, and Escape stops. A right click on a folder, on a
-note or on the blank list opens a menu with "New note" and "New folder",
-which make them in that folder. The menu of a folder can also rename it,
-or move it to the trash with its notes after a confirmation.
+The sidebar shows the folders, the notes and the books as a tree. In each
+folder, the folders come first, by name, and then the notes and the
+books, the newest first by the time they came into being. An edit or a
+rename does not move a note. A click on a folder shows or hides its
+contents, and the folder shows the count of the notes and books in it.
+Hidden folders, such as `.git`, and the `attachments` folder at the top
+do not show. In a search, the sidebar lists the matching notes and books
+of all folders, each with its folder. A book matches by its title or by
+its author too.
 
-Drag a note or a folder onto a folder to move it there, or onto the blank
+The "+" button beside the search field opens a menu: "New note", "New
+folder", and "Add books…". A new folder asks for its name in the tree:
+Enter or a click elsewhere makes it, and Escape stops. A right click on a
+folder, on a note, on a book or on the blank list opens a menu with "New
+note", "New folder" and "Add books…", which make them in that folder. The
+menu of a folder can also rename it, or move it to the trash with its
+notes and books after a confirmation.
+
+Drag a note, a book or a folder onto a folder to move it there, or onto the blank
 list to move it to the top. The folder under the pointer shows a gilt
 tint when the drop can go there. A folder cannot go into itself. A note
 or a folder that meets one with the same name gets a number, as "Title
@@ -63,6 +72,12 @@ so a sync tool copies it with the notes:
   that Azoth sees for the first time, it is the earlier of the birth time of
   the file and its last change.
 * `.azoth/settings.json` has the settings of the folder.
+* `.azoth/books/<hash>.json` has the data of a book: its place, its page
+  count and its highlights, with the title and the author of the book. The
+  hash is the FNV-1a of the bytes of the book, and the file keeps the path
+  of the book too. A book that moved outside Azoth finds its data again by
+  its hash when it opens. A highlight keeps its words, thus it finds its
+  place again when a later Limnen lays out the text in other bytes.
 
 Each device keeps the recent folders and the tabs of each folder in SQLite,
 through the [Debby](https://github.com/treeform/debby) ORM, in
@@ -74,6 +89,38 @@ Windows, Debby needs `sqlite3_64.dll` next to the program.
 Azoth was called Wyrd. Its first start moves the state of Wyrd into the
 state folder of Azoth, and a notes folder with a `.wyrd` folder gets it as
 `.azoth` when it opens.
+
+## Books
+
+A book is an EPUB file in the notes folder, beside the notes. "Add
+books…" shows the file dialog of the system, and a drop of EPUB files on
+the window, on a folder of the tree or on a note adds them too. Azoth
+copies each one into the folder, under the title of the book, and the
+original stays where it was. A line under the search field tells what
+the add did: "Added Moby-Dick", "Moby-Dick is in your library" for a book
+whose bytes are in the folder already, or why a file did not add. Azoth
+reads EPUB books only.
+
+A click on a book opens it in a tab, at its place. The arrows of the
+footer, the arrow keys and the wheel turn the pages. The footer shows the
+chapter, the page of the count, as "p. 3 of 724 · 4%", and a gilt bar.
+The rail at the right opens a panel, and a second click closes it:
+
+* Contents: the entries of the book, with their pages. A number at the
+  start of an entry, as in "1. Loomings" or "I: Loomings", shows in a
+  column of its own. The entry of the place is marked, and a click goes
+  there.
+* Notes: the highlights of the book, each with its quote, its chapter and
+  its page. Select text in the book, and the menu above the selection
+  highlights it or copies it. A click on a quote goes to its page, and a
+  right click deletes the highlight.
+* Display: the size and the width of the text of the books, and whether
+  the highlights show. The notes folder keeps them, for all of its books.
+
+A book renames, moves and goes to the trash as a note does. Its data
+stays in the folder after a delete, thus a book that comes back from the
+trash has its place and its highlights again. The last page marks a book
+as finished. A book that does not open shows why in its tab.
 
 ## Settings
 
@@ -292,10 +339,18 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   holds it, thus no module keeps state of its own.
 - `src/azoth/attachments.nim`: the pictures of the notes, and the files and
   links that the user drops or pastes.
-- `src/azoth/store.nim`: the note files and their folders: list, load,
-  save, rename.
-- `src/azoth/state.nim`: the recent folders, the tabs, the creation times
-  of the notes and the settings, in SQLite.
+- `src/azoth/store.nim`: the note files, the book files and their folders:
+  list, load, save, rename.
+- `src/azoth/state.nim`: the recent folders and the tabs, in SQLite, with
+  the version of its tables.
+- `src/azoth/bookdata.nim`: the data of each book, in JSON in the folder.
+- `src/azoth/library.nim`: add, rename, move and delete books.
+- `src/azoth/reading.nim`: the readers of the open books, their places
+  and their highlights.
+- `src/azoth/reader.nim`: a book as a page: the pages, the footer, the
+  panels and the rail.
+- `src/azoth/covers.nim`: the typographic covers of the books.
+- `src/azoth/home.nim`: the Home page.
 - `src/azoth/settings.nim`: the settings of the editor, and how they load
   and save.
 - `src/azoth/settingsdialog.nim`: the settings modal and the version.
@@ -304,8 +359,8 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   that style it in the editor.
 - `src/azoth/notelinks.nim`: Markdown links between notes: the target of a
   note, the note of a target, and the notes that a search finds.
-- `src/azoth/notesearch.nim`: "Search notes", a command palette of the
-  notes.
+- `src/azoth/notesearch.nim`: "Search notes and books", a command palette
+  of the notes and the books.
 - `src/azoth/textedits.nim`: the edits of Enter, Tab, the format shortcuts,
   the line moves, links and the shortcuts of Markdown, such as `[]`.
 - `src/azoth/drawings.nim` and `src/azoth/drawingeditor.nim`: drawings in
@@ -314,12 +369,13 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   with, in `azoth.log`, and exports that file.
 - `src/azoth/editor.nim`: a note as a page: the title and one text area with
   marks.
-- `src/azoth/tabbar.nim`: the tabs.
+- `src/azoth/tabbar.nim`: the tabs: Home, the notes and the books.
 - `src/azoth/sidebar.nim`: the sidebar components: the tree, its menus and
   its drags.
 - `src/azoth/theme.nim`: the colors and fonts of the Azoth design.
 - `src/azoth/icons.nim`: the Azoth icons.
 - `tests/samples.nim`: the sample notes that the tests use.
+- `tests/epub.nim`: small EPUB books for the tests.
 - `assets/`: the fonts (OFL), and two parts of February from the Très
   Riches Heures of the Duke of Berry by the Limbourg brothers. The top and
   the bottom of the sidebar show them in halftone dots, which Limnen makes

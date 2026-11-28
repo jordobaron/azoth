@@ -14,6 +14,7 @@ proc fresh(): Workspace =
   writeFile(dir / "Graphs" / "Search" / "Breadth first.md", "Queues.")
   result = newWorkspace(openState(":memory:"))
   result.openFolder(dir)
+  result.openNewest()
 
 proc named(ws: Workspace, key: string): Note = ws.note(ws.findKey(key))
 

@@ -1,0 +1,194 @@
+import std/[os, sequtils, strutils, tables, unittest]
+import limnen
+import limnen/books except fail
+import azoth/[bookdata, library, reader, reading, settings, store,
+              workspace]
+import ./[epub, ui]
+
+let dir = getTempDir() / "azoth-treader"
+let source = getTempDir() / "azoth-treader-source"
+
+suite "reader page":
+  var ui: Ui
+  var id: BookId
+
+  proc reader(): BookReader = ui.ws.readers[id]
+  proc texts(): seq[string] = ui.glyphRuns.mapIt(it.text)
+  proc data(): BookData = ui.ws.book(id).data
+
+  proc click(label: string) =
+    ui.click(ui.last.buttonWith(label).frame.center)
+    ui.frame()
+
+  proc press(key: string) =
+    ui.click(ui.last.withKey(key).frame.center)
+    ui.frame()
+
+  setup:
+    removeDir(source)
+    ui = newUi(dir)
+    ui.ws.addBooks([writeEpub(source, "The Voyage", "Ann Reed",
+                              chapters = 3, paragraphs = 30)])
+    id = ui.ws.books[0].id
+    ui.ws.openBook(id)
+    ui.frame()
+    ui.frame()
+  teardown:
+    removeDir(dir)
+    removeDir(source)
+
+  test "a book opens in a tab at its first page, with notes and the rail":
+    check ui.ws.onScreen == bookTab(id)
+    check data().openedAt > 0
+    check ui.last.withKey("pages:" & $id) != nil
+    check ui.last.withKey("tab:book:" & $id) != nil
+    for label in ["Home", "The Voyage", "Notes", "Contents", "Display",
+                  "Select text in the book to highlight it."]:
+      check label in texts()
+    check reader().atStart
+    check reader().pageInfo.known
+    check "p. 1 of " & $reader().pageInfo.total & " · 0%" in texts()
+
+  test "the arrows of the footer turn pages and keep the place":
+    press("next page")
+    check not reader().atStart
+    check data().offset > 0
+    check readBookData(dir)[0].offset == data().offset
+    check data().page == 2
+    # The button leaves the focus on the pages.
+    ui.pressKey(Key.Right)
+    ui.frame()
+    check reader().pageInfo.page == 3
+    for _ in 0 ..< 2: press("previous page")
+    check reader().atStart
+
+  test "the contents number their entries and go to them":
+    press("rail:Contents")
+    for label in ["1", "2", "3", "Chapter 1", "Chapter 3"]:
+      check label in texts()
+    click("Chapter 3")
+    check reader().position.section == 2
+    check data().chapter == "3. Chapter 3"
+
+  test "a new run opens the tab of the book at its place":
+    press("rail:Contents")
+    click("Chapter 3")
+    ui.ws.saveDue()
+    let again = newWorkspace(ui.ws.state)
+    check again.onScreen == bookTab(again.books[0].id)
+    check again.readerOf(again.books[0].id).position.section == 2
+
+  test "the last page marks the book finished":
+    press("rail:Contents")
+    click("Chapter 3")
+    for _ in 0 ..< 20:
+      if reader().atEnd: break
+      ui.pressKey(Key.Right)
+      ui.frame()
+    check reader().atEnd
+    check data().finishedAt > 0
+
+  test "a highlight keeps the selected words, and its menu deletes it":
+    let words = "The sea was calm"
+    let at = reader().textOf(BookRange(section: 0, first: 0,
+                                       stop: high(int))).find(words)
+    reader().selection = BookRange(section: 0, first: at,
+                                   stop: at + words.len)
+    ui.frame()
+    check ui.last.withKey("selection") != nil
+    click("Highlight")
+    check ui.ws.view.panel == Panel.Notes
+    check data().highlights.mapIt(it.words) == @[words]
+    check data().highlights[0].chapter == "1. Chapter 1"
+    check readBookData(dir)[0].highlights.len == 1
+    check reader().highlights.len == 1
+    check reader().selection.first == reader().selection.stop
+    check words in texts()
+    check "Ch. 1 · p. 1" in texts()
+    ui.rightClick(ui.last.withKey("mark:0").children[0].frame.center)
+    ui.frame()
+    click("Delete highlight")
+    check data().highlights.len == 0
+    check reader().highlights.len == 0
+
+  test "a highlight finds its words when the bytes of its section moved":
+    let words = "chapter 1, paragraph 2."
+    let text = reader().textOf(BookRange(section: 0, first: 0,
+                                         stop: high(int)))
+    let at = text.find(words)
+    ui.ws.book(id).data.highlights.add Highlight(
+      section: reader().book.sections[0].href, first: at + 5,
+      stop: at + 5 + words.len, words: words)
+    ui.ws.saveData(id)
+    ui.ws.close(bookTab(id))
+    ui.ws.openBook(id)
+    ui.frame()
+    let moved = data().highlights[0]
+    check (moved.first, moved.stop) == (at, at + words.len)
+    check readBookData(dir)[0].highlights[0].first == at
+
+  test "the display settings apply to the open book, and persist":
+    proc pageText(): seq[float32] =
+      ## The sizes of the text on the pages.
+      ui.glyphRuns.filterIt(it.text.startsWith("The Voyage, chapter")).mapIt(
+        it.size)
+    check pageText().allIt(it == 17)
+    press("rail:Display")
+    click("Large")
+    check reader().settings.size == 19
+    check pageText().len > 0
+    check pageText().allIt(it == 19)
+    check loadSettings(dir).bookSize == BookSize.Large
+    reader().highlights = @[BookRange(section: 0, first: 0, stop: 4)]
+    press("switch")
+    check not ui.ws.settings.showHighlights
+    check reader().highlights.len == 0
+    check not loadSettings(dir).showHighlights
+
+  test "a second click on a rail toggle closes its panel":
+    press("rail:Notes")
+    check ui.ws.view.panel == Panel.None
+    check ui.last.withKey("panel") == nil
+    press("rail:Notes")
+    check ui.last.withKey("panel") != nil
+
+  test "closing the tab on screen shows the next tab, else Home":
+    ui.ws.open(homeTab)
+    ui.ws.open(ui.ws.findKey("Load factor"))
+    ui.ws.openBook(id)
+    ui.frame()
+    ui.click(ui.last.withKey("tab:book:" & $id).children[^1].frame.center)
+    ui.frame()
+    check ui.ws.note(ui.ws.current).title == "Load factor"
+    check id notin ui.ws.readers
+    for _ in 0 ..< 3: ui.ws.close(ui.ws.onScreen)
+    check ui.ws.onScreen == homeTab
+
+  test "a book whose file is broken tells so":
+    ui.ws.close(bookTab(id))
+    writeFile(ui.ws.book(id).path, "\0\1\2")
+    ui.ws.openBook(id)
+    ui.frame()
+    check "Azoth cannot open this book" in texts()
+
+  test "a book moved outside Azoth finds its data when it opens":
+    press("next page")
+    let offset = data().offset
+    ui.ws.close(bookTab(id))
+    moveFile(dir / "The Voyage.epub", dir / "Voyage.epub")
+    let again = newWorkspace(ui.ws.state)
+    let moved = again.books[0].id
+    check again.book(moved).data.hash.len == 0
+    again.openBook(moved)
+    check again.book(moved).data.offset == offset
+    check again.loose.len == 0
+    check readBookData(dir)[0].path == "Voyage.epub"
+
+  test "a place shows the number of its chapter and its page":
+    check Highlight(chapter: "1. Loomings").placeLabel(3) == "Ch. 1 · p. 3"
+    check Highlight(chapter: "Chapter 12: Moby Dick").placeLabel(0) ==
+      "Ch. 12"
+    check Highlight(chapter: "Etymology").placeLabel(2) == "Etymology · p. 2"
+    check numbered("Loomings") == ("", "Loomings")
+    check numbered("XIV: The Nantucket") == ("14", "The Nantucket")
+    check numbered("I went to sea") == ("", "I went to sea")

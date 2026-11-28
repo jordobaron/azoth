@@ -1,8 +1,8 @@
 ## Sample notes for the tests, from the design. `seedNotes` writes them
 ## into a folder.
 
-import std/[os, strutils, times]
-import azoth/markup
+import std/[algorithm, os, strutils, times]
+import azoth/[markup, store, workspace]
 
 type
   SampleNote* = tuple
@@ -124,3 +124,11 @@ proc seedNotes*(dir: string) =
     # a minute old, thus a note of a test is newer on a coarse clock too.
     let age = initDuration(days = sample.daysAgo, minutes = i + 1)
     setLastModificationTime(path, now - age)
+
+proc openNewest*(ws: Workspace, count = 3) =
+  ## Opens the newest notes in tabs, with the newest on screen, as the tests
+  ## of a note start.
+  let newest = ws.notes.sortedByIt(-it.modified.toUnixFloat)
+  for note in newest[0 ..< min(count, newest.len)].reversed:
+    ws.open(homeTab)
+    ws.open(note.id)

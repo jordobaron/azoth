@@ -28,6 +28,7 @@ proc newUi*(dir: string): Ui =
   seedNotes(dir)
   let ws = newWorkspace(openState(":memory:"))
   ws.openFolder(dir)
+  ws.openNewest()
   let commands = commandsFor(ws)
   let ui = Ui(ws: ws, size: (1280, 820),
               view: proc (): Widget = app(ws, commands))

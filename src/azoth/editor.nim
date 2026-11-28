@@ -1,10 +1,10 @@
 ## The page of a note: its title, then its Markdown body in one text area.
 ## Marks style the Markdown and hide its markup away from the caret.
 
-import std/[browsers, options, os, parseutils, strutils]
+import std/[browsers, options, os, parseutils, sequtils, strutils]
 import limnen
 import limnen/core/imageloader
-import ./[attachments, drawingeditor, drawings, icons, log, markup,
+import ./[attachments, drawingeditor, drawings, icons, library, log, markup,
           notelinks, store, textedits, theme, workspace]
 
 const titleSize = 30'f32 ## At the body size of the design.
@@ -285,7 +285,9 @@ proc dropPictures(ws: Workspace, id: NoteId,
     let b = area.buffer
     let at = if pos.isSome and pos.get in area.frame: area.indexAt(pos.get)
              else: b.caret
-    let lines = ws.dropLines(paths)
+    let books = paths.filterIt(it.isBookFile and fileExists(it))
+    if books.len > 0: ws.addBooks(books, ws.note(id).folder)
+    let lines = ws.dropLines(paths.filterIt(it notin books))
     if lines.len == 0: return
     ws.insertLines(id, b, lines, at)
     ws.focusBody(id, b.caret)
