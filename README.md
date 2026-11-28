@@ -117,7 +117,8 @@ reads EPUB books only.
 A click on a book opens it in a tab, at its place. The arrows of the
 footer, the arrow keys and the wheel turn the pages. The footer shows the
 chapter, the page of the count, as "p. 3 of 724 · 4%", and a gilt bar.
-The rail at the right opens a panel, and a second click closes it:
+A book opens with no panel. The rail at the right opens one, and a
+second click closes it:
 
 * Contents: the entries of the book, with their pages. A number at the
   start of an entry, as in "1. Loomings" or "I: Loomings", shows in a

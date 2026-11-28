@@ -99,7 +99,7 @@ type
     sidebar*: SidebarView
     settings*: SettingsView
     hoveredTab*: string ## The key of the tab under the pointer, or "".
-    panel*: Panel = Panel.Notes ## The panel beside the book on screen.
+    panel*: Panel ## The panel beside the book on screen, none at the start.
     hoveredRail*: string ## The key of the rail toggle under the pointer.
     menuMark*: int = -1
       ## The highlight of the book on screen with an open context menu, or

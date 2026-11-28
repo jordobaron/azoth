@@ -37,14 +37,15 @@ suite "reader page":
     removeDir(dir)
     removeDir(source)
 
-  test "a book opens in a tab at its first page, with notes and the rail":
+  test "a book opens in a tab at its first page, with the rail and no panel":
     check ui.ws.onScreen == bookTab(id)
     check data().openedAt > 0
     check ui.last.withKey("pages:" & $id) != nil
     check ui.last.withKey("tab:book:" & $id) != nil
-    for label in ["The Voyage", "Notes", "Contents", "Display",
-                  "Select text in the book to highlight it."]:
+    for label in ["The Voyage", "Notes", "Contents", "Display"]:
       check label in texts()
+    check ui.ws.view.panel == Panel.None
+    check ui.last.withKey("panel") == nil
     check reader().atStart
     check reader().pageInfo.known
     check "p. 1 of " & $reader().pageInfo.total & " · 0%" in texts()
@@ -147,10 +148,11 @@ suite "reader page":
 
   test "a second click on a rail toggle closes its panel":
     press("rail:Notes")
+    check ui.ws.view.panel == Panel.Notes
+    check "Select text in the book to highlight it." in texts()
+    press("rail:Notes")
     check ui.ws.view.panel == Panel.None
     check ui.last.withKey("panel") == nil
-    press("rail:Notes")
-    check ui.last.withKey("panel") != nil
 
   test "closing the tab on screen shows the next tab, else a Home tab":
     ui.ws.open(ui.ws.findKey("Load factor"))
@@ -170,6 +172,7 @@ suite "reader page":
     proc pages(): Rect = ui.last.withKey("pages:" & $id).frame
     ui.ws.close(bookTab(id))
     ui.size = (860, 820)
+    ui.ws.view.panel = Panel.Notes
     ui.ws.openBook(id)
     ui.frame()
     check "0%" in texts()
