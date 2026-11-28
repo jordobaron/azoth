@@ -7,24 +7,30 @@ import ./[attachments, store, workspace]
 
 const noteExt = ".md"
 
-func partsOf(folder: string): seq[string] =
+func partsOf*(folder: string): seq[string] =
   if folder.len == 0: @[] else: folder.split('/')
+
+func fileTarget*(here, folder, file: string): string =
+  ## The target of a link from a note in the folder `here` to `file` in
+  ## `folder`.
+  let source = here.partsOf
+  let there = folder.partsOf
+  var common = 0
+  while common < min(source.len, there.len) and
+      source[common] == there[common]:
+    inc common
+  var parts: seq[string]
+  for _ in common ..< source.len: parts.add ".."
+  parts.add there[common .. ^1]
+  parts.add file
+  # A "#" in a name would start the part of the target after the file.
+  linkTarget(parts.join("/")).replace("#", "%23")
 
 func noteTarget*(source, note: Note): string =
   ## The target of a link from `source` to `note`.
-  let here = source.folder.partsOf
-  let there = note.folder.partsOf
-  var common = 0
-  while common < min(here.len, there.len) and here[common] == there[common]:
-    inc common
-  var parts: seq[string]
-  for _ in common ..< here.len: parts.add ".."
-  parts.add there[common .. ^1]
-  parts.add note.title & noteExt
-  # A "#" in a title would start the part of the target after the file.
-  linkTarget(parts.join("/")).replace("#", "%23")
+  fileTarget(source.folder, note.folder, note.title & noteExt)
 
-func resolved(parts: seq[string]): seq[string] =
+func resolved*(parts: seq[string]): seq[string] =
   ## The path without "." and "..". A ".." at the top stays at the top.
   for part in parts:
     if part == "..":

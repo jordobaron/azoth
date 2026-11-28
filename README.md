@@ -117,6 +117,22 @@ The rail at the right opens a panel, and a second click closes it:
 * Display: the size and the width of the text of the books, and whether
   the highlights show. The notes folder keeps them, for all of its books.
 
+A note links to a book as to another note, with a Markdown link to the
+file: `[I: Loomings](Moby-Dick.epub#chapter-1.xhtml)`. After `#` comes the
+place, the href of a section, and for a highlight an `@` and the byte of
+the highlight in the section. A click on the link opens the book there. A
+line that holds only a link to a book shows a card in the note, with the
+cover, the title of the book and the text of the link, and a click on the
+card opens the book there too. Other Markdown apps see a link to the
+file.
+
+"Turn into note" on a highlight makes a note in the folder of the book.
+Its title is the first words of the quote, and its text is the quote and
+a link to its place. The Notes panel of a book lists the notes that link
+to it, under "Notes that mention this book". Above the title of a note,
+its path shows from "Home", as "Home / Data structures", and a click on
+"Home" shows Home.
+
 A book renames, moves and goes to the trash as a note does. Its data
 stays in the folder after a delete, thus a book that comes back from the
 trash has its place and its highlights again. The last page marks a book
@@ -350,6 +366,9 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
 - `src/azoth/reader.nim`: a book as a page: the pages, the footer, the
   panels and the rail.
 - `src/azoth/covers.nim`: the typographic covers of the books.
+- `src/azoth/booklinks.nim`: Markdown links from notes to books, their
+  places, the notes that link to a book, and "Turn into note".
+- `src/azoth/bookcards.nim`: the cards of books in notes.
 - `src/azoth/home.nim`: the Home page.
 - `src/azoth/settings.nim`: the settings of the editor, and how they load
   and save.

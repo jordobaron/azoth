@@ -4,18 +4,21 @@
 import std/[browsers, options, os, parseutils, sequtils, strutils]
 import limnen
 import limnen/core/imageloader
-import ./[attachments, drawingeditor, drawings, icons, library, log, markup,
-          notelinks, store, textedits, theme, workspace]
+import ./[attachments, bookcards, booklinks, drawingeditor, drawings, icons,
+          library, log, markup, notelinks, store, textedits, theme, workspace]
 
 const titleSize = 30'f32 ## At the body size of the design.
 
 proc follow(ws: Workspace, id: NoteId, link: string) =
-  ## A link to a note opens it in Azoth. Other links open in the browser.
+  ## A link to a note or a book opens it in Azoth, a book at the place of
+  ## the link. Other links open in the browser.
   if link.startsWith(wikiScheme):
     ws.openLink(link[wikiScheme.len .. ^1])
     return
   let note = ws.linkedNote(link, id)
+  let book = ws.linkedBook(link, id)
   if note != noNote: ws.open(note)
+  elif book != noBook: ws.openBookAt(book, link.placeIn)
   else: openDefaultBrowser(link)
 
 proc Title(ws: Workspace, note: Note): Widget =
@@ -384,11 +387,13 @@ proc Body(ws: Workspace, note: Note): Widget =
   let drawing = ws.inlineEdit(id)
   ws.updateLinks(id)
   let exists = proc (link: string): bool = ws.findLink(link, id) != noNote
+  let cards = proc (target: string, at: int): string =
+    if ws.linkedBook(target, id) != noBook: cardKey(at) else: ""
   let scale = ws.settings.textScale
   let marks = proc (text: string, selection: Selection): TextMarks =
     noteMarks(text, selection, exists = exists,
               pictures = (proc (target: string): Picture =
-                ws.pictureOf(target)), scale = scale)
+                ws.pictureOf(target)), cards = cards, scale = scale)
   let built = gui:
     TextArea(key = "body " & $id, text = note.body,
              placeholder = "Start writing", placeholderColor = inkFaint,
@@ -400,6 +405,8 @@ proc Body(ws: Workspace, note: Note): Widget =
              onChange = (proc (s: string) = ws.setBody(id, s))):
       if not drawing.isNil:
         InlineDrawing(ws, drawing, proc () = ws.duplicateDrawing(id))
+      for card in ws.cardsOf(id, note.body):
+        BookCard(ws, card)
       if ws.view.links.notes.len > 0:
         LinkChoices(ws, id)
   let area = TextArea(built)
@@ -438,10 +445,24 @@ proc FileError(ws: Workspace, note: Note): Widget =
         Text(text = "Try again", size = 12, weight = FontWeight.Medium,
              color = ink)
 
+proc Crumbs(ws: Workspace, note: Note): Widget =
+  ## "Home / Data structures": the path of the note, above its title. A
+  ## click on "Home" shows Home.
+  let path = if note.folder.len > 0: " / " & note.folder.replace("/", " / ")
+             else: ""
+  gui:
+    Row(key = "crumbs", align = Center, textFont = monoFont, textSize = 12):
+      Button(onClick = (proc () = ws.open(homeTab)), padding = 0, radius = 4,
+             background = transparent, hoverBackground = transparent,
+             pressBackground = transparent):
+        Text(text = "Home", color = inkFaint)
+      Text(text = path, color = inkFaint, maxLines = 1, shrink = 1)
+
 proc NoteEditor*(ws: Workspace, note: Note): Widget =
   gui:
     Column(grow = 1, gap = 18, textFont = ws.settings.bodyFont,
            textSize = ws.settings.fontSize, textColor = ink):
+      Crumbs(ws, note)
       if note.error.len > 0:
         FileError(ws, note)
       if ws.settings.showTitle:

@@ -7,7 +7,8 @@
 import std/[math, options, strutils, tables]
 import limnen
 import limnen/books except fail
-import ./[bookdata, icons, reading, settings, store, theme, view, workspace]
+import ./[bookdata, booklinks, icons, reading, settings, store, theme, view,
+          workspace]
 
 const
   panelWidth = 380'f32
@@ -220,6 +221,17 @@ proc Quote*(words: string): Widget =
       Text(text = words, grow = 1, shrink = 1, size = 14.5, lineHeight = 1.6,
            italic = true, color = inkSoft)
 
+proc QuietButton*(icon: IconName, label: string, action: proc ()): Widget =
+  ## A button with a line around it and no ground, for a second action.
+  gui:
+    Button(key = label, onClick = action, keepsFocus = true, height = 34,
+           shrink = 0, gap = 6, padding = insets(0, 12), radius = 8,
+           background = transparent, hoverBackground = surface3,
+           pressBackground = surface3, borderWidth = 1, borderColor = line):
+      Icon(icon, 15, inkMuted, stroke = 2)
+      Text(text = label, size = 13, weight = FontWeight.Medium,
+           color = inkMuted)
+
 proc MarkMenu(ws: Workspace, id: BookId, mark: Highlight): Widget =
   ## The context menu of a highlight.
   let close = proc () = ws.view.menuMark = -1
@@ -255,17 +267,43 @@ proc HighlightCard(ws: Workspace, id: BookId, r: BookReader, i: int,
         Quote(mark.words)
         if ws.view.menuMark == i:
           MarkMenu(ws, id, mark)
-      Text(text = mark.placeLabel(r.pageOf(r.placeOf(mark))),
+      Row(justify = SpaceBetween, align = Center, gap = 8):
+        Text(text = mark.placeLabel(r.pageOf(r.placeOf(mark))),
+             font = monoFont, size = 12, color = inkFaint, maxLines = 1,
+             shrink = 1)
+        QuietButton(IconName.Pencil, "Turn into note",
+                    proc () = ws.turnIntoNote(id, mark))
+
+proc Mention*(ws: Workspace, note: Note): Widget =
+  ## A note in a list, with its folder. A click opens it.
+  gui:
+    Button(key = "mention:" & $note.id, onClick = (proc () = ws.open(note.id)),
+           justify = Start, align = Center, gap = 10,
+           padding = insets(10, 12), radius = 8, background = transparent,
+           hoverBackground = surface3, pressBackground = surface3):
+      Icon(IconName.File, 15, inkFaint)
+      Text(text = note.title, grow = 1, shrink = 1, size = 13.5,
+           weight = FontWeight.Medium, lineHeight = 1.35, color = ink,
+           maxLines = 1)
+      Text(text = (if note.folder.len > 0: note.folder else: "Notes"),
            font = monoFont, size = 12, color = inkFaint, maxLines = 1)
 
 proc Notes(ws: Workspace, id: BookId, r: BookReader): Widget =
+  ## The highlights of the book, then the notes that link to it.
   let marks = ws.book(id).data.highlights
+  let mentions = ws.mentions(id)
   gui:
     Column(padding = insets(14, 18, 20, 18), gap = 12):
       if marks.len > 0:
         GroupLabel("Highlights")
       for i, mark in marks:
         HighlightCard(ws, id, r, i, mark)
+      if mentions.len > 0:
+        Box(padding = insets(10, 0, 0, 0)):
+          GroupLabel("Notes that mention this book")
+        Column(gap = 0):
+          for note in mentions:
+            Mention(ws, ws.note(note))
       Text(text = "Select text in the book to highlight it.", size = 12.5,
            lineHeight = 1.4, color = inkFaint)
 

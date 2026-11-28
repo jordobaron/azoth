@@ -572,6 +572,17 @@ func imageTarget*(text: string, line: MdLine): string =
   let space = target.find(' ')
   result = if space >= 0: target[0 ..< space] else: target
 
+func soleLink*(text: string, line: MdLine): tuple[label, target: string] =
+  ## The text and the target of a line that holds only a link, as
+  ## "[Loomings](Moby-Dick.epub#ch1)", else two "".
+  if line.kind != lkParagraph: return
+  let s = text[line.first ..< line.stop].strip
+  if not s.startsWith('[') or s.startsWith("[[") or not s.endsWith(')'):
+    return
+  let close = s.find("](")
+  if close < 0 or s.find(')', close) != s.high: return
+  (s[1 ..< close], s[close + 2 ..< s.high].strip)
+
 func widthIn(size: string): float32 =
   ## The width of a size such as "600" or "600x400", else 0.
   let s = size.strip
@@ -623,12 +634,15 @@ proc addPicture(marks: var Marks, text: string, line: MdLine,
 proc noteMarks*(text: string, selection: Selection,
                 exists: proc (title: string): bool = nil,
                 pictures: proc (target: string): Picture = nil,
+                cards: proc (target: string, at: int): string = nil,
                 scale = 1'f32): TextMarks =
   ## Gives the marks of the Markdown in `text`. `exists` tells if a note
   ## with a title exists. The links to notes that do not exist are fainter.
   ## `pictures` finds the picture of an image line, which shows below it.
-  ## `scale` multiplies the sizes of headings and code, for a body text of
-  ## another size than `bodySize`.
+  ## `cards` gives the key of the child that shows below a line that holds
+  ## only a link, as the card of a book, or "" for none. It gets the target
+  ## and the first byte of the line. `scale` multiplies the sizes of
+  ## headings and code, for a body text of another size than `bodySize`.
   var marks = Marks(selection: selection, exists: exists)
   let lines = parseLines(text)
   var row = 0
@@ -640,6 +654,14 @@ proc noteMarks*(text: string, selection: Selection,
     let target = text.imageTarget(line)
     if target.len > 0 and not pictures.isNil and
         marks.addPicture(text, line, pictures(target)):
+      inc row
+      continue
+    let link = text.soleLink(line)
+    let card = if link.target.len > 0 and not cards.isNil:
+                 cards(link.target, line.first)
+               else: ""
+    # The child takes its own size, thus the picture has a size of 1.
+    if card.len > 0 and marks.addPicture(text, line, ("", vec2(1, 1), card)):
       inc row
       continue
     let layout = text.lineLayout(line)
