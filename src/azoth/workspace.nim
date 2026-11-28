@@ -20,9 +20,10 @@ const
 
 type
   Tab* = object
-    ## What a tab shows.
+    ## What a tab shows. Each Home tab has a number of its own, thus two
+    ## Home tabs are different tabs.
     case kind*: TabKind
-    of tkHome: discard
+    of tkHome: home*: int
     of tkNote: note*: NoteId
     of tkBook: book*: BookId
 
@@ -49,8 +50,7 @@ type
       ## them. Empty folders are in the list too.
     expanded*: HashSet[string] ## The folders that show their contents.
     tabs*: seq[Tab]
-      ## The open notes and books, in tab order. Home is always the first
-      ## tab, before them, thus it is not in the list.
+      ## The open tabs, in tab order. An open folder has one tab at least.
     onScreen*: Tab ## The tab on screen.
     readers*: Table[BookId, BookReader]
       ## The open books, from the first show of their tabs.
@@ -68,6 +68,7 @@ type
     shown: NoteId ## The note that `showCurrent` read last.
     nextId: int
     nextBook: int
+    nextHome: int
 
   EntryKind* = enum
     ekNote, ekBook
@@ -81,13 +82,17 @@ type
 
 func `==`*(a, b: Tab): bool =
   a.kind == b.kind and (case a.kind
-                        of tkHome: true
+                        of tkHome: a.home == b.home
                         of tkNote: a.note == b.note
                         of tkBook: a.book == b.book)
 
 func noteTab*(id: NoteId): Tab = Tab(kind: tkNote, note: id)
 func bookTab*(id: BookId): Tab = Tab(kind: tkBook, book: id)
-const homeTab* = Tab(kind: tkHome)
+
+proc homeTab(ws: Workspace): Tab =
+  ## A Home tab that is not open.
+  inc ws.nextHome
+  result = Tab(kind: tkHome, home: ws.nextHome)
 
 func current*(ws: Workspace): NoteId =
   ## The note on screen, or `noNote`.
@@ -378,17 +383,32 @@ proc setBody*(ws: Workspace, id: NoteId, body: string) =
   ws.touch(id)
 
 proc open*(ws: Workspace, tab: Tab) =
-  ## Shows the tab. A note or a book without a tab gets one after the tab
-  ## on screen.
-  if tab.kind != tkHome and tab notin ws.tabs:
-    ws.tabs.insert(tab, ws.tabs.find(ws.onScreen) + 1)
+  ## Shows the tab. A note or a book without a tab takes the place of the
+  ## Home tab on screen, as a page in a browser does. Else it gets a tab
+  ## after the tab on screen.
+  if tab notin ws.tabs:
+    let i = ws.tabs.find(ws.onScreen)
+    if i >= 0 and ws.onScreen.kind == tkHome and tab.kind != tkHome:
+      ws.tabs[i] = tab
+    else:
+      ws.tabs.insert(tab, i + 1)
   ws.onScreen = tab
 
 proc open*(ws: Workspace, id: NoteId) = ws.open(noteTab(id))
 
+proc openHome*(ws: Workspace) =
+  ## Opens a Home tab after the tab on screen, for the + of the tab bar.
+  if ws.dir.len > 0: ws.open(ws.homeTab)
+
+proc showHome*(ws: Workspace) =
+  ## Shows the first Home tab, else opens one.
+  let homes = ws.tabs.filterIt(it.kind == tkHome)
+  if homes.len > 0: ws.open(homes[0]) else: ws.openHome()
+
 proc close*(ws: Workspace, tab: Tab) =
-  ## Closes the tab. The next tab, else the one before it, else Home, takes
-  ## its place. A note saves its changes first, and a book drops its reader.
+  ## Closes the tab. The next tab, else the one before it, takes its place.
+  ## The last tab gives its place to a Home tab. A note saves its changes
+  ## first, and a book drops its reader.
   let i = ws.tabs.find(tab)
   if i < 0: return
   if tab.kind == tkNote and ws.unsaved(ws.find(tab.note)):
@@ -396,18 +416,17 @@ proc close*(ws: Workspace, tab: Tab) =
   ws.tabs.delete(i)
   if tab.kind == tkNote: ws.note(tab.note).unload()
   if tab.kind == tkBook: ws.readers.del(tab.book)
-  if ws.onScreen == tab:
-    ws.onScreen = if i < ws.tabs.len: ws.tabs[i]
-                  elif i > 0: ws.tabs[i - 1]
-                  else: homeTab
+  if ws.tabs.len == 0: ws.tabs.add ws.homeTab
+  if ws.onScreen == tab: ws.onScreen = ws.tabs[min(i, ws.tabs.high)]
 
 proc close*(ws: Workspace, id: NoteId) = ws.close(noteTab(id))
 
 proc cycle*(ws: Workspace, step: int) =
-  ## Moves to the tab `step` places away, Home too, and wraps at the ends.
-  let all = @[homeTab] & ws.tabs
-  let i = max(all.find(ws.onScreen), 0)
-  ws.open(all[(i + step + all.len * abs(step)) mod all.len])
+  ## Moves to the tab `step` places away, and wraps at the ends.
+  if ws.tabs.len == 0: return
+  let i = max(ws.tabs.find(ws.onScreen), 0)
+  let n = ws.tabs.len
+  ws.open(ws.tabs[(i + step + n * abs(step)) mod n])
 
 func hasFolder*(ws: Workspace, folder: string, skip = ""): bool =
   ## Case does not count, because some file systems ignore it.
@@ -639,29 +658,39 @@ proc forgetFolder*(ws: Workspace, dir: string) =
   if at >= 0: ws.folders.delete(at)
   ws.state.forgetFolder(dir)
 
-proc tabOf(ws: Workspace, saved: SavedTab): Tab =
-  ## The tab of the note or the book with the key, else Home.
+proc tabOf(ws: Workspace, saved: SavedTab): Option[Tab] =
+  ## The tab of the saved tab, or none when its note or book is gone.
   case saved.kind
-  of tkHome: homeTab
+  of tkHome: some(ws.homeTab)
   of tkNote:
     let id = ws.findKey(saved.key)
-    if id == noNote: homeTab else: noteTab(id)
+    if id == noNote: none(Tab) else: some(noteTab(id))
   of tkBook:
     let id = ws.findBookKey(saved.key)
-    if id == noBook: homeTab else: bookTab(id)
+    if id == noBook: none(Tab) else: some(bookTab(id))
 
 proc restoreTabs(ws: Workspace, saved: SavedTabs) =
-  ## Opens the saved tabs whose notes and books still exist. When the tab
-  ## on screen is gone, Home shows.
+  ## Opens the saved tabs whose notes and books still exist, and shows the
+  ## saved tab on screen. The Home tabs look the same, thus the first one
+  ## shows for a Home tab. When the tab on screen is gone, the first tab
+  ## shows.
   ws.tabs.setLen(0)
-  for tab in saved.tabs.mapIt(ws.tabOf(it)):
-    if tab.kind != tkHome and tab notin ws.tabs: ws.tabs.add tab
-  let current = ws.tabOf(saved.current)
-  ws.onScreen = if current in ws.tabs: current else: homeTab
+  for item in saved.tabs:
+    let tab = ws.tabOf(item)
+    if tab.isSome and tab.get notin ws.tabs: ws.tabs.add tab.get
+  let home = saved.current.kind == tkHome
+  # A Home tab on screen that is not in the saved tabs goes at the left.
+  if ws.tabs.len == 0 or home and not ws.tabs.anyIt(it.kind == tkHome):
+    ws.tabs.insert(ws.homeTab, 0)
+  let current = if home: none(Tab) else: ws.tabOf(saved.current)
+  ws.onScreen =
+    if home: ws.tabs.filterIt(it.kind == tkHome)[0]
+    elif current.isSome and current.get in ws.tabs: current.get
+    else: ws.tabs[0]
 
 proc openFolder*(ws: Workspace, dir: string) =
   ## Saves the open notes, then shows the notes of `dir` in the tabs of its
-  ## last visit. The first visit opens the newest notes. `dir` goes to the
+  ## last visit. The first visit shows a Home tab. `dir` goes to the
   ## front of the recent folders.
   let dir = absolutePath(dir).normalizedPath
   if not dirExists(dir):
@@ -693,9 +722,9 @@ proc openFolder*(ws: Workspace, dir: string) =
   ws.query = ""
   ws.readers.clear()
   ws.failures.clear()
-  # The first visit of a folder shows Home.
-  ws.tabs.setLen(0)
-  ws.onScreen = homeTab
+  # The first visit of a folder shows a Home tab.
+  ws.tabs = @[ws.homeTab]
+  ws.onScreen = ws.tabs[0]
   if saved.isSome: ws.restoreTabs(saved.get)
   if ws.current != noNote: ws.reveal(ws.note(ws.current).folder)
   if ws.currentBook != noBook: ws.reveal(ws.book(ws.currentBook).folder)

@@ -447,12 +447,12 @@ proc FileError(ws: Workspace, note: Note): Widget =
 
 proc Crumbs(ws: Workspace, note: Note): Widget =
   ## "Home / Data structures": the path of the note, above its title. A
-  ## click on "Home" shows Home.
+  ## click on "Home" shows a Home tab.
   let path = if note.folder.len > 0: " / " & note.folder.replace("/", " / ")
              else: ""
   gui:
     Row(key = "crumbs", align = Center, textFont = monoFont, textSize = 12):
-      Button(onClick = (proc () = ws.open(homeTab)), padding = 0, radius = 4,
+      Button(onClick = (proc () = ws.showHome()), padding = 0, radius = 4,
              background = transparent, hoverBackground = transparent,
              pressBackground = transparent):
         Text(text = "Home", color = inkFaint)

@@ -42,7 +42,7 @@ suite "reader page":
     check data().openedAt > 0
     check ui.last.withKey("pages:" & $id) != nil
     check ui.last.withKey("tab:book:" & $id) != nil
-    for label in ["Home", "The Voyage", "Notes", "Contents", "Display",
+    for label in ["The Voyage", "Notes", "Contents", "Display",
                   "Select text in the book to highlight it."]:
       check label in texts()
     check reader().atStart
@@ -152,8 +152,7 @@ suite "reader page":
     press("rail:Notes")
     check ui.last.withKey("panel") != nil
 
-  test "closing the tab on screen shows the next tab, else Home":
-    ui.ws.open(homeTab)
+  test "closing the tab on screen shows the next tab, else a Home tab":
     ui.ws.open(ui.ws.findKey("Load factor"))
     ui.ws.openBook(id)
     ui.frame()
@@ -162,7 +161,8 @@ suite "reader page":
     check ui.ws.note(ui.ws.current).title == "Load factor"
     check id notin ui.ws.readers
     for _ in 0 ..< 3: ui.ws.close(ui.ws.onScreen)
-    check ui.ws.onScreen == homeTab
+    check ui.ws.tabs.len == 1
+    check ui.ws.onScreen.kind == tkHome
 
   test "a book whose file is broken tells so":
     ui.ws.close(bookTab(id))

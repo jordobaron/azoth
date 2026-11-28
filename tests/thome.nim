@@ -1,7 +1,7 @@
 import std/[os, sequtils, strutils, tables, times, unittest]
 import limnen
 import limnen/books except fail
-import azoth/[home, library, reading, store, workspace]
+import azoth/[home, library, reading, store, tabbar, workspace]
 import ./[epub, ui]
 
 let dir = getTempDir() / "azoth-thome"
@@ -48,7 +48,7 @@ suite "home page":
 
   test "the notes show in Continue and in Recent notes":
     ui = newUi(dir)
-    ui.ws.open(homeTab)
+    ui.ws.showHome()
     ui.frame()
     for label in ["Continue", "Recent notes", "Hash maps"]:
       check label in texts()
@@ -76,7 +76,7 @@ suite "home page":
     r.selection = BookRange(section: 0, first: at, stop: at + words.len)
     ui.ws.highlight(id)
     ui.ws.turn(id, forward = true)
-    ui.ws.open(homeTab)
+    ui.ws.showHome()
     # The window shows all of Home.
     ui.size = (1280, 1600)
     ui.frame()
@@ -87,7 +87,7 @@ suite "home page":
     ui.click(ui.last.buttonWith("Turn into note").frame.center)
     ui.frame()
     check ui.ws.note(ui.ws.current).body.startsWith("> " & words)
-    ui.ws.open(homeTab)
+    ui.ws.showHome()
     ui.frame()
     ui.click(ui.last.withKey("resume").frame.center)
     ui.frame()
@@ -95,9 +95,30 @@ suite "home page":
 
   test "an empty folder asks for a note or a book":
     ui = newUi(dir, seed = false)
-    check ui.ws.onScreen == homeTab
+    check ui.ws.onScreen.kind == tkHome
     for label in ["Nothing here yet", "New note", "Add books…"]:
       check label in texts()
     ui.click(ui.last.buttonWith("New note").frame.center)
     ui.frame()
     check ui.ws.notes.len == 1
+
+  test "the + and Ctrl+T open a Home tab, which closes":
+    ui = newUi(dir)
+    ui.click(ui.last.withKey("new tab").frame.center)
+    ui.frame()
+    check ui.ws.tabs.len == 4
+    check ui.ws.onScreen.kind == tkHome
+    check "Continue" in texts()
+    let tab = ui.last.withKey("tab:" & ui.ws.onScreen.keyOf)
+    ui.click(tab.children[^1].frame.center)
+    ui.frame()
+    check ui.ws.tabs.len == 3
+    check ui.ws.tabs.allIt(it.kind == tkNote)
+    ui.pressKey(Key.T, {primaryModifier})
+    ui.frame()
+    check ui.ws.tabs.len == 4
+    check ui.ws.onScreen.kind == tkHome
+    ui.pressKey(Key.N, {primaryModifier})
+    ui.frame()
+    check ui.ws.tabs.len == 4
+    check ui.ws.note(ui.ws.current).title == "Untitled"

@@ -127,8 +127,8 @@ proc seedNotes*(dir: string) =
 
 proc openNewest*(ws: Workspace, count = 3) =
   ## Opens the newest notes in tabs, with the newest on screen, as the tests
-  ## of a note start.
+  ## of a note start. The first one takes the place of the Home tab.
   let newest = ws.notes.sortedByIt(-it.modified.toUnixFloat)
-  for note in newest[0 ..< min(count, newest.len)].reversed:
-    ws.open(homeTab)
+  for note in newest[0 ..< min(count, newest.len)]:
     ws.open(note.id)
+  if newest.len > 0: ws.open(newest[0].id)

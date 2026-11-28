@@ -20,8 +20,10 @@ the sidebar lists the recent folders, and "Open folder…" shows the folder
 dialog of the system, as "Open folder" in the command palette does. Each
 folder keeps its own tabs.
 
-The first tab is Home, which has no close button. The first visit of a
-folder shows Home, and so does the close of the last tab. Home shows:
+The + at the end of the tab bar, and Ctrl+T, open a Home tab. A note or a
+book that you open from a Home tab takes the place of that tab, as a page
+in a browser does. The first visit of a folder shows a Home tab, and so
+does the close of the last tab. Home shows:
 
 * Continue: the book read last, with its chapter, its read part and a
   Resume button, and the three notes changed last, each with its first
@@ -142,7 +144,7 @@ Its title is the first words of the quote, and its text is the quote and
 a link to its place. The Notes panel of a book lists the notes that link
 to it, under "Notes that mention this book". Above the title of a note,
 its path shows from "Home", as "Home / Data structures", and a click on
-"Home" shows Home.
+"Home" shows the first Home tab, else opens one.
 
 A book renames, moves and goes to the trash as a note does. Its data
 stays in the folder after a delete, thus a book that comes back from the
@@ -341,6 +343,7 @@ next screen of a wireframe starts from the last one.
 | Ctrl+Shift+D | New drawing |
 | Ctrl+L | Link, with `/` in the target to choose a note |
 | F2 | Rename the open note |
+| Ctrl+T | New tab, with Home |
 | Ctrl+W | Close tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next and previous tab |
 
@@ -399,7 +402,7 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   with, in `azoth.log`, and exports that file.
 - `src/azoth/editor.nim`: a note as a page: the title and one text area with
   marks.
-- `src/azoth/tabbar.nim`: the tabs: Home, the notes and the books.
+- `src/azoth/tabbar.nim`: the tabs: Home tabs, the notes and the books.
 - `src/azoth/sidebar.nim`: the sidebar components: the tree, its menus and
   its drags.
 - `src/azoth/theme.nim`: the colors and fonts of the Azoth design.

@@ -1,16 +1,16 @@
-## The tabs, as in the design: Home, then the open notes and books. The
+## The tabs, as in the design: the open Home pages, notes and books. The
 ## current tab joins the page below it, because it covers the line at the
 ## bottom of the bar. The tabs shrink to their minimum width, then the strip
-## scrolls.
+## scrolls. The + opens a Home tab.
 
 import std/tables
 import limnen
 import ./[icons, reading, store, theme, view, workspace]
 
 func keyOf*(tab: Tab): string =
-  ## "home", "note:3" or "book:1", the key of the tab in the bar.
+  ## "home:2", "note:3" or "book:1", the key of the tab in the bar.
   case tab.kind
-  of tkHome: "home"
+  of tkHome: "home:" & $tab.home
   of tkNote: "note:" & $tab.note
   of tkBook: "book:" & $tab.book
 
@@ -19,7 +19,6 @@ proc show(ws: Workspace, tab: Tab) =
   if tab.kind == tkBook: ws.openBook(tab.book) else: ws.open(tab)
 
 proc TabItem(ws: Workspace, tab: Tab, title: string, failed: bool): Widget =
-  ## Home has no close button.
   let key = "tab:" & tab.keyOf
   let selected = tab == ws.onScreen
   let hot = key == ws.view.hoveredTab
@@ -43,19 +42,20 @@ proc TabItem(ws: Workspace, tab: Tab, title: string, failed: bool): Widget =
              color = (if failed: madder
                       elif selected or hot: inkStrong
                       else: inkMuted))
-      if tab.kind != tkHome:
-        Button(onClick = (proc () = ws.close(tab)),
-               width = 24, height = 24, shrink = 0, padding = 0, radius = 6,
-               background = transparent, hoverBackground = surface6,
-               pressBackground = surface6):
-          if selected or hot:
-            Icon(IconName.Close, 12, inkMuted)
+      Button(onClick = (proc () = ws.close(tab)),
+             width = 24, height = 24, shrink = 0, padding = 0, radius = 6,
+             background = transparent, hoverBackground = surface6,
+             pressBackground = surface6):
+        if selected or hot:
+          Icon(IconName.Close, 12, inkMuted)
 
 proc TabFor(ws: Workspace, tab: Tab): Widget =
-  if tab.kind == tkNote:
+  case tab.kind
+  of tkHome: TabItem(ws, tab, "Home", failed = false)
+  of tkNote:
     let note = ws.note(tab.note)
     TabItem(ws, tab, note.title, note.error.len > 0)
-  else:
+  of tkBook:
     TabItem(ws, tab, ws.book(tab.book).title, tab.book in ws.failures)
 
 proc TabBar*(ws: Workspace): Widget =
@@ -67,14 +67,12 @@ proc TabBar*(ws: Workspace): Widget =
         ScrollView(vertical = false, horizontal = true, shrinkContent = true,
                    scrollbars = false):
           Row(align = End, gap = 2):
-            if ws.dir.len > 0:
-              TabItem(ws, homeTab, "Home", failed = false)
             for tab in ws.tabs:
               TabFor(ws, tab)
         if ws.dir.len > 0:
           # The row has the height of a tab, thus the button centers on it.
           Row(height = 36, shrink = 0, align = Center):
-            Button(onClick = (proc () = ws.newNote()),
+            Button(key = "new tab", onClick = (proc () = ws.openHome()),
                    width = 28, height = 28, padding = 0, radius = 6,
                    background = transparent, hoverBackground = surface6,
                    pressBackground = surface6):

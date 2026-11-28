@@ -18,25 +18,49 @@ proc show(ws: Workspace, id: NoteId) =
   ws.showCurrent()
 
 proc titles(ws: Workspace): seq[string] =
-  for tab in ws.tabs: result.add ws.note(tab.note).title
+  for tab in ws.tabs:
+    result.add if tab.kind == tkNote: ws.note(tab.note).title else: "Home"
 
 suite "tabs":
   teardown:
     removeDir(dir)
 
-  test "the first visit of a folder shows Home, without tabs":
+  test "the first visit of a folder shows a Home tab":
     removeDir(dir)
     seedNotes(dir)
     let ws = newWorkspace(openState(":memory:"))
     ws.openFolder(dir)
-    check ws.tabs.len == 0
-    check ws.onScreen == homeTab
+    check ws.titles == @["Home"]
+    check ws.onScreen == ws.tabs[0]
     check ws.current == noNote
+
+  test "a note opened from a Home tab takes its place":
+    let ws = fresh()
+    ws.openHome()
+    check ws.titles == @["Hash maps", "Home", "Load factor", "Reading list"]
+    check ws.onScreen.kind == tkHome
+    ws.open(ws.findKey("Azoth"))
+    check ws.titles == @["Hash maps", "Azoth", "Load factor", "Reading list"]
+    ws.openHome()
     ws.open(ws.findKey("Load factor"))
-    check ws.titles == @["Load factor"]
-    ws.open(homeTab)
-    ws.open(ws.findKey("Hash maps"))
-    check ws.titles == @["Hash maps", "Load factor"]
+    check ws.titles ==
+      @["Hash maps", "Azoth", "Home", "Load factor", "Reading list"]
+
+  test "each new tab is a Home tab of its own, and the crumbs show one":
+    let ws = fresh()
+    ws.openHome()
+    let first = ws.onScreen
+    ws.openHome()
+    check ws.titles ==
+      @["Hash maps", "Home", "Home", "Load factor", "Reading list"]
+    check ws.onScreen != first
+    ws.open(ws.findKey("Reading list"))
+    ws.showHome()
+    check ws.onScreen == first
+    ws.close(ws.onScreen)
+    ws.close(ws.onScreen)
+    ws.showHome()
+    check ws.titles == @["Hash maps", "Load factor", "Home", "Reading list"]
 
   test "a note id is not a place in the list of notes":
     let ws = fresh()
@@ -70,20 +94,24 @@ suite "tabs":
     ws.close(ws.current)
     check ws.note(ws.current).title == "Hash maps"
     ws.close(ws.current)
-    check ws.current == noNote
+    check ws.titles == @["Home"]
+    check ws.onScreen == ws.tabs[0]
+    ws.close(ws.onScreen)
+    check ws.titles == @["Home"]
     ws.cycle(1)
     check ws.current == noNote
 
-  test "cycle goes through Home, and wraps at both ends":
+  test "cycle goes through the tabs, and wraps at both ends":
     let ws = fresh()
+    ws.openHome()
     ws.cycle(-1)
-    check ws.onScreen == homeTab
+    check ws.note(ws.current).title == "Hash maps"
     ws.cycle(-1)
     check ws.note(ws.current).title == "Reading list"
     ws.cycle(1)
-    check ws.onScreen == homeTab
-    ws.cycle(1)
     check ws.note(ws.current).title == "Hash maps"
+    ws.cycle(1)
+    check ws.onScreen.kind == tkHome
 
 suite "edits and saves":
   teardown:
@@ -147,6 +175,9 @@ suite "edits and saves":
     check ws.focusOf(ws.current, title = true).serial > 0
     check ws.focusOf(ws.current, title = false).serial == 0
     check ws.tabs.find(noteTab(ws.current)) == 1
+    ws.openHome()
+    ws.newNote()
+    check ws.titles[0 .. 2] == @["Hash maps", "Untitled", "Untitled 2"]
 
   test "a hidden title gives its focus to the start of the body":
     let ws = fresh()
@@ -294,9 +325,11 @@ suite "folders":
     check again.dir == dir
     check again.titles == @["Hash maps", "Azoth", "Load factor"]
     check again.note(again.current).title == "Azoth"
-    again.open(homeTab)
+    again.openHome()
     again.saveDue()
-    check newWorkspace(opened()).onScreen == homeTab
+    let home = newWorkspace(opened())
+    check home.titles == @["Hash maps", "Azoth", "Home", "Load factor"]
+    check home.onScreen == home.tabs[2]
 
   test "each folder keeps its own tabs, and a change saves first":
     let ws = newWorkspace(opened())
@@ -307,7 +340,7 @@ suite "folders":
     ws.openFolder(other / "")
     check readFile(dir / "Hash maps.md") == "Changed\n"
     check ws.dir == other
-    check ws.titles.len == 0
+    check ws.titles == @["Home"]
     check ws.folders == @[other, dir]
     ws.openFolder(dir)
     check ws.titles == @["Hash maps", "Reading list"]

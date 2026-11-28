@@ -105,11 +105,11 @@ suite "links to books":
     ui.frame()
     check ui.ws.mentions(id) == @[note]
 
-  test "the path of a note shows above its title, and Home opens Home":
+  test "the path of a note shows above its title, and Home shows Home":
     discard noteIn("Tides", "Books", "Waves")
     ui.frame()
     check "Home" in texts()
     check " / Books" in texts()
     ui.click(ui.last.withKey("crumbs").children[0].frame.center)
     ui.frame()
-    check ui.ws.onScreen == homeTab
+    check ui.ws.onScreen.kind == tkHome
