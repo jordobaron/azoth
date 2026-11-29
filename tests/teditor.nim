@@ -24,7 +24,6 @@ suite "editor":
     ui.ws.setBody(ui.ws.current, text)
     ui.frame()
 
-  proc texts(): seq[string] = ui.glyphRuns.mapIt(it.text)
 
   proc noteView(): ScrollView =
     ## The scroll view around the note.
@@ -68,14 +67,14 @@ suite "editor":
 
   test "the markup shows only near the caret":
     show("a **b** c")
-    check "**" notin texts()
+    check "**" notin ui.texts
     ui.ws.focusBody(ui.ws.current, 0)
     ui.frame()
-    check "**" notin texts()
+    check "**" notin ui.texts
     ui.pressKey(Key.Right)
     ui.pressKey(Key.Right)
     ui.frame()
-    check texts().count("**") == 2
+    check ui.texts.count("**") == 2
 
   test "a click on the box of a task checks it, and undo unchecks it":
     show("- [ ] buy milk")
@@ -148,11 +147,11 @@ suite "editor":
     removeDir(dir)
     for i in 1 .. saveTries: ui.ws.saveDue(monoSeconds() + saveDelay)
     ui.frame()
-    check "Azoth can't save this note" in texts()
+    check "Azoth can't save this note" in ui.texts
     createDir(dir)
     ui.click(ui.pointOn("Try again"))
     ui.frame()
-    check "Azoth can't save this note" notin texts()
+    check "Azoth can't save this note" notin ui.texts
     check readFile(dir / "Hash maps.md") == "Kept\n"
 
   test "Enter adds lines, and the caret stays after a heading mark":

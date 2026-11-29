@@ -24,14 +24,14 @@ proc storedZip(files: openArray[(string, string)]): string =
   result.add le(0x06054b50, 4) & le(0, 2) & le(0, 2) & le(files.len, 2) &
     le(files.len, 2) & le(central.len, 4) & le(start, 4) & le(0, 2)
 
-func paragraph*(title: string, chapter, i: int): string =
+func paragraph(title: string, chapter, i: int): string =
   ## The text of a paragraph of `epub`. The title makes the bytes of each
-  ## book other.
+  ## book different.
   title & ", chapter " & $chapter & ", paragraph " & $i &
     ". The sea was calm, and the ship went on to the west."
 
-proc epub*(title, author: string, chapters = 1, paragraphs = 3,
-           picture = false): string =
+proc epub(title, author: string, chapters = 1, paragraphs = 3,
+          picture = false): string =
   ## The chapters are "1. Chapter 1", "2. Chapter 2" and so on. With
   ## `picture`, an SVG picture follows the title of each chapter.
   var manifest, spine, toc = ""

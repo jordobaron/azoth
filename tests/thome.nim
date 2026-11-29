@@ -45,7 +45,6 @@ suite "home helpers":
 suite "home page":
   var ui: Ui
 
-  proc texts(): seq[string] = ui.glyphRuns.mapIt(it.text)
 
   proc textsIn(key: string): seq[string] =
     ## The texts of the widget with `key` and of its children.
@@ -71,19 +70,19 @@ suite "home page":
     let last = ui.ws.current
     ui.ws.showHome()
     ui.frame()
-    check greeting(now().hour) in texts()
+    check greeting(now().hour) in ui.texts
     var images: seq[Image]
     findAll(ui.last.withKey("home"), images)
     check images.anyIt(it.source == artOf(now().hour).source)
-    check "Continue writing" in texts()
+    check "Continue writing" in ui.texts
     let card = textsIn("continue")
     check card[0].startsWith("Notes · edited ")
     check card[1 .. 2] == @["Hash maps", "A hash map turns a key into a " &
       "bucket index with hash(key) % size. Two keys can land in the same " &
       "bucket, and how the map handles that is most of its design."]
     check "Keep writing" in card
-    check "Recent notes" in texts()
-    check "Recent books" notin texts()
+    check "Recent notes" in ui.texts
+    check "Recent books" notin ui.texts
     check keys("recent note:") == 4
     check not ui.last.withKey("recent note:" & $last).isNil
     let row = "recent note:" & $ui.ws.findKey("Load factor")
@@ -108,7 +107,7 @@ suite "home page":
     ui.ws.turn(voyage, forward = true)
     ui.ws.showHome()
     ui.frame()
-    check "Continue reading" in texts()
+    check "Continue reading" in ui.texts
     for label in ["Chapter 1 · Chapter 1", "The Voyage", "Ann Reed",
                   "Resume"]:
       check label in textsIn("continue")
@@ -126,7 +125,7 @@ suite "home page":
     ui.ws.open(ui.ws.findKey("Load factor"))
     ui.ws.showHome()
     ui.frame()
-    check "Continue writing" in texts()
+    check "Continue writing" in ui.texts
     check keys("recent book:") == 2
 
   test "the one book of a folder shows in Continue reading and in its list":
@@ -137,8 +136,8 @@ suite "home page":
     ui.frame()
     ui.ws.showHome()
     ui.frame()
-    check "Continue reading" in texts()
-    check "Recent books" in texts()
+    check "Continue reading" in ui.texts
+    check "Recent books" in ui.texts
     check textsIn("recent book:" & $voyage) == @["The Voyage", "Ann Reed",
                                                   "0%"]
 
@@ -146,7 +145,7 @@ suite "home page":
     ui = newUi(dir, seed = false)
     check ui.ws.onScreen.kind == tkHome
     for label in ["Nothing here yet", "New note", "Add books…"]:
-      check label in texts()
+      check label in ui.texts
     ui.click(ui.last.buttonWith("New note").frame.center)
     ui.frame()
     check ui.ws.notes.len == 1
@@ -157,7 +156,7 @@ suite "home page":
     ui.frame()
     check ui.ws.tabs.len == 4
     check ui.ws.onScreen.kind == tkHome
-    check "Continue writing" in texts()
+    check "Continue writing" in ui.texts
     let tab = ui.last.withKey("tab:" & ui.ws.onScreen.keyOf)
     ui.click(tab.children[^1].frame.center)
     ui.frame()

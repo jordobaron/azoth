@@ -1,15 +1,8 @@
 import std/[os, sequtils, strutils, unittest]
-import azoth/[attachments, state, theme, workspace]
+import azoth/[attachments, theme, workspace]
 import ./samples
 
 let dir = getTempDir() / "azoth-tattachments"
-
-proc fresh(): Workspace =
-  removeDir(dir)
-  seedNotes(dir)
-  result = newWorkspace(openState(":memory:"))
-  result.openFolder(dir)
-  result.openNewest()
 
 suite "pictures":
   teardown:
@@ -23,7 +16,7 @@ suite "pictures":
     check pathOf(linkTarget("a b/(c).png")) == "a b/(c).png"
 
   test "dropped pictures copy into the attachments, and other files not":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let other = dir / "notes.txt"
     writeFile(other, "text")
     check ws.attachPictures([picture, other, "/missing.png"]) ==
@@ -38,7 +31,7 @@ suite "pictures":
     check not fileExists(dir / "attachments" / "limbourg-february-top-3.jpg")
 
   test "a pasted picture gets a name of its time":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let target = ws.attachPasted("PNGDATA", "png")
     check target.startsWith("attachments/pasted-")
     check target.endsWith(".png")
@@ -46,7 +39,7 @@ suite "pictures":
     check ws.attachPasted("", "png") == ""
 
   test "a drop beside the editor adds the pictures at the end of the note":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     ws.showCurrent()
     let before = ws.note(ws.current).body
     ws.appendDropped([picture])
@@ -64,7 +57,7 @@ suite "pictures":
       "[example.com](https://example.com/)"
 
   test "dropped links do not download, and dropped files copy":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     check ws.dropLines(["https://example.com/cat.png", picture,
                         dir / "notes.txt"]) ==
       @["![cat.png](https://example.com/cat.png)",

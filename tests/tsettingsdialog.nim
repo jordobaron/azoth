@@ -13,7 +13,6 @@ suite "settings dialog":
   teardown:
     removeDir(dir)
 
-  proc texts(): seq[string] = ui.glyphRuns.mapIt(it.text)
 
   proc runsOf(text: string): seq[DrawCmd] =
     ## The runs of glyphs and the plain texts, such as the title, that show
@@ -35,18 +34,18 @@ suite "settings dialog":
     ui.click(center("settings"))
     ui.frame()
     check ui.ws.view.settings.open
-    check "General" in texts()
+    check "General" in ui.texts
     ui.pressKey(Key.Escape)
     ui.frame()
     check not ui.ws.view.settings.open
-    check "General" notin texts()
+    check "General" notin ui.texts
 
-  test "General shows first, and its switches hide parts of the sidebar":
+  test "General shows first, and its switches change and save settings":
     ui.ws.openSettings()
     ui.frame()
     for label in ["Display ebook reading progress in sidebar",
                   "Display folder item counts in sidebar"]:
-      check label in texts()
+      check label in ui.texts
     ui.click(center("show progress"))
     ui.frame()
     check not ui.ws.settings.showProgress
@@ -70,7 +69,7 @@ suite "settings dialog":
     ui.click(vec2(track.x + track.w - 2, track.center.y))
     check ui.ws.settings.fontSize == maxFontSize
     check loadSettings(ui.ws.dir).fontSize == maxFontSize
-    check "24px" in texts()
+    check "24px" in ui.texts
     ui.pressKey(Key.Escape)
     ui.ws.focusBody(ui.ws.current)
     ui.frame()
@@ -148,13 +147,13 @@ suite "settings dialog":
       keepLog(dir / "log" / "azoth.log")
       info("a line to export")
       showSettings(SettingsSection.About)
-      check ("Version " & version) in texts()
+      check ("Version " & version) in ui.texts
       ui.click(ui.pointOn("Export logs"))
       ui.frame()
       var copies: seq[string]
       for path in walkFiles(downloads / "azoth-*.log"): copies.add path
       check copies.len == 1
       check readFile(copies[0]).contains("a line to export")
-      check texts().anyIt(it.startsWith("Exported to"))
+      check ui.texts.anyIt(it.startsWith("Exported to"))
       keepLog("")
       putEnv("XDG_CONFIG_HOME", before)

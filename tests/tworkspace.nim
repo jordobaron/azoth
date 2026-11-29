@@ -5,13 +5,6 @@ import ./samples
 
 let dir = getTempDir() / "azoth-tworkspace"
 
-proc fresh(): Workspace =
-  removeDir(dir)
-  seedNotes(dir)
-  result = newWorkspace(openState(":memory:"))
-  result.openFolder(dir)
-  result.openNewest()
-
 proc show(ws: Workspace, id: NoteId) =
   ## Puts the note on screen, as a frame of the app does.
   ws.open(id)
@@ -35,7 +28,7 @@ suite "tabs":
     check ws.current == noNote
 
   test "a note opened from a Home tab takes its place":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     ws.openHome()
     check ws.titles == @["Hash maps", "Home", "Load factor", "Reading list"]
     check ws.onScreen.kind == tkHome
@@ -47,7 +40,7 @@ suite "tabs":
       @["Hash maps", "Azoth", "Home", "Load factor", "Reading list"]
 
   test "each new tab is a Home tab of its own, and the crumbs show one":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     ws.openHome()
     let first = ws.onScreen
     ws.openHome()
@@ -63,7 +56,7 @@ suite "tabs":
     check ws.titles == @["Hash maps", "Load factor", "Home", "Reading list"]
 
   test "the note or the book on screen last is the one opened last":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     check ws.lastOpened == some(noteTab(ws.findKey("Hash maps")))
     ws.openHome()
     check ws.lastOpened == some(noteTab(ws.findKey("Hash maps")))
@@ -74,23 +67,23 @@ suite "tabs":
     check ws.lastOpened == some(noteTab(ws.findKey("Reading list")))
 
   test "a note id is not a place in the list of notes":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     check not compiles(ws.notes[ws.current])
     check ws.hasNote(ws.current)
     check not ws.hasNote(noNote)
 
   test "each workspace starts with a fresh view":
-    let first = fresh()
+    let first = freshWorkspace(dir)
     first.view.sidebar.renaming = first.current
     first.view.paletteOpen = true
-    let second = fresh()
+    let second = freshWorkspace(dir)
     check second.view.sidebar.renaming == noNote
     check not second.view.paletteOpen
     check second.view.sidebarOpen
     check second.view.drawing.isNil
 
   test "a note opens in a tab after the current one":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     ws.open(ws.tabs[1])
     ws.open(ws.findKey("Azoth"))
     check ws.titles == @["Hash maps", "Load factor", "Azoth", "Reading list"]
@@ -98,7 +91,7 @@ suite "tabs":
     check ws.tabs.len == 4
 
   test "a close picks the next tab, else the one before":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     ws.open(ws.tabs[1])
     ws.close(ws.current)
     check ws.note(ws.current).title == "Reading list"
@@ -113,7 +106,7 @@ suite "tabs":
     check ws.current == noNote
 
   test "cycle goes through the tabs, and wraps at both ends":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     ws.openHome()
     ws.cycle(-1)
     check ws.note(ws.current).title == "Hash maps"
@@ -129,7 +122,7 @@ suite "edits and saves":
     removeDir(dir)
 
   test "a new body marks the note, and the save waits for the delay":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.findKey("Load factor")
     ws.show(id)
     let body = ws.note(id).body
@@ -144,7 +137,7 @@ suite "edits and saves":
     check readFile(dir / "Load factor.md").startsWith("Fill factor")
 
   test "a new title renames the file at the save":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.current
     ws.setTitle(id, "Load factor")
     ws.saveAll()
@@ -153,7 +146,7 @@ suite "edits and saves":
     check not fileExists(dir / "Hash maps.md")
 
   test "a title in edit keeps its end space, and its file keeps its name":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.current
     ws.setTitle(id, "Hashing ")
     ws.setBody(id, "New text")
@@ -167,7 +160,7 @@ suite "edits and saves":
     check not fileExists(dir / "Hash maps.md")
 
   test "a title in edit renames its file when its note leaves the screen":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.current
     ws.setTitle(id, "Load factor")
     ws.saveDue(monoSeconds() + 1)
@@ -179,7 +172,7 @@ suite "edits and saves":
     check fileExists(dir / "Load factor 2.md")
 
   test "a new note saves at once and asks for the focus in its title":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     ws.newNote()
     check ws.note(ws.current).title == "Untitled"
     check fileExists(dir / "Untitled.md")
@@ -191,14 +184,14 @@ suite "edits and saves":
     check ws.titles[0 .. 2] == @["Hash maps", "Untitled", "Untitled 2"]
 
   test "a hidden title gives its focus to the start of the body":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     ws.settings.showTitle = false
     ws.focusTitle(ws.current, caret = 3)
     check not ws.focus.title
     check ws.focus.caret == 0
 
   test "a link to a missing note makes it":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     ws.openLink("hash MAPS")
     check ws.note(ws.current).title == "Hash maps"
     ws.openLink("Tries")
@@ -208,7 +201,7 @@ suite "edits and saves":
     check request.caret == 0
 
   test "the list has the newest notes first, and the search filters it":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     ws.newNote("Fresh")
     checkpoint $ws.listed.mapIt((it.title, it.created.toUnixFloat))
     check ws.listed[0].title == "Fresh"
@@ -252,7 +245,7 @@ suite "rename and delete":
     else: delEnv("XDG_DATA_HOME")
 
   test "a rename moves the file and keeps its date and its tab":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.findKey("Load factor")
     let date = getLastModificationTime(dir / "Load factor.md")
     ws.renameNote(id, "Fill: factor")
@@ -266,7 +259,7 @@ suite "rename and delete":
     check ws.note(id).title == "hash MAPS 2"
 
   test "a rename of a changed note saves the change too":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.current
     ws.setBody(id, "New")
     ws.renameNote(id, "Hashing")
@@ -274,7 +267,7 @@ suite "rename and delete":
     check not ws.note(id).dirty
 
   test "a delete moves the file to the trash and closes its tab":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.current
     ws.setBody(id, "Last words")
     ws.deleteNote(id)
@@ -288,7 +281,7 @@ suite "rename and delete":
     check ws.note(ws.current).title == "Load factor"
 
   test "a deleted note is not the one opened last":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.current
     ws.openHome()
     ws.deleteNote(id)
@@ -447,7 +440,7 @@ suite "reading notes":
     setLastModificationTime(path, getTime() + initDuration(seconds = 5))
 
   test "a folder reads only the text of the note on screen":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     for note in ws.notes: check not note.loaded
     ws.showCurrent()
     for note in ws.notes:
@@ -455,7 +448,7 @@ suite "reading notes":
     check ws.note(ws.current).body.startsWith("A hash map")
 
   test "a closed tab drops the text of its note, after a save":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.findKey("Load factor")
     ws.show(id)
     check ws.note(id).loaded
@@ -466,7 +459,7 @@ suite "reading notes":
     check readFile(dir / "Load factor.md") == "Saved first\n"
 
   test "a note reads again when its file changed outside Azoth":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.current
     ws.showCurrent()
     ws.show(ws.findKey("Azoth"))
@@ -477,7 +470,7 @@ suite "reading notes":
 
   test "a save keeps a change outside Azoth, and Azoth's text goes to a " &
        "new note":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.current
     ws.showCurrent()
     ws.setBody(id, "Mine")
@@ -493,7 +486,7 @@ suite "reading notes":
     check ws.tabs[1] == noteTab(copy)
 
   test "a failed save tries again twice, then the note shows the error":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.current
     ws.showCurrent()
     ws.setBody(id, "Kept")
@@ -512,7 +505,7 @@ suite "reading notes":
     check readFile(dir / "Hash maps.md") == "Kept again\n"
 
   test "Try again saves at once":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.current
     ws.showCurrent()
     ws.setBody(id, "Kept")
@@ -526,7 +519,7 @@ suite "reading notes":
 
   test "a note that does not read shows the error, and reads only when " &
        "it comes on screen again":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     let id = ws.findKey("Load factor")
     let text = readFile(dir / "Load factor.md")
     removeFile(dir / "Load factor.md")
@@ -546,7 +539,7 @@ suite "reading notes":
     when defined(windows):
       skip()
     else:
-      let ws = fresh()
+      let ws = freshWorkspace(dir)
       let id = ws.current
       let path = dir / "Hash maps.md"
       let before = readFile(path)
@@ -572,7 +565,7 @@ suite "folders in the folder":
     else: delEnv("XDG_DATA_HOME")
 
   test "a new folder gets a free name, and a new note goes in it":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     check ws.newFolder("") == "Untitled folder"
     check ws.newFolder("", "untitled FOLDER") == "untitled FOLDER 2"
     check ws.newFolder("", "  ") == ""
@@ -617,7 +610,7 @@ suite "folders in the folder":
     check ws.note(ws.findKey("Load factor 2")).created == created
 
   test "a renamed or moved folder takes its notes and its open state":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     discard ws.newFolder("", "Uni")
     discard ws.newFolder("Uni", "Compilers")
     discard ws.newFolder("", "Archive")
@@ -661,7 +654,7 @@ suite "folders in the folder":
     check "Uni" notin again.expanded
 
   test "a deleted folder goes to the trash with its notes":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     discard ws.newFolder("", "Uni")
     discard ws.newFolder("Uni", "Compilers")
     ws.newNote("Lexing", "Uni/Compilers")
@@ -678,7 +671,7 @@ suite "folders in the folder":
     check ws.subfolders.len == 0
 
   test "a link finds the note in its own folder first, then near the top":
-    let ws = fresh()
+    let ws = freshWorkspace(dir)
     discard ws.newFolder("", "Uni")
     discard ws.newFolder("Uni", "Deep")
     ws.newNote("Graphs", "Uni/Deep")

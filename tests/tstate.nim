@@ -12,14 +12,14 @@ suite "state":
     check s.recentFolders == @["/a", "/b"]
 
   let home: SavedTab = (tkHome, "")
-  let none: seq[SavedTab] = @[]
+  let noTabs: seq[SavedTab] = @[]
 
   test "each folder keeps its tabs and its current tab":
     let s = openState(":memory:")
     check s.savedTabs("/a").isNone
     s.touchFolder("/a")
     s.touchFolder("/b")
-    check s.savedTabs("/a") == some((none, home, home))
+    check s.savedTabs("/a") == some((noTabs, home, home))
     let one = (tkNote, "One")
     let two = (tkBook, "Two.epub")
     s.saveTabs("/a", (@[one, two, (tkNote, "Three")], two, two))
@@ -36,7 +36,7 @@ suite "state":
     check s.recentFolders.len == 0
     check s.savedTabs("/a").isNone
     s.touchFolder("/a")
-    check s.savedTabs("/a") == some((none, home, home))
+    check s.savedTabs("/a") == some((noTabs, home, home))
 
   test "the tabs of Wyrd show notes":
     let file = getTempDir() / "azoth-tstate-wyrd" / "state.db"

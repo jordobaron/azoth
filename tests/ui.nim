@@ -2,8 +2,9 @@
 ## offscreen at the size of the window, and sends input events as the runtime
 ## does.
 
-import std/os
+import std/[os, sequtils, strutils]
 import limnen
+import limnen/books except fail
 import limnen/render/offscreen
 import limnen/testing
 import azoth
@@ -39,3 +40,21 @@ proc newUi*(dir: string, seed = true): Ui =
   result = ui
   # The first frame shows the current note, thus it reads its text.
   result.frame()
+
+proc texts*(ui: Ui): seq[string] =
+  ## The texts that the last frame paints.
+  ui.glyphRuns.mapIt(it.text)
+
+proc hasText*(root: Widget, label: string): bool =
+  ## True when `root`, or a widget in it, is a `Text` with `label`.
+  if root of Text and Text(root).text == label: return true
+  for child in root.children:
+    if child.hasText(label): return true
+
+proc selectWords*(r: BookReader, words: string): int =
+  ## Selects the first `words` in the first section of the book, and gives
+  ## their first byte.
+  let section = BookRange(section: 0, first: 0, stop: high(int))
+  result = r.textOf(section).find(words)
+  r.selection = BookRange(section: 0, first: result,
+                          stop: result + words.len)

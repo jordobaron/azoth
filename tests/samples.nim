@@ -2,7 +2,7 @@
 ## into a folder.
 
 import std/[algorithm, os, strutils, times]
-import azoth/[markup, store, workspace]
+import azoth/[markup, state, store, workspace]
 
 type
   SampleNote* = tuple
@@ -132,3 +132,12 @@ proc openNewest*(ws: Workspace, count = 3) =
   for note in newest[0 ..< min(count, newest.len)]:
     ws.open(note.id)
   if newest.len > 0: ws.open(newest[0].id)
+
+proc freshWorkspace*(dir: string): Workspace =
+  ## A workspace of a new folder of the sample notes at `dir`, with the
+  ## newest notes in tabs.
+  removeDir(dir)
+  seedNotes(dir)
+  result = newWorkspace(openState(":memory:"))
+  result.openFolder(dir)
+  result.openNewest()

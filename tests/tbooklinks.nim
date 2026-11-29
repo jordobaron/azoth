@@ -1,4 +1,4 @@
-import std/[os, sequtils, strutils, tables, unittest]
+import std/[os, tables, unittest]
 import limnen
 import limnen/books except fail
 import azoth/[bookcards, booklinks, library, markup, reading, store,
@@ -11,8 +11,6 @@ let source = getTempDir() / "azoth-tbooklinks-source"
 suite "links to books":
   var ui: Ui
   var id: BookId
-
-  proc texts(): seq[string] = ui.glyphRuns.mapIt(it.text)
 
   proc noteIn(title, folder, body: string): NoteId =
     ui.ws.newNote(title, folder)
@@ -63,20 +61,30 @@ suite "links to books":
     check card != nil
     check card.frame.h > 40
     for label in ["The Voyage", "Chapter 3", "Open at chapter"]:
-      check label in texts()
+      check label in ui.texts
     ui.click(card.frame.center)
     ui.frame()
     check ui.ws.onScreen == bookTab(id)
     check ui.ws.readers[id].position.section == 2
+
+  test "the card of a link to a highlight opens the book at its words":
+    let note = noteIn("Tides", "", "[A quote](Books/The%20Voyage.epub#" &
+                      "chapter2.xhtml@40)")
+    ui.ws.focusBody(note, 0)
+    ui.frame()
+    ui.frame()
+    check "Open at highlight" in ui.texts
+    ui.click(ui.last.withKey(cardKey(0)).frame.center)
+    ui.frame()
+    check ui.ws.onScreen == bookTab(id)
+    check ui.ws.readers[id].position == Position(section: 1, offset: 40)
 
   test "Create note quotes a highlight, and the book lists the note":
     ui.ws.openBook(id)
     ui.frame()
     let r = ui.ws.readers[id]
     let words = "The sea was calm, and the ship went on to the west."
-    let at = r.textOf(BookRange(section: 0, first: 0,
-                                stop: high(int))).find(words)
-    r.selection = BookRange(section: 0, first: at, stop: at + words.len)
+    let at = r.selectWords(words)
     ui.frame()
     ui.click(ui.last.buttonWith("Highlight").frame.center)
     ui.frame()
@@ -90,11 +98,11 @@ suite "links to books":
     check note.body == "> " & words & "\n\n[1. Chapter 1](The%20Voyage.epub#" &
       r.book.sections[0].href & "@" & $at & ")"
     ui.frame()
-    check "Open at highlight" in texts()
+    check "Open at highlight" in ui.texts
     ui.ws.saveAll()
     ui.ws.openBook(id)
     ui.frame()
-    check "Notes that mention this book" in texts()
+    check "Notes that mention this book" in ui.texts
     ui.click(ui.last.withKey("mention:" & $note.id).frame.center)
     ui.frame()
     check ui.ws.current == note.id
@@ -110,8 +118,8 @@ suite "links to books":
   test "the path of a note shows above its title, and Home shows Home":
     discard noteIn("Tides", "Books", "Waves")
     ui.frame()
-    check "Home" in texts()
-    check " / Books" in texts()
+    check "Home" in ui.texts
+    check " / Books" in ui.texts
     ui.click(ui.last.withKey("crumbs").children[0].frame.center)
     ui.frame()
     check ui.ws.onScreen.kind == tkHome

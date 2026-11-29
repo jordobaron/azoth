@@ -12,14 +12,8 @@ proc voyagePath(): string = source / "The Voyage.epub"
 proc pickVoyage(title, start: string, filters: seq[FileFilter],
                 multiple: bool): seq[string] {.nimcall, gcsafe.} =
   ## The file dialog of the tests: it chooses The Voyage.
+  # A gcsafe proc cannot read the global `source`.
   @[getTempDir() / "azoth-tlibrary-source" / "The Voyage.epub"]
-
-proc texts(ui: Ui): seq[string] = ui.glyphRuns.mapIt(it.text)
-
-proc hasText(root: Widget, label: string): bool =
-  if root of Text and Text(root).text == label: return true
-  for child in root.children:
-    if child.hasText(label): return true
 
 proc only(ws: Workspace): BookFile =
   check ws.books.len == 1

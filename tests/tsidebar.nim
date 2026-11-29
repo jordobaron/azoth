@@ -8,11 +8,6 @@ let data = getTempDir() / "azoth-tsidebar-data"
 let firstThree = ["Hash maps", "Load factor", "Reading list"]
   ## The newest notes, from the open note down.
 
-proc hasText(root: Widget, label: string): bool =
-  if root of Text and Text(root).text == label: return true
-  for child in root.children:
-    if child.hasText(label): return true
-
 proc shiftClick(ui: Ui, title: string) =
   ui.click(ui.last.buttonWith(title).frame.center, {Modifier.Shift})
   ui.frame()
