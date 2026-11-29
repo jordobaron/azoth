@@ -25,8 +25,9 @@ book that you open from a Home tab takes the place of that tab, as a page
 in a browser does. The first visit of a folder shows a Home tab, and so
 does the close of the last tab. Home shows:
 
-* A greeting for the time of day: "Good morning" from 3:00 to 11:59, "Good
-  afternoon" from 12:00 to 17:59, and "Good evening" from 18:00 to 2:59.
+* A greeting for the time of day: "Good morning." from 3:00 to 11:59,
+  "Good afternoon." from 12:00 to 17:59, and "Good evening." from 18:00 to
+  2:59.
 * Continue reading or Continue writing: the note or the book that was on
   screen last. A book shows its chapter, its read part and a Resume
   button. A note shows its folder, how long ago it changed, its first

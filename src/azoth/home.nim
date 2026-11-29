@@ -55,9 +55,9 @@ func inSentence(ago: string): string =
 func greeting*(hour: int): string =
   ## The greeting at an hour of the day, from 0 to 23: the morning starts at
   ## 3:00, the afternoon at 12:00 and the evening at 18:00.
-  if hour in 3 .. 11: "Good morning"
-  elif hour in 12 .. 17: "Good afternoon"
-  else: "Good evening"
+  if hour in 3 .. 11: "Good morning."
+  elif hour in 12 .. 17: "Good afternoon."
+  else: "Good evening."
 
 func whereOf(note: Note): string =
   ## The folder of the note, or "Notes" at the top.

@@ -24,9 +24,9 @@ suite "home helpers":
     check ago(initDuration(days = 400)) == "Oct 24, 2025"
 
   test "the greeting follows the hour of the day":
-    for hour in 3 .. 11: check greeting(hour) == "Good morning"
-    for hour in 12 .. 17: check greeting(hour) == "Good afternoon"
-    for hour in [18, 23, 0, 2]: check greeting(hour) == "Good evening"
+    for hour in 3 .. 11: check greeting(hour) == "Good morning."
+    for hour in 12 .. 17: check greeting(hour) == "Good afternoon."
+    for hour in [18, 23, 0, 2]: check greeting(hour) == "Good evening."
 
   test "the first paragraph of a note is plain text on one line":
     check firstParagraph("# Title\n\n- A `hash` *map* with [[Load factor]]" &
