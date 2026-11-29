@@ -39,9 +39,9 @@ does the close of the last tab. Home shows:
 * Recent books: the four books opened or added last, each with its author
   and its read part.
 
-The note or the book of Continue does not show again in its list. A part
-with nothing to show does not show. A folder without notes or books shows
-buttons for a new note and for "Add books…".
+The lists show the note or the book of Continue too. A part with nothing
+to show does not show. A folder without notes or books shows buttons for a
+new note and for "Add books…".
 
 Ctrl+O opens "Search notes and books", a list in the look of the command
 palette. Type a part of a title to find a note or a book, and Enter or a

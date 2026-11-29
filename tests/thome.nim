@@ -66,7 +66,7 @@ suite "home page":
     removeDir(dir)
     removeDir(source)
 
-  test "the note on screen last shows in Continue writing, the rest below":
+  test "the note on screen last shows in Continue writing and in its list":
     ui = newUi(dir)
     let last = ui.ws.current
     ui.ws.showHome()
@@ -85,7 +85,7 @@ suite "home page":
     check "Recent notes" in texts()
     check "Recent books" notin texts()
     check keys("recent note:") == 4
-    check ui.last.withKey("recent note:" & $last).isNil
+    check not ui.last.withKey("recent note:" & $last).isNil
     let row = "recent note:" & $ui.ws.findKey("Load factor")
     ui.click(ui.last.withKey(row).frame.center)
     ui.frame()
@@ -93,7 +93,6 @@ suite "home page":
     ui.ws.showHome()
     ui.frame()
     check textsIn("continue")[1] == "Load factor"
-    check not ui.last.withKey("recent note:" & $last).isNil
     ui.click(ui.last.withKey("continue").frame.center)
     ui.frame()
     check ui.ws.note(ui.ws.current).title == "Load factor"
@@ -113,7 +112,7 @@ suite "home page":
     for label in ["Chapter 1 · Chapter 1", "The Voyage", "Ann Reed",
                   "Resume"]:
       check label in textsIn("continue")
-    check keys("recent book:") == 1
+    check keys("recent book:") == 2
     check textsIn("recent book:" & $book("The Shore")) ==
       @["The Shore", "Bo Lind", "0%"]
     check Button(ui.last.withKey("continue")).borderColor == lineRaised
@@ -123,12 +122,25 @@ suite "home page":
     ui.click(ui.last.withKey("continue").frame.center)
     ui.frame()
     check ui.ws.onScreen == bookTab(voyage)
-    # A note on screen takes the place of the book, which joins the list.
+    # A note on screen takes the place of the book in Continue.
     ui.ws.open(ui.ws.findKey("Load factor"))
     ui.ws.showHome()
     ui.frame()
     check "Continue writing" in texts()
     check keys("recent book:") == 2
+
+  test "the one book of a folder shows in Continue reading and in its list":
+    ui = newUi(dir)
+    ui.ws.addBooks([writeEpub(source, "The Voyage", "Ann Reed")])
+    let voyage = book("The Voyage")
+    ui.ws.openBook(voyage)
+    ui.frame()
+    ui.ws.showHome()
+    ui.frame()
+    check "Continue reading" in texts()
+    check "Recent books" in texts()
+    check textsIn("recent book:" & $voyage) == @["The Voyage", "Ann Reed",
+                                                  "0%"]
 
   test "an empty folder asks for a note or a book":
     ui = newUi(dir, seed = false)

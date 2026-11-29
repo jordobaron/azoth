@@ -5,7 +5,7 @@
 ## does not show, and an empty folder shows buttons that make a note or add
 ## books.
 
-import std/[algorithm, math, options, sequtils, strutils, times]
+import std/[algorithm, math, options, strutils, times]
 import limnen
 import ./[bookdata, booklinks, covers, icons, library, markup, reader, reading,
           store, theme, workspace]
@@ -137,8 +137,6 @@ func recentAt(book: BookFile): float64 =
   ## newer.
   max(book.data.openedAt, book.created.toUnixFloat)
 
-func shows(last: Option[Tab], tab: Tab): bool = last.isSome and last.get == tab
-
 proc continueTab(ws: Workspace): Option[Tab] =
   ## The note or the book opened last. Before the first open, the newer of
   ## the book read last and the note changed last.
@@ -151,16 +149,18 @@ proc continueTab(ws: Workspace): Option[Tab] =
     if note.modified.toUnixFloat > newest:
       (newest, result) = (note.modified.toUnixFloat, some(noteTab(note.id)))
 
-proc recentNotes(ws: Workspace, last: Option[Tab]): seq[Note] =
-  ## The notes changed last, without the note of Continue.
-  result = ws.notes.filterIt(not last.shows(noteTab(it.id)))
-  result.sort(proc (a, b: Note): int = cmp(b.modified, a.modified))
+func changedFirst(a, b: Note): int = cmp(b.modified, a.modified)
+func recentFirst(a, b: BookFile): int = cmp(b.recentAt, a.recentAt)
+
+proc recentNotes(ws: Workspace): seq[Note] =
+  ## The notes changed last. The note of Continue is one of them too.
+  result = ws.notes.sorted(changedFirst)
   result.setLen(min(result.len, recentRows))
 
-proc recentBooks(ws: Workspace, last: Option[Tab]): seq[BookFile] =
-  ## The books opened or added last, without the book of Continue.
-  result = ws.books.filterIt(not last.shows(bookTab(it.id)))
-  result.sort(proc (a, b: BookFile): int = cmp(b.recentAt, a.recentAt))
+proc recentBooks(ws: Workspace): seq[BookFile] =
+  ## The books opened or added last. The book of Continue is one of them
+  ## too.
+  result = ws.books.sorted(recentFirst)
   result.setLen(min(result.len, recentRows))
 
 proc SectionTitle(text: string): Widget =
@@ -322,8 +322,8 @@ proc TimeArt(hour: int): Widget =
 proc Sections(ws: Workspace, now: Time, hour: int): Widget =
   ## The greeting, Continue and the lists, in a column.
   let last = ws.continueTab
-  let notes = ws.recentNotes(last)
-  let books = ws.recentBooks(last)
+  let notes = ws.recentNotes
+  let books = ws.recentBooks
   gui:
     Column(width = percent(100), maxWidth = pageWidth,
            padding = insets(56, 40 - rowBleed, 64, 40 - rowBleed), gap = 40):
