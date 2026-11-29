@@ -88,7 +88,7 @@ proc Pages(ws: Workspace, id: BookId, r: BookReader): Widget =
              highlightColor = giltGround, highlightLine = gilt,
              onPosition = (proc (p: Position) = ws.savePlace(id)),
              onSelect = (proc (range: BookRange) = discard)):
-      if r.selection.first < r.selection.stop:
+      if r.selection.first < r.selection.stop and not r.selecting:
         SelectionMenu(ws, id)
 
 proc Failure(message: string): Widget =

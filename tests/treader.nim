@@ -112,6 +112,20 @@ suite "reader page":
     check data().highlights.len == 0
     check reader().highlights.len == 0
 
+  test "the menu of a selection shows when the drag ends":
+    let pages = ui.last.withKey("pages:" & $id).frame
+    let start = vec2(pages.x + pages.w / 2, pages.y + pages.h / 3)
+    ui.moveTo(start)
+    ui.send(press())
+    ui.moveTo(start + vec2(0, 6))
+    ui.moveTo(start + vec2(0, 60))
+    ui.frame()
+    check reader().selection.first < reader().selection.stop
+    check ui.last.withKey("selection") == nil
+    ui.send(release())
+    ui.frame()
+    check ui.last.withKey("selection") != nil
+
   test "a highlight finds its words when the bytes of its section moved":
     let words = "chapter 1, paragraph 2."
     let text = reader().textOf(BookRange(section: 0, first: 0,
