@@ -27,8 +27,15 @@ let
     ## The crows and the fence.
   appIcon* = assetsDir / "icon.png"
     ## The 128 px icon of `packaging/icon/hicolor`, for the About section.
+  # The sun and the moon of the time of day, at the top right of Home. Each
+  # file has the part that shows and the fade of its board.
+  morningArt* = assetsDir / "home-morning.png"
+    ## The sun that rises over a horizon of dots.
+  dayArt* = assetsDir / "home-day.png" ## The sun.
+  eveningArt* = assetsDir / "home-evening.png" ## The moon.
 
 const
+  homeArtOpacity* = 0.45'f32
   sidebarArtOpacity* = 0.8'f32
   # The snow gives the dots, and the dark parts give none. The dots are 5
   # pixels apart in the design, thus the cells differ with the zoom.

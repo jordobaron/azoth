@@ -1,8 +1,9 @@
-## Home: the start page of the folder of the notes, as the Home board of the
-## design draws it. It greets the user for the time of day, and shows the
-## note or the book opened last, to go on with, then the recent notes and
-## the recent books. A part with nothing to show does not show, and an
-## empty folder shows buttons that make a note or add books.
+## Home: the start page of the folder of the notes, as the Home boards of the
+## design draw it. It greets the user for the time of day, with the sun or
+## the moon, and shows the note or the book opened last, to go on with,
+## then the recent notes and the recent books. A part with nothing to show
+## does not show, and an empty folder shows buttons that make a note or add
+## books.
 
 import std/[algorithm, math, options, sequtils, strutils, times]
 import limnen
@@ -52,12 +53,29 @@ func inSentence(ago: string): string =
   ## date keeps its capital.
   if ago in ["Just now", "Yesterday", "Last week"]: ago.toLowerAscii else: ago
 
+type TimeOfDay {.pure.} = enum
+  Morning, Day, Evening
+
+func timeOfDay(hour: int): TimeOfDay =
+  ## The part of the day at an hour from 0 to 23: the morning starts at
+  ## 3:00, the day at 12:00 and the evening at 18:00.
+  if hour in 3 .. 11: TimeOfDay.Morning
+  elif hour in 12 .. 17: TimeOfDay.Day
+  else: TimeOfDay.Evening
+
 func greeting*(hour: int): string =
-  ## The greeting at an hour of the day, from 0 to 23: the morning starts at
-  ## 3:00, the afternoon at 12:00 and the evening at 18:00.
-  if hour in 3 .. 11: "Good morning."
-  elif hour in 12 .. 17: "Good afternoon."
-  else: "Good evening."
+  case timeOfDay(hour)
+  of TimeOfDay.Morning: "Good morrow."
+  of TimeOfDay.Day: "Good day."
+  of TimeOfDay.Evening: "A fair evening."
+
+proc artOf*(hour: int): tuple[source: string, width, height: float32] =
+  ## The sun or the moon at the top right of Home at the hour, with its size
+  ## in logical pixels.
+  case timeOfDay(hour)
+  of TimeOfDay.Morning: (morningArt, 390'f32, 250'f32)
+  of TimeOfDay.Day: (dayArt, 270'f32, 322'f32)
+  of TimeOfDay.Evening: (eveningArt, 226'f32, 261'f32)
 
 func whereOf(note: Note): string =
   ## The folder of the note, or "Notes" at the top.
@@ -294,28 +312,44 @@ proc EmptyHome(ws: Workspace): Widget =
         PageButton(IconName.Plus, "New note", proc () = ws.newNote())
         PageButton(IconName.Book, "Add books…", proc () = ws.chooseBooks())
 
-proc HomePage*(ws: Workspace, now = getTime()): Widget =
-  if ws.notes.len == 0 and ws.books.len == 0: return EmptyHome(ws)
+proc TimeArt(hour: int): Widget =
+  let art = artOf(hour)
+  gui:
+    Row(justify = End, align = Start):
+      Image(source = art.source, width = art.width, height = art.height,
+            shrink = 0, tint = white.faded(homeArtOpacity))
+
+proc Sections(ws: Workspace, now: Time, hour: int): Widget =
+  ## The greeting, Continue and the lists, in a column.
   let last = ws.continueTab
   let notes = ws.recentNotes(last)
   let books = ws.recentBooks(last)
   gui:
+    Column(width = percent(100), maxWidth = pageWidth,
+           padding = insets(56, 40 - rowBleed, 64, 40 - rowBleed), gap = 40):
+      Box(padding = insets(0, rowBleed)):
+        Text(text = greeting(hour), size = 30, weight = FontWeight.SemiBold,
+             lineHeight = 1.15, color = inkStrong)
+      if last.isSome:
+        Continue(ws, last.get, now)
+      if notes.len > 0 or books.len > 0:
+        Row(wrap = true, align = Start, gap = 40 - 2 * rowBleed):
+          if notes.len > 0:
+            RecentList("Recent notes"):
+              for note in notes:
+                NoteRow(ws, note, now)
+          if books.len > 0:
+            RecentList("Recent books"):
+              for book in books:
+                BookRow(ws, book)
+
+proc HomePage*(ws: Workspace, now = getTime()): Widget =
+  if ws.notes.len == 0 and ws.books.len == 0: return EmptyHome(ws)
+  let hour = now.local.hour
+  gui:
     ScrollView(key = "home", grow = 1):
-      Column(width = percent(100), maxWidth = pageWidth, alignSelf = Center,
-             padding = insets(56, 40 - rowBleed, 64, 40 - rowBleed), gap = 40):
-        Box(padding = insets(0, rowBleed)):
-          Text(text = greeting(now.local.hour), size = 30,
-               weight = FontWeight.SemiBold, lineHeight = 1.15,
-               color = inkStrong)
-        if last.isSome:
-          Continue(ws, last.get, now)
-        if notes.len > 0 or books.len > 0:
-          Row(wrap = true, align = Start, gap = 40 - 2 * rowBleed):
-            if notes.len > 0:
-              RecentList("Recent notes"):
-                for note in notes:
-                  NoteRow(ws, note, now)
-            if books.len > 0:
-              RecentList("Recent books"):
-                for book in books:
-                  BookRow(ws, book)
+      # The art of the hour lies behind the page, and scrolls with it.
+      Stack(width = percent(100)):
+        TimeArt(hour)
+        Column(align = Center):
+          Sections(ws, now, hour)

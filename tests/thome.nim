@@ -23,10 +23,17 @@ suite "home helpers":
     check ago(initDuration(days = 45)) == "Oct 14"
     check ago(initDuration(days = 400)) == "Oct 24, 2025"
 
-  test "the greeting follows the hour of the day":
-    for hour in 3 .. 11: check greeting(hour) == "Good morning."
-    for hour in 12 .. 17: check greeting(hour) == "Good afternoon."
-    for hour in [18, 23, 0, 2]: check greeting(hour) == "Good evening."
+  test "the greeting and its art follow the hour of the day":
+    for hour in 3 .. 11:
+      check greeting(hour) == "Good morrow."
+      check artOf(hour).source == morningArt
+    for hour in 12 .. 17:
+      check greeting(hour) == "Good day."
+      check artOf(hour).source == dayArt
+    for hour in [18, 23, 0, 2]:
+      check greeting(hour) == "A fair evening."
+      check artOf(hour).source == eveningArt
+    for art in [morningArt, dayArt, eveningArt]: check fileExists(art)
 
   test "the first paragraph of a note is plain text on one line":
     check firstParagraph("# Title\n\n- A `hash` *map* with [[Load factor]]" &
@@ -65,6 +72,9 @@ suite "home page":
     ui.ws.showHome()
     ui.frame()
     check greeting(now().hour) in texts()
+    var images: seq[Image]
+    findAll(ui.last.withKey("home"), images)
+    check images.anyIt(it.source == artOf(now().hour).source)
     check "Continue writing" in texts()
     let card = textsIn("continue")
     check card[0].startsWith("Notes · edited ")

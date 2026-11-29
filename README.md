@@ -25,8 +25,9 @@ book that you open from a Home tab takes the place of that tab, as a page
 in a browser does. The first visit of a folder shows a Home tab, and so
 does the close of the last tab. Home shows:
 
-* A greeting for the time of day: "Good morning." from 3:00 to 11:59,
-  "Good afternoon." from 12:00 to 17:59, and "Good evening." from 18:00 to
+* A greeting for the time of day, with its art at the top right: "Good
+  morrow." and the rising sun from 3:00 to 11:59, "Good day." and the sun
+  from 12:00 to 17:59, and "A fair evening." and the moon from 18:00 to
   2:59.
 * Continue reading or Continue writing: the note or the book that was on
   screen last. A book shows its chapter, its read part and a Resume
@@ -432,6 +433,13 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   while the files load. They are cut from a 960×1122 detail:
   `limbourg-february-top.jpg` is 960×248 at (0, 0), and
   `limbourg-february-bottom.jpg` is 673×359 at (287, 763).
+  `home-morning.png`, `home-day.png` and `home-evening.png` are the rising
+  sun, the sun and the moon of Home, from the halftones of the Home boards
+  of the design. Each file is the part that its board shows, with the fade
+  of the board in its alpha. `home-day.png` is 591×705 at (0, 285) of the
+  920×990 sun, and `home-evening.png` is 636×734 at (0, 39) of the 760×773
+  moon, each with a round fade. `home-morning.png` is the left 855 pixels
+  of the 1008×538 rising sun under 10 clear rows, with a fade to the left.
   `scribe.jpg` is a former sidebar image, not in use: a scribe from a scan
   of "The Art and Practice of Typography" on archive.org
   (`artpracticeoftyp00gres`). `icon.png` is the 128 px icon of
