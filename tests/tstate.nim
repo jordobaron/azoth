@@ -19,24 +19,24 @@ suite "state":
     check s.savedTabs("/a").isNone
     s.touchFolder("/a")
     s.touchFolder("/b")
-    check s.savedTabs("/a") == some((none, home))
+    check s.savedTabs("/a") == some((none, home, home))
     let one = (tkNote, "One")
     let two = (tkBook, "Two.epub")
-    s.saveTabs("/a", (@[one, two, (tkNote, "Three")], two))
-    s.saveTabs("/b", (@[(tkNote, "Other")], home))
-    s.saveTabs("/a", (@[two, one], one))
-    check s.savedTabs("/a") == some((@[two, one], one))
-    check s.savedTabs("/b") == some((@[(tkNote, "Other")], home))
+    s.saveTabs("/a", (@[one, two, (tkNote, "Three")], two, two))
+    s.saveTabs("/b", (@[(tkNote, "Other")], home, home))
+    s.saveTabs("/a", (@[two, one], home, one))
+    check s.savedTabs("/a") == some((@[two, one], home, one))
+    check s.savedTabs("/b") == some((@[(tkNote, "Other")], home, home))
 
   test "a forgotten folder loses its tabs":
     let s = openState(":memory:")
     s.touchFolder("/a")
-    s.saveTabs("/a", (@[(tkNote, "One")], (tkNote, "One")))
+    s.saveTabs("/a", (@[(tkNote, "One")], (tkNote, "One"), (tkNote, "One")))
     s.forgetFolder("/a")
     check s.recentFolders.len == 0
     check s.savedTabs("/a").isNone
     s.touchFolder("/a")
-    check s.savedTabs("/a") == some((none, home))
+    check s.savedTabs("/a") == some((none, home, home))
 
   test "the tabs of Wyrd show notes":
     let file = getTempDir() / "azoth-tstate-wyrd" / "state.db"
@@ -56,7 +56,33 @@ suite "state":
     let s = openState(file)
     check s.recentFolders == @["/a"]
     check s.savedTabs("/a") == some((@[(tkNote, "One"), (tkNote, "Two")],
-                                     (tkNote, "Two")))
+                                     (tkNote, "Two"), home))
+    s.close()
+    removeDir(file.parentDir)
+
+  test "a state of Azoth 0.1 keeps its tabs, and keeps the last item next":
+    let file = getTempDir() / "azoth-tstate-v1" / "state.db"
+    removeDir(file.parentDir)
+    createDir(file.parentDir)
+    # The tables of Azoth 0.1, as Debby made them.
+    let db = openDatabase(file)
+    db.query("CREATE TABLE recent_folder (id INTEGER PRIMARY KEY " &
+             "AUTOINCREMENT, path TEXT, opened_at REAL, current_note TEXT, " &
+             "current_kind TEXT)")
+    db.query("CREATE TABLE open_tab (id INTEGER PRIMARY KEY AUTOINCREMENT, " &
+             "folder_id INTEGER, note TEXT, kind TEXT, position INTEGER)")
+    db.query("INSERT INTO recent_folder VALUES (1, '/a', 5, '', 'home')")
+    db.query("INSERT INTO open_tab VALUES (1, 1, 'One', 'note', 0)")
+    db.query("PRAGMA user_version = 1")
+    db.close()
+    let s = openState(file)
+    let one = (tkNote, "One")
+    check s.savedTabs("/a") == some((@[one], home, home))
+    s.saveTabs("/a", (@[one], home, one))
+    check s.savedTabs("/a") == some((@[one], home, one))
+    # Debby writes the empty key of Home as NULL.
+    s.saveTabs("/a", (@[one], home, home))
+    check s.savedTabs("/a") == some((@[one], home, home))
     s.close()
     removeDir(file.parentDir)
 

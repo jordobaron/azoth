@@ -25,16 +25,21 @@ book that you open from a Home tab takes the place of that tab, as a page
 in a browser does. The first visit of a folder shows a Home tab, and so
 does the close of the last tab. Home shows:
 
-* Continue: the book read last, with its chapter, its read part and a
-  Resume button, and the three notes changed last, each with its first
-  line, its folder and how long ago it changed.
-* Reading: the books in progress, on a shelf, the last read first.
-* Recent notes: the five notes changed last.
-* From your reading: the three newest highlights of all books, each with
-  "Create note".
+* A greeting for the time of day: "Good morning" from 3:00 to 11:59, "Good
+  afternoon" from 12:00 to 17:59, and "Good evening" from 18:00 to 2:59.
+* Continue reading or Continue writing: the note or the book that was on
+  screen last. A book shows its chapter, its read part and a Resume
+  button. A note shows its folder, how long ago it changed, its first
+  paragraph and a Keep writing button. Before the first open, it is the
+  newer of the book read last and the note changed last.
+* Recent notes: the four notes changed last, each with its folder and how
+  long ago it changed.
+* Recent books: the four books opened or added last, each with its author
+  and its read part.
 
-A part with nothing to show does not show. A folder without notes or
-books shows buttons for a new note and for "Add books…".
+The note or the book of Continue does not show again in its list. A part
+with nothing to show does not show. A folder without notes or books shows
+buttons for a new note and for "Add books…".
 
 Ctrl+O opens "Search notes and books", a list in the look of the command
 palette. Type a part of a title to find a note or a book, and Enter or a
@@ -94,8 +99,9 @@ so a sync tool copies it with the notes:
   its hash when it opens. A highlight keeps its words, thus it finds its
   place again when a later Limnen lays out the text in other bytes.
 
-Each device keeps the recent folders and the tabs of each folder in SQLite,
-through the [Debby](https://github.com/treeform/debby) ORM, in
+Each device keeps the recent folders, and the tabs of each folder with the
+note or the book on screen last, in SQLite, through the
+[Debby](https://github.com/treeform/debby) ORM, in
 `~/.local/state/azoth/state.db` (`$XDG_STATE_HOME`), or in
 `%LOCALAPPDATA%\Azoth` on Windows. At the next start, the last folder opens
 with its tabs, and the folder of the open note shows its contents. On

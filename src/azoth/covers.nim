@@ -1,5 +1,6 @@
 ## The covers of the books, which are typographic: a tone that stays the
-## same for each book, a darker spine, and in the tree a gilt ribbon.
+## same for each book, a darker spine, and in the tree and the lists a gilt
+## ribbon.
 
 import std/[hashes, math]
 import limnen
@@ -34,6 +35,23 @@ proc TreeCover*(book: BookFile): Widget =
                     "<path d='M0 0H3V19L1.5 17.1L0 19Z' fill='#ffffff'/>" &
                     "</svg>",
               width = 3, height = 19, tint = gilt)
+
+proc ListCover*(book: BookFile): Widget =
+  ## A book of 24 by 32 pixels for a line of a list. Its ribbon hangs 5
+  ## pixels out at the bottom, and a box of 42 pixels keeps the book in its
+  ## middle.
+  gui:
+    Stack(width = 24, height = 42, shrink = 0):
+      Column(padding = insets(5, 0, 0, 0)):
+        Row(width = 24, height = 32, radius = corners(2, 4, 4, 2),
+            background = book.coverOf, borderWidth = 1,
+            borderColor = rgba(255, 255, 255, 0.14)):
+          Box(width = 3, background = rgba(0, 0, 0, 0.35))
+      Row(padding = insets(5, 0, 0, 6)):
+        Image(svg = "<svg width='5' height='37' viewBox='0 0 5 37'>" &
+                    "<path d='M0 0H5V37L2.5 33.3L0 37Z' fill='#ffffff'/>" &
+                    "</svg>",
+              width = 5, height = 37, tint = gilt)
 
 proc SmallCover*(book: BookFile, width, height: float32): Widget =
   ## A plain cover, for a card or a line.

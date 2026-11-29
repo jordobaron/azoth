@@ -111,6 +111,9 @@ type
     hoveredPlace*: string
       ## The key of the place of a highlight under the pointer, or "". The
       ## title of its chapter shows above it.
+    hoveredContinue*: bool
+      ## True while the pointer is on the card of Continue on Home. Its
+      ## border is lighter then.
     drawing*: DrawingEdit ## The drawing in edit, or nil.
     links*: LinkList
     body*: tuple[id: NoteId, area: TextArea]

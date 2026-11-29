@@ -1,19 +1,20 @@
-## Home: the first tab, the start page of the folder of the notes, as the
-## Home board of the design draws it. It shows the book to go on with and
-## the latest notes, the shelf of the books in progress, the recent notes,
-## and the latest highlights. A part with nothing to show does not show,
-## and an empty folder shows buttons that make a note or add books.
+## Home: the start page of the folder of the notes, as the Home board of the
+## design draws it. It greets the user for the time of day, and shows the
+## note or the book opened last, to go on with, then the recent notes and
+## the recent books. A part with nothing to show does not show, and an
+## empty folder shows buttons that make a note or add books.
 
-import std/[algorithm, math, sequtils, strutils, times]
+import std/[algorithm, math, options, sequtils, strutils, times]
 import limnen
-import ./[bookdata, booklinks, covers, icons, library, reader, reading, store,
-          theme, workspace]
+import ./[bookdata, booklinks, covers, icons, library, markup, reader, reading,
+          store, theme, workspace]
 
 const
   pageWidth = 1080'f32 ## The widest that the content of Home gets.
-  recentCards = 3 ## The notes beside the book to go on with.
-  recentRows = 5
-  latestMarks = 3
+  recentRows = 4 ## The rows of each list.
+  rowBleed = 12'f32
+    ## The rows reach this far past their text at each side, as their hover
+    ## shows. The other parts of the page keep this padding.
 
 func plural(count: int, noun: string): string =
   $count & " " & noun & (if count == 1: "" else: "s")
@@ -46,9 +47,25 @@ proc timeAgo*(time, now: Time, short = false, zone = local()): string =
     time.inZone(zone).format("MMM d")
   else: time.inZone(zone).format("MMM d, yyyy")
 
+func inSentence(ago: string): string =
+  ## A time of `timeAgo` for the middle of a sentence, as "yesterday". A
+  ## date keeps its capital.
+  if ago in ["Just now", "Yesterday", "Last week"]: ago.toLowerAscii else: ago
+
+func greeting*(hour: int): string =
+  ## The greeting at an hour of the day, from 0 to 23: the morning starts at
+  ## 3:00, the afternoon at 12:00 and the evening at 18:00.
+  if hour in 3 .. 11: "Good morning"
+  elif hour in 12 .. 17: "Good afternoon"
+  else: "Good evening"
+
 func whereOf(note: Note): string =
   ## The folder of the note, or "Notes" at the top.
   if note.folder.len > 0: note.folder else: "Notes"
+
+func shownTitle(book: BookFile): string =
+  ## The title from the book, else the name of its file.
+  if book.data.title.len > 0: book.data.title else: book.title
 
 func plainText(line: string): string =
   ## The line without the marks of Markdown: code, emphasis, and links, of
@@ -67,13 +84,24 @@ func plainText(line: string): string =
     if line[i] != '[': result.add line[i]
     inc i
 
-func firstLine*(text: string): string =
-  ## The first line of the text that is not blank, as plain text, without
-  ## the marks of a heading, a list or a quote.
+func isProse(line: string): bool =
+  ## True for a line of a paragraph, a list or a quote, and not of a
+  ## heading, a fence of code or a picture.
+  line.len > 0 and not line.startsWith('#') and not line.startsWith("![") and
+    fenceOf(line).len == 0
+
+func firstParagraph*(text: string): string =
+  ## The first paragraph of the text, as plain text on one line. The
+  ## headings, the code and the pictures before it do not count.
+  var code = false
   for line in text.splitLines:
-    let s = line.strip.strip(trailing = false,
-                             chars = {'#', '-', '*', '>', ' '})
-    if s.len > 0: return s.plainText
+    let s = line.strip
+    if fenceOf(s).len > 0: code = not code
+    if code or not s.isProse:
+      if result.len > 0: break
+      continue
+    if result.len > 0: result.add ' '
+    result.add s.strip(trailing = false, chars = {'-', '*', '>', ' '}).plainText
 
 func chapterLine(chapter: string): string =
   ## "Chapter 1 · Loomings" of "I: Loomings".
@@ -86,6 +114,37 @@ func readLabel(data: BookData): string =
   if data.pages > 0:
     result.add " · p. " & $data.page & " of " & $data.pages
 
+func recentAt(book: BookFile): float64 =
+  ## The last open of the book, or its arrival in the folder when that is
+  ## newer.
+  max(book.data.openedAt, book.created.toUnixFloat)
+
+func shows(last: Option[Tab], tab: Tab): bool = last.isSome and last.get == tab
+
+proc continueTab(ws: Workspace): Option[Tab] =
+  ## The note or the book opened last. Before the first open, the newer of
+  ## the book read last and the note changed last.
+  if ws.lastOpened.isSome: return ws.lastOpened
+  var newest = 0.0
+  for book in ws.books:
+    if book.data.openedAt > newest:
+      (newest, result) = (book.data.openedAt, some(bookTab(book.id)))
+  for note in ws.notes:
+    if note.modified.toUnixFloat > newest:
+      (newest, result) = (note.modified.toUnixFloat, some(noteTab(note.id)))
+
+proc recentNotes(ws: Workspace, last: Option[Tab]): seq[Note] =
+  ## The notes changed last, without the note of Continue.
+  result = ws.notes.filterIt(not last.shows(noteTab(it.id)))
+  result.sort(proc (a, b: Note): int = cmp(b.modified, a.modified))
+  result.setLen(min(result.len, recentRows))
+
+proc recentBooks(ws: Workspace, last: Option[Tab]): seq[BookFile] =
+  ## The books opened or added last, without the book of Continue.
+  result = ws.books.filterIt(not last.shows(bookTab(it.id)))
+  result.sort(proc (a, b: BookFile): int = cmp(b.recentAt, a.recentAt))
+  result.setLen(min(result.len, recentRows))
+
 proc SectionTitle(text: string): Widget =
   gui:
     Text(text = text, size = 13.5, weight = FontWeight.Medium,
@@ -97,107 +156,94 @@ proc Bar(progress: float64, height: float32, ground, fill: Color): Widget =
       Box(width = percent(progress * 100), height = height, radius = 999,
           background = fill)
 
-proc ResumeCard(ws: Workspace, book: BookFile): Widget =
-  ## The book read last: a click anywhere on the card opens it.
+proc AccentLabel(text: string): Widget =
+  ## The look of a gilt button, on a card that takes the click.
+  gui:
+    Row(height = 34, padding = insets(0, 14), align = Center, shrink = 0,
+        radius = 8, background = gilt):
+      Text(text = text, size = 13, weight = FontWeight.Medium, color = onAccent)
+
+proc CardFrame(ws: Workspace, action: proc (), padding: Insets, gap = 0'f32,
+               minHeight = 0'f32): Widget =
+  ## The card of Continue. A click anywhere on it opens its note or book,
+  ## and its border is lighter under the pointer. The body is the card.
+  gui:
+    Button(key = "continue", onClick = action, justify = Start,
+           align = Stretch, gap = gap, minHeight = minHeight,
+           padding = padding, radius = 10, background = surface1,
+           hoverBackground = surface1, pressBackground = surface1,
+           borderWidth = 1,
+           borderColor = (if ws.view.hoveredContinue: lineStrong
+                          else: lineRaised),
+           onHover = hoverSets(ws.view.hoveredContinue, true, false))
+
+proc ReadingCard(ws: Workspace, book: BookFile): Widget =
+  ## The book opened last, with its chapter and its read part.
   let data = book.data
   gui:
-    Button(key = "resume", onClick = (proc () = ws.openBook(book.id)),
-           grow = 3, basis = 440, justify = Start, align = Stretch, gap = 22,
-           padding = 20, radius = 10, background = surface1,
-           hoverBackground = surface3, pressBackground = surface1,
-           borderWidth = 1, borderColor = lineRaised):
+    CardFrame(ws, proc () = ws.openBook(book.id), insets(20), gap = 24):
       TitledCover(book, 104, 156, titleSize = 13)
       Column(grow = 1, shrink = 1):
         Text(text = data.chapter.chapterLine, font = monoFont, size = 12,
              color = inkFaint, maxLines = 1)
         Box(padding = insets(8, 0, 0, 0)):
-          Text(text = (if data.title.len > 0: data.title else: book.title),
-               size = 22, weight = FontWeight.SemiBold, lineHeight = 1.25,
-               color = inkStrong, maxLines = 2)
+          Text(text = book.shownTitle, size = 22, weight = FontWeight.SemiBold,
+               lineHeight = 1.25, color = inkStrong, maxLines = 2)
         Box(padding = insets(2, 0, 0, 0)):
           Text(text = data.authors, size = 13.5, lineHeight = 1.4,
                color = inkSubtle, maxLines = 1)
         Spacer()
-        Column(gap = 14):
-          Row(align = Center, gap = 12):
+        Row(wrap = true, align = Center, gap = 16):
+          Row(grow = 1, basis = 200, align = Center, gap = 12):
             Bar(data.progress, 4, surface5, gilt)
             Text(text = data.readLabel, font = monoFont, size = 12,
                  color = inkFaint, shrink = 0)
-          Row:
-            Row(height = 34, padding = insets(0, 14), align = Center,
-                radius = 8, background = gilt):
-              Text(text = "Resume", size = 13, weight = FontWeight.Medium,
-                   color = onAccent)
+          AccentLabel("Resume")
 
-proc NoteCard(ws: Workspace, note: Note, now: Time): Widget =
+proc WritingCard(ws: Workspace, note: Note, now: Time): Widget =
+  ## The note opened last, with its first paragraph.
+  let edited = note.whereOf & " · edited " &
+    note.modified.timeAgo(now).inSentence
+  let excerpt = ws.noteText(note).firstParagraph
   gui:
-    Button(key = "recent:" & $note.id, onClick = (proc () = ws.open(note.id)),
-           justify = Start, align = Stretch, padding = insets(13, 16),
-           radius = 10, background = surface1, hoverBackground = surface3,
-           pressBackground = surface1, borderWidth = 1,
-           borderColor = lineRaised):
-      Column(grow = 1, shrink = 1):
-        Text(text = note.title, size = 14, weight = FontWeight.Medium,
-             lineHeight = 1.35, color = inkStrong, maxLines = 1)
-        Box(padding = insets(3, 0, 0, 0)):
-          Text(text = ws.noteText(note).firstLine, size = 13,
-               lineHeight = 1.45, color = inkSubtle, maxLines = 1)
-        Box(padding = insets(6, 0, 0, 0)):
-          Text(text = note.whereOf & " · " & note.modified.timeAgo(now),
-               font = monoFont, size = 11.5, color = inkFaint, maxLines = 1)
+    CardFrame(ws, proc () = ws.open(note.id), insets(22, 24, 20, 24),
+              minHeight = 198):
+      Column(grow = 1, shrink = 1, gap = 10):
+        Text(text = edited, font = monoFont, size = 12, color = inkFaint,
+             maxLines = 1)
+        Text(text = note.title, size = 22, weight = FontWeight.SemiBold,
+             lineHeight = 1.25, color = inkStrong, maxLines = 2)
+        if excerpt.len > 0:
+          Text(text = excerpt, maxWidth = 680, size = 15, lineHeight = 1.65,
+               color = inkSubtle, maxLines = 3)
+        Row(grow = 1, justify = End, align = End):
+          AccentLabel("Keep writing")
 
-proc Continue(ws: Workspace, resume: seq[BookFile], notes: seq[Note],
-              now: Time): Widget =
-  ## The book read last, if any, and the notes changed last.
+proc Continue(ws: Workspace, tab: Tab, now: Time): Widget =
+  ## The note or the book opened last, to go on with.
   gui:
-    Column(gap = 14):
-      SectionTitle("Continue")
-      Row(wrap = true, align = Stretch, gap = 14):
-        for book in resume:
-          ResumeCard(ws, book)
-        if notes.len > 0:
-          Column(grow = 2, basis = 300, gap = 10):
-            for note in notes[0 ..< min(recentCards, notes.len)]:
-              NoteCard(ws, note, now)
+    Column(padding = insets(0, rowBleed), gap = 14):
+      if tab.kind == tkBook:
+        SectionTitle("Continue reading")
+        ReadingCard(ws, ws.book(tab.book))
+      else:
+        SectionTitle("Continue writing")
+        WritingCard(ws, ws.note(tab.note), now)
 
-proc ShelfBook(ws: Workspace, book: BookFile): Widget =
-  ## A cover on the shelf, with the read part under it.
-  let percent = $int(round(book.data.progress * 100)) & "%"
+proc ListRow(key: string, action: proc ()): Widget =
+  ## A line of a list, which opens its note or book. The body is the line.
   gui:
-    Button(key = "shelf:" & $book.id, onClick = (proc () =
-             ws.openBook(book.id)),
-           width = 112, shrink = 0, padding = 0, align = Stretch,
-           background = transparent, hoverBackground = transparent,
-           pressBackground = transparent):
-      Column(grow = 1, gap = 20):
-        TitledCover(book, 112, 168)
-        Row(align = Center, gap = 8):
-          Bar(book.data.progress, 2, surface7, inkMuted)
-          Text(text = percent, font = monoFont, size = 11.5, color = inkFaint,
-               shrink = 0)
-
-proc Shelf(ws: Workspace, books: seq[BookFile]): Widget =
-  ## The covers stand on a plank, which lies behind them at their foot.
-  gui:
-    Column(gap = 16):
-      SectionTitle("Reading")
-      ScrollView(vertical = false, horizontal = true, scrollbars = false):
-        Stack:
-          Column(padding = insets(168, 0, 0, 0)):
-            Box(height = 8, radius = 2, background = surface6,
-                borderWidth = insets(1, 0, 0, 0), borderColor = lineControl)
-          Row(gap = 32, padding = insets(0, 8)):
-            for book in books:
-              ShelfBook(ws, book)
+    # A cover with its ribbon is 42 pixels high, thus the line keeps 56.
+    Button(key = key, onClick = action, justify = Start, align = Center,
+           gap = 14, minHeight = 56, padding = insets(7, rowBleed),
+           radius = 8, background = transparent, hoverBackground = surface3,
+           pressBackground = surface3)
 
 proc NoteRow(ws: Workspace, note: Note, now: Time): Widget =
   gui:
-    Button(key = "row:" & $note.id, onClick = (proc () = ws.open(note.id)),
-           justify = Start, align = Center, gap = 12,
-           padding = insets(10, 12), radius = 8, background = transparent,
-           hoverBackground = surface3, pressBackground = surface3,
-           borderWidth = insets(0, 0, 1, 0), borderColor = lineFaint):
-      Icon(IconName.File, 15, inkFaint)
+    ListRow("recent note:" & $note.id, proc () = ws.open(note.id)):
+      Row(width = 24, justify = Center, shrink = 0):
+        Icon(IconName.File, 18, ink, stroke = 1.6)
       Column(grow = 1, shrink = 1, gap = 2):
         Text(text = note.title, size = 13.5, weight = FontWeight.Medium,
              lineHeight = 1.35, color = ink, maxLines = 1)
@@ -206,50 +252,27 @@ proc NoteRow(ws: Workspace, note: Note, now: Time): Widget =
       Text(text = note.modified.timeAgo(now, short = true), size = 12,
            color = inkFaint, shrink = 0)
 
-proc RecentNotes(ws: Workspace, notes: seq[Note], now: Time): Widget =
+proc BookRow(ws: Workspace, book: BookFile): Widget =
+  let percent = $int(round(book.data.progress * 100)) & "%"
   gui:
-    Column(grow = 1, basis = 380, gap = 10):
-      Box(padding = insets(0, 0, 4, 0)):
-        SectionTitle("Recent notes")
-      Column(gap = 0):
-        for note in notes[0 ..< min(recentRows, notes.len)]:
-          NoteRow(ws, note, now)
+    ListRow("recent book:" & $book.id, proc () = ws.openBook(book.id)):
+      ListCover(book)
+      Column(grow = 1, shrink = 1, gap = 2):
+        Text(text = book.shownTitle, size = 13.5, weight = FontWeight.Medium,
+             lineHeight = 1.35, color = ink, maxLines = 1)
+        Text(text = book.data.authors, size = 12.5, lineHeight = 1.35,
+             color = inkFaint, maxLines = 1)
+      Column(width = 64, shrink = 0, align = End, gap = 6):
+        Text(text = percent, font = monoFont, size = 12, color = inkFaint)
+        Row(width = 64):
+          Bar(book.data.progress, 2, surface7, inkMuted)
 
-type Latest = tuple[book: BookId, mark: Highlight]
-
-proc latestHighlights(ws: Workspace): seq[Latest] =
-  ## The highlights of all books, the newest first.
-  for book in ws.books:
-    for mark in book.data.highlights: result.add (book.id, mark)
-  result.sort(proc (a, b: Latest): int = cmp(b.mark.createdAt,
-                                             a.mark.createdAt))
-
-proc MarkCard(ws: Workspace, latest: Latest): Widget =
-  let book = ws.book(latest.book)
-  let mark = latest.mark
+proc RecentList(title: string): Widget =
+  ## A list of Home: its title, then the lines of the body.
   gui:
-    Column(gap = 10, padding = insets(14, 16), background = surface1,
-           borderWidth = 1, borderColor = lineRaised, radius = 10):
-      Row(align = Center, gap = 8):
-        SmallCover(book, 11, 15)
-        Text(text = (if book.data.title.len > 0: book.data.title
-                     else: book.title),
-             grow = 1, shrink = 1, size = 12.5, weight = FontWeight.Medium,
-             color = inkSoft, maxLines = 1)
-        PlaceLabel(ws, "place:" & $latest.book & ":" & $mark.createdAt, mark,
-                   mark.page, 11.5)
-      Quote(mark.words)
-      Row(justify = End):
-        QuietButton(IconName.Pencil, "Create note",
-                    proc () = ws.turnIntoNote(latest.book, mark))
-
-proc FromReading(ws: Workspace, marks: seq[Latest]): Widget =
-  gui:
-    Column(grow = 1, basis = 380, gap = 10):
-      Box(padding = insets(0, 0, 4, 0)):
-        SectionTitle("From your reading")
-      for latest in marks[0 ..< min(latestMarks, marks.len)]:
-        MarkCard(ws, latest)
+    Column(grow = 1, shrink = 1, basis = 360 + 2 * rowBleed):
+      Box(padding = insets(0, rowBleed, 8, rowBleed)):
+        SectionTitle(title)
 
 proc PageButton*(icon: IconName, label: string, action: proc ()): Widget =
   ## A button in the middle of a page.
@@ -273,23 +296,26 @@ proc EmptyHome(ws: Workspace): Widget =
 
 proc HomePage*(ws: Workspace, now = getTime()): Widget =
   if ws.notes.len == 0 and ws.books.len == 0: return EmptyHome(ws)
-  var reading = ws.books.filterIt(it.data.reading)
-  reading.sort(proc (a, b: BookFile): int = cmp(b.data.openedAt,
-                                                a.data.openedAt))
-  var notes = ws.notes
-  notes.sort(proc (a, b: Note): int = cmp(b.modified, a.modified))
-  let marks = ws.latestHighlights
+  let last = ws.continueTab
+  let notes = ws.recentNotes(last)
+  let books = ws.recentBooks(last)
   gui:
     ScrollView(key = "home", grow = 1):
       Column(width = percent(100), maxWidth = pageWidth, alignSelf = Center,
-             padding = insets(44, 40, 64, 40), gap = 44):
-        if reading.len > 0 or notes.len > 0:
-          Continue(ws, reading[0 ..< min(1, reading.len)], notes, now)
-        if reading.len > 0:
-          Shelf(ws, reading)
-        if notes.len > 0 or marks.len > 0:
-          Row(wrap = true, align = Start, gap = 40):
+             padding = insets(56, 40 - rowBleed, 64, 40 - rowBleed), gap = 40):
+        Box(padding = insets(0, rowBleed)):
+          Text(text = greeting(now.local.hour), size = 30,
+               weight = FontWeight.SemiBold, lineHeight = 1.15,
+               color = inkStrong)
+        if last.isSome:
+          Continue(ws, last.get, now)
+        if notes.len > 0 or books.len > 0:
+          Row(wrap = true, align = Start, gap = 40 - 2 * rowBleed):
             if notes.len > 0:
-              RecentNotes(ws, notes, now)
-            if marks.len > 0:
-              FromReading(ws, marks)
+              RecentList("Recent notes"):
+                for note in notes:
+                  NoteRow(ws, note, now)
+            if books.len > 0:
+              RecentList("Recent books"):
+                for book in books:
+                  BookRow(ws, book)

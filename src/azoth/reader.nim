@@ -208,8 +208,8 @@ proc placeLabel*(mark: Highlight, page: int): string =
   if page > 0:
     result.add (if result.len > 0: " · " else: "") & "pg. " & $page
 
-proc PlaceLabel*(ws: Workspace, key: string, mark: Highlight, page: int,
-                 size: float32): Widget =
+proc PlaceLabel(ws: Workspace, key: string, mark: Highlight, page: int,
+                size: float32): Widget =
   ## The place of a highlight. The pointer on it shows the title of the
   ## chapter above it.
   let v = ws.view
@@ -232,7 +232,7 @@ proc GroupLabel(text: string): Widget =
     Text(text = text, size = 12, weight = FontWeight.Medium,
          lineHeight = 1.3, color = inkFaint)
 
-proc Quote*(words: string): Widget =
+proc Quote(words: string): Widget =
   ## The words of a highlight, behind a line.
   gui:
     Row(align = Stretch, gap = 12):
@@ -240,7 +240,7 @@ proc Quote*(words: string): Widget =
       Text(text = words, grow = 1, shrink = 1, size = 14.5, lineHeight = 1.6,
            italic = true, color = inkSoft)
 
-proc QuietButton*(icon: IconName, label: string, action: proc ()): Widget =
+proc QuietButton(icon: IconName, label: string, action: proc ()): Widget =
   ## A button with a line around it and no ground, for a second action.
   gui:
     Button(key = label, onClick = action, keepsFocus = true, height = 34,

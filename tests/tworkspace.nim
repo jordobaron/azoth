@@ -1,4 +1,4 @@
-import std/[os, sequtils, sets, strutils, times, unittest]
+import std/[options, os, sequtils, sets, strutils, times, unittest]
 import limnen/core/wake
 import azoth/[folders, state, store, workspace]
 import ./samples
@@ -61,6 +61,17 @@ suite "tabs":
     ws.close(ws.onScreen)
     ws.showHome()
     check ws.titles == @["Hash maps", "Load factor", "Home", "Reading list"]
+
+  test "the note or the book on screen last is the one opened last":
+    let ws = fresh()
+    check ws.lastOpened == some(noteTab(ws.findKey("Hash maps")))
+    ws.openHome()
+    check ws.lastOpened == some(noteTab(ws.findKey("Hash maps")))
+    ws.open(ws.findKey("Load factor"))
+    check ws.lastOpened == some(noteTab(ws.findKey("Load factor")))
+    # The next tab comes on screen after a close.
+    ws.close(ws.findKey("Load factor"))
+    check ws.lastOpened == some(noteTab(ws.findKey("Reading list")))
 
   test "a note id is not a place in the list of notes":
     let ws = fresh()
@@ -276,6 +287,14 @@ suite "rename and delete":
     check ws.titles == @["Load factor", "Reading list"]
     check ws.note(ws.current).title == "Load factor"
 
+  test "a deleted note is not the one opened last":
+    let ws = fresh()
+    let id = ws.current
+    ws.openHome()
+    ws.deleteNote(id)
+    check ws.onScreen.kind == tkHome
+    check ws.lastOpened.isNone
+
 suite "folders":
   let other = getTempDir() / "azoth-tworkspace-other"
   let db = getTempDir() / "azoth-tworkspace-state" / "state.db"
@@ -330,6 +349,21 @@ suite "folders":
     let home = newWorkspace(opened())
     check home.titles == @["Hash maps", "Azoth", "Home", "Load factor"]
     check home.onScreen == home.tabs[2]
+
+  test "the note on screen last comes back at the next start, renamed too":
+    let ws = newWorkspace(opened())
+    ws.openFolder(dir)
+    ws.openNewest()
+    ws.open(ws.findKey("Azoth"))
+    ws.openHome()
+    ws.saveDue()
+    let again = newWorkspace(opened())
+    check again.onScreen.kind == tkHome
+    check again.lastOpened == some(noteTab(again.findKey("Azoth")))
+    again.renameNote(again.findKey("Azoth"), "Azoth notes")
+    again.saveDue()
+    let renamed = newWorkspace(opened())
+    check renamed.lastOpened == some(noteTab(renamed.findKey("Azoth notes")))
 
   test "each folder keeps its own tabs, and a change saves first":
     let ws = newWorkspace(opened())

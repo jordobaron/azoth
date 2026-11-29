@@ -1,7 +1,6 @@
-import std/[os, sequtils, strutils, tables, times, unittest]
+import std/[os, sequtils, strutils, times, unittest]
 import limnen
-import limnen/books except fail
-import azoth/[home, library, reading, store, tabbar, workspace]
+import azoth/[home, library, reading, store, tabbar, theme, workspace]
 import ./[epub, ui]
 
 let dir = getTempDir() / "azoth-thome"
@@ -24,17 +23,28 @@ suite "home helpers":
     check ago(initDuration(days = 45)) == "Oct 14"
     check ago(initDuration(days = 400)) == "Oct 24, 2025"
 
-  test "the first line of a note is plain text":
-    check firstLine("\n- A `hash` *map* with [[Load factor]] and " &
-                    "[a link](x.md).\nMore") ==
+  test "the greeting follows the hour of the day":
+    for hour in 3 .. 11: check greeting(hour) == "Good morning"
+    for hour in 12 .. 17: check greeting(hour) == "Good afternoon"
+    for hour in [18, 23, 0, 2]: check greeting(hour) == "Good evening"
+
+  test "the first paragraph of a note is plain text on one line":
+    check firstParagraph("# Title\n\n- A `hash` *map* with [[Load factor]]" &
+                         "\nand [a link](x.md).\n\nMore") ==
       "A hash map with Load factor and a link."
-    check firstLine("# Title\n\nText") == "Title"
-    check firstLine("") == ""
+    check firstParagraph("```\nlet a = 1\n```\n![a](b.png)\nText") == "Text"
+    check firstParagraph("") == ""
 
 suite "home page":
   var ui: Ui
 
   proc texts(): seq[string] = ui.glyphRuns.mapIt(it.text)
+
+  proc textsIn(key: string): seq[string] =
+    ## The texts of the widget with `key` and of its children.
+    var found: seq[Text]
+    findAll(ui.last.withKey(key), found)
+    found.mapIt(it.text)
 
   proc keys(prefix: string): int =
     proc count(w: Widget): int =
@@ -42,56 +52,73 @@ suite "home page":
       for child in w.children: result += child.count
     ui.last.count
 
+  proc book(title: string): BookId =
+    ui.ws.books.filterIt(it.title == title)[0].id
+
   teardown:
     removeDir(dir)
     removeDir(source)
 
-  test "the notes show in Continue and in Recent notes":
+  test "the note on screen last shows in Continue writing, the rest below":
     ui = newUi(dir)
+    let last = ui.ws.current
     ui.ws.showHome()
     ui.frame()
-    for label in ["Continue", "Recent notes", "Hash maps"]:
-      check label in texts()
-    check "Reading" notin texts()
-    check "From your reading" notin texts()
-    check keys("recent:") == 3
-    check keys("row:") == 5
-    ui.click(ui.last.withKey("row:" & $ui.ws.findKey("Load factor")).
-             frame.center)
+    check greeting(now().hour) in texts()
+    check "Continue writing" in texts()
+    let card = textsIn("continue")
+    check card[0].startsWith("Notes · edited ")
+    check card[1 .. 2] == @["Hash maps", "A hash map turns a key into a " &
+      "bucket index with hash(key) % size. Two keys can land in the same " &
+      "bucket, and how the map handles that is most of its design."]
+    check "Keep writing" in card
+    check "Recent notes" in texts()
+    check "Recent books" notin texts()
+    check keys("recent note:") == 4
+    check ui.last.withKey("recent note:" & $last).isNil
+    let row = "recent note:" & $ui.ws.findKey("Load factor")
+    ui.click(ui.last.withKey(row).frame.center)
+    ui.frame()
+    check ui.ws.note(ui.ws.current).title == "Load factor"
+    ui.ws.showHome()
+    ui.frame()
+    check textsIn("continue")[1] == "Load factor"
+    check not ui.last.withKey("recent note:" & $last).isNil
+    ui.click(ui.last.withKey("continue").frame.center)
     ui.frame()
     check ui.ws.note(ui.ws.current).title == "Load factor"
 
-  test "a book in progress and its highlights show, and open":
-    removeDir(source)
+  test "the book on screen last shows in Continue reading, and opens":
     ui = newUi(dir)
-    ui.ws.addBooks([writeEpub(source, "The Voyage", "Ann Reed",
-                              chapters = 3, paragraphs = 30)])
-    let id = ui.ws.books[0].id
-    ui.ws.openBook(id)
+    ui.ws.addBooks([writeEpub(source, "The Voyage", "Ann Reed", chapters = 3,
+                              paragraphs = 30),
+                    writeEpub(source, "The Shore", "Bo Lind")])
+    let voyage = book("The Voyage")
+    ui.ws.openBook(voyage)
     ui.frame()
-    let r = ui.ws.readers[id]
-    let words = "The sea was calm, and the ship went on to the west."
-    let at = r.textOf(BookRange(section: 0, first: 0,
-                                stop: high(int))).find(words)
-    r.selection = BookRange(section: 0, first: at, stop: at + words.len)
-    ui.ws.highlight(id)
-    ui.ws.turn(id, forward = true)
-    ui.ws.showHome()
-    # The window shows all of Home.
-    ui.size = (1280, 1600)
-    ui.frame()
-    for label in ["Reading", "Resume", "From your reading", words,
-                  "Ann Reed", "Chapter 1 · Chapter 1"]:
-      check label in texts()
-    check keys("shelf:") == 1
-    ui.click(ui.last.buttonWith("Create note").frame.center)
-    ui.frame()
-    check ui.ws.note(ui.ws.current).body.startsWith("> " & words)
+    ui.ws.turn(voyage, forward = true)
     ui.ws.showHome()
     ui.frame()
-    ui.click(ui.last.withKey("resume").frame.center)
+    check "Continue reading" in texts()
+    for label in ["Chapter 1 · Chapter 1", "The Voyage", "Ann Reed",
+                  "Resume"]:
+      check label in textsIn("continue")
+    check keys("recent book:") == 1
+    check textsIn("recent book:" & $book("The Shore")) ==
+      @["The Shore", "Bo Lind", "0%"]
+    check Button(ui.last.withKey("continue")).borderColor == lineRaised
+    ui.moveTo(ui.last.withKey("continue").frame.center)
     ui.frame()
-    check ui.ws.onScreen == bookTab(id)
+    check Button(ui.last.withKey("continue")).borderColor == lineStrong
+    ui.click(ui.last.withKey("continue").frame.center)
+    ui.frame()
+    check ui.ws.onScreen == bookTab(voyage)
+    # A note on screen takes the place of the book, which joins the list.
+    ui.ws.open(ui.ws.findKey("Load factor"))
+    ui.ws.showHome()
+    ui.frame()
+    check "Continue writing" in texts()
+    check keys("recent book:") == 2
 
   test "an empty folder asks for a note or a book":
     ui = newUi(dir, seed = false)
@@ -108,7 +135,7 @@ suite "home page":
     ui.frame()
     check ui.ws.tabs.len == 4
     check ui.ws.onScreen.kind == tkHome
-    check "Continue" in texts()
+    check "Continue writing" in texts()
     let tab = ui.last.withKey("tab:" & ui.ws.onScreen.keyOf)
     ui.click(tab.children[^1].frame.center)
     ui.frame()

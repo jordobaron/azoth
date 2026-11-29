@@ -1,9 +1,10 @@
 ## The state of Azoth on this device between runs, in SQLite through the
-## Debby ORM: the recent folders, and the open tabs of each folder. A note
-## or a book goes by its key, its path from the folder, thus notes in
-## different folders can have one title. An error in the database goes to
-## stderr. Then the state does not persist, but the notes still work. The
-## data that goes with a folder is in `folderdata`.
+## Debby ORM: the recent folders, and the open tabs of each folder with the
+## note or the book that was on screen last. A note or a book goes by its
+## key, its path from the folder, thus notes in different folders can have
+## one title. An error in the database goes to stderr. Then the state does
+## not persist, but the notes still work. The data that goes with a folder
+## is in `folderdata`.
 
 import std/[options, os, strutils, times]
 import debby/sqlite
@@ -22,6 +23,9 @@ type
     openedAt*: float64 ## The Unix time of the last open.
     currentNote*: string ## The key of the note or the book on screen, or "".
     currentKind*: string ## The `TabKind` of the tab on screen.
+    lastNote*: string
+      ## The key of the note or the book that was on screen last, or "".
+    lastKind*: string ## Its `TabKind`.
 
   OpenTab* = ref object
     id*: int
@@ -37,14 +41,16 @@ type
     ready: bool ## False when the database did not open.
 
   SavedTab* = tuple[kind: TabKind, key: string] ## Home has no key.
-  SavedTabs* = tuple[tabs: seq[SavedTab], current: SavedTab]
+  SavedTabs* = tuple[tabs: seq[SavedTab], current, last: SavedTab]
+    ## `last` is the note or the book that was on screen last, else Home.
 
 const
   oldName = "Wyrd" ## The name of Azoth before its notes had books.
   logName* = "azoth.log"
-  schemaVersion = 1
+  schemaVersion = 2
     ## Version 0 is the state of Wyrd, or a new file. Version 1 gives each
-    ## tab a kind, because a tab can show a book or Home.
+    ## tab a kind, because a tab can show a book or Home. Version 2 keeps
+    ## the note or the book that was on screen last, for Home.
 
 proc stateDir(name: string): string =
   ## Linux keeps the state of apps in the XDG state folder.
@@ -95,6 +101,11 @@ proc migrate(db: Db) =
                  "DEFAULT 'note'")
         db.query("ALTER TABLE recent_folder ADD COLUMN current_kind TEXT " &
                  "NOT NULL DEFAULT 'note'")
+      if version == 1 and db.tableExists(RecentFolder):
+        # Debby writes an empty text as NULL, thus the columns take NULL,
+        # as the columns that Debby makes do. NULL reads as "", as Home.
+        db.query("ALTER TABLE recent_folder ADD COLUMN last_note TEXT")
+        db.query("ALTER TABLE recent_folder ADD COLUMN last_kind TEXT")
       inc version
       db.query("PRAGMA user_version = " & $version)
 
@@ -176,7 +187,9 @@ proc savedTabs*(s: State, path: string): Option[SavedTabs] =
   try:
     let folder = s.folderOf(path)
     if folder.isNil: return
-    var tabs: SavedTabs = (@[], folder.currentKind.savedTab(folder.currentNote))
+    var tabs: SavedTabs
+    tabs.current = folder.currentKind.savedTab(folder.currentNote)
+    tabs.last = folder.lastKind.savedTab(folder.lastNote)
     for tab in s.db.query(OpenTab, "SELECT * FROM open_tab " &
                           "WHERE folder_id = ? ORDER BY position", folder.id):
       tabs.tabs.add tab.kind.savedTab(tab.note)
@@ -197,6 +210,8 @@ proc saveTabs*(s: State, path: string, tabs: SavedTabs) =
                             kind: $tab.kind, position: i))
       folder.currentNote = tabs.current.key
       folder.currentKind = $tabs.current.kind
+      folder.lastNote = tabs.last.key
+      folder.lastKind = $tabs.last.kind
       s.db.update(folder)
   except DbError:
     fail("save the open tabs")
