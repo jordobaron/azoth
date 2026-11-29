@@ -1,20 +1,19 @@
-## The page of a book, as the Reader board of the design draws it: the
-## pages with a footer in the main column, then a panel of the contents,
-## the notes or the display settings, and the rail that chooses the panel.
-## The buttons keep the focus on the pages, thus the arrow keys still turn
-## them.
+## The page of a book, as the Reader board of the design draws it. The main
+## column has the pages with a footer. Beside it are a panel of the contents,
+## the notes or the display settings, and the rail that chooses the panel. The
+## buttons keep the focus on the pages, thus the arrow keys still turn them.
 
-import std/[math, options, strutils, tables]
+import std/[options, sequtils, strutils, tables]
 import limnen
 import limnen/books except fail
-import ./[bookdata, booklinks, icons, reading, settings, store, theme, view,
-          workspace]
+import ./[bookdata, booklinks, controls, icons, reading, settings, store, theme,
+          view, workspace]
 
 const
   panelWidth = 380'f32
   railWidth = 72'f32
 
-let giltGround = rgba(201, 164, 92, 0.14) ## The ground of a highlight.
+let giltGround = gilt.faded(0.14) ## The ground of a highlight.
 
 proc IconButton(icon: IconName, label: string, enabled: bool,
                 action: proc ()): Widget =
@@ -30,12 +29,11 @@ proc IconButton(icon: IconName, label: string, enabled: bool,
            pressBackground = (if enabled: surface6 else: surface5)):
       Icon(icon, 16, (if enabled: ink else: ink.faded(0.4)), stroke = 1.8)
 
-func percentOf(progress: float32): int = int(round(progress * 100))
-
 proc pageLabel(r: BookReader): string =
-  ## "p. 3 of 724 · 4%", or the percent alone until the pages are counted.
+  ## "p. 3 of 724 · 4%", or the percent alone until the reader counts the
+  ## pages.
   let info = r.pageInfo
-  let percent = $r.progress.percentOf & "%"
+  let percent = r.progress.percentText
   if info.known and info.page > 0:
     "p. " & $info.page & " of " & $info.total & " · " & percent
   else: percent
@@ -46,8 +44,9 @@ proc Footer(ws: Workspace, id: BookId, r: BookReader): Widget =
     Row(key = "footer", shrink = 0, align = Center, gap = 16,
         padding = insets(12, 16), borderWidth = insets(1, 0, 0, 0),
         borderColor = line):
-      IconButton(IconName.ChevronLeft, "previous page", not r.atStart,
-                 proc () = ws.turn(id, forward = false))
+      IconButton(IconName.ChevronLeft, "previous page",
+                 enabled = not r.atStart,
+                 action = proc () = ws.turn(id, forward = false))
       Column(grow = 1, gap = 8):
         Row(justify = SpaceBetween, gap = 12):
           Text(text = (if chapter.len > 0: chapter
@@ -59,8 +58,8 @@ proc Footer(ws: Workspace, id: BookId, r: BookReader): Widget =
         Row(height = 4, radius = 999, background = surface5):
           Box(width = percent(r.progress * 100), height = 4, radius = 999,
               background = gilt)
-      IconButton(IconName.ChevronRight, "next page", not r.atEnd,
-                 proc () = ws.turn(id, forward = true))
+      IconButton(IconName.ChevronRight, "next page", enabled = not r.atEnd,
+                 action = proc () = ws.turn(id, forward = true))
 
 proc MenuButton(label: string, action: proc ()): Widget =
   gui:
@@ -86,8 +85,7 @@ proc Pages(ws: Workspace, id: BookId, r: BookReader): Widget =
     BookView(key = "pages:" & $id, reader = r, grow = 1, autofocus = true,
              textColor = ink, linkColor = gilt, ruleColor = lineStrong,
              highlightColor = giltGround, highlightLine = gilt,
-             onPosition = (proc (p: Position) = ws.savePlace(id)),
-             onSelect = (proc (range: BookRange) = discard)):
+             onPosition = (proc (p: Position) = ws.savePlace(id))):
       if r.selection.first < r.selection.stop and not r.selecting:
         SelectionMenu(ws, id)
 
@@ -175,33 +173,37 @@ proc ContentsEntry(ws: Workspace, id: BookId, line: ContentsLine, page: int,
       Text(text = (if page > 0: $page else: ""), font = monoFont, size = 12,
            color = inkFaint, shrink = 0)
 
+proc currentEntry(r: BookReader, places: seq[Option[Position]]): int =
+  ## The entry with the last place at or before the place of the reader, or
+  ## -1. Of two entries at one place, the later one.
+  result = -1
+  let here = (r.position.section, r.position.offset)
+  for i, place in places:
+    if place.isNone: continue
+    let at = (place.get.section, place.get.offset)
+    if at <= here and (result < 0 or at >= (places[result].get.section,
+                                             places[result].get.offset)):
+      result = i
+
 proc Contents(ws: Workspace, id: BookId, r: BookReader): Widget =
-  ## The entries of the contents, with their pages. The entry at or before
-  ## the place of the reader is marked.
+  ## The entries of the contents, with their pages. The ground marks the
+  ## entry at or before the place of the reader.
   let lines = r.book.toc.flattened
-  var places: seq[Option[Position]]
-  var current = -1
-  for i, line in lines:
-    places.add r.positionOf(line.target)
-    let place = places[^1]
-    if place.isSome and (place.get.section, place.get.offset) <=
-        (r.position.section, r.position.offset) and
-        (current < 0 or (place.get.section, place.get.offset) >=
-         (places[current].get.section, places[current].get.offset)):
-      current = i
+  let places = lines.mapIt(r.positionOf(it.target))
+  let here = r.currentEntry(places)
   gui:
     Column(padding = insets(8, 12, 16, 12), gap = 0):
       for i, line in lines:
         ContentsEntry(ws, id, line,
                       (if places[i].isSome: r.pageOf(places[i].get) else: 0),
-                      i == current)
+                      current = i == here)
       if lines.len == 0:
         Box(padding = insets(8, 6)):
           Text(text = "This book has no contents.", size = 12.5,
                lineHeight = 1.4, color = inkFaint)
 
 proc placeLabel*(mark: Highlight, page: int): string =
-  ## "Ch. 1 · pg. 3", with the parts that are known. The number comes from
+  ## "Ch. 1 · pg. 3", with the known parts. The number comes from
   ## the title of the chapter, thus a chapter such as "Preface" has none.
   let number = mark.chapter.numbered.number
   if number.len > 0: result = "Ch. " & number
@@ -293,7 +295,7 @@ proc HighlightCard(ws: Workspace, id: BookId, r: BookReader, i: int,
           QuietButton(IconName.Pencil, "Create note",
                       proc () = ws.turnIntoNote(id, mark))
 
-proc Mention*(ws: Workspace, note: Note): Widget =
+proc Mention(ws: Workspace, note: Note): Widget =
   ## A note in a list, with its folder. A click opens it.
   gui:
     Button(key = "mention:" & $note.id, onClick = (proc () = ws.open(note.id)),
@@ -304,7 +306,7 @@ proc Mention*(ws: Workspace, note: Note): Widget =
       Text(text = note.title, grow = 1, shrink = 1, size = 13.5,
            weight = FontWeight.Medium, lineHeight = 1.35, color = ink,
            maxLines = 1)
-      Text(text = (if note.folder.len > 0: note.folder else: "Notes"),
+      Text(text = note.whereOf,
            font = monoFont, size = 12, color = inkFaint, maxLines = 1)
 
 proc Notes(ws: Workspace, id: BookId, r: BookReader): Widget =
@@ -345,64 +347,37 @@ proc Segmented[T: enum](value: T, labels: array[T, string],
       for option in T:
         Choice(labels[option], option, value, choose)
 
-proc Switch(on: bool, toggle: proc ()): Widget =
-  ## The knob goes to the right and the ground turns gilt when it is on.
-  gui:
-    Button(key = "switch", onClick = toggle, keepsFocus = true, width = 36,
-           height = 20, shrink = 0, padding = insets(0, 2, 0, 1), radius = 999,
-           justify = (if on: End else: Start), align = Center,
-           background = (if on: gilt else: surface5),
-           hoverBackground = (if on: gilt else: surface5),
-           pressBackground = (if on: gilt else: surface5), borderWidth = 1,
-           borderColor = (if on: gilt else: lineStrong)):
-      Box(width = 16, height = 16, radius = 999,
-          background = (if on: onAccent else: inkMuted))
-
-proc SettingLabel(label: string): Widget =
-  gui:
-    Text(text = label, size = 13.5, weight = FontWeight.Medium,
-         lineHeight = 1.35, color = inkStrong)
-
 proc DisplaySettings(ws: Workspace): Widget =
   ## Each change applies to every book of the folder.
   let s = ws.settings
+  let toggleHighlights = proc () =
+    var next = ws.settings
+    next.showHighlights = not next.showHighlights
+    ws.setDisplay(next)
   gui:
     Column(padding = insets(4, 20, 16, 20)):
-      Row(wrap = true, justify = SpaceBetween, align = Center, gap = 12,
-          padding = insets(16, 0), borderWidth = insets(0, 0, 1, 0),
-          borderColor = line):
-        SettingLabel("Text size")
+      SettingRow("Text size", gap = 12, wrap = true):
         Segmented(s.bookSize, ["Small", "Medium", "Large"],
                   proc (v: BookSize) =
                     var next = ws.settings
                     next.bookSize = v
                     ws.setDisplay(next))
-      Row(wrap = true, justify = SpaceBetween, align = Center, gap = 12,
-          padding = insets(16, 0), borderWidth = insets(0, 0, 1, 0),
-          borderColor = line):
-        SettingLabel("Line width")
+      SettingRow("Line width", gap = 12, wrap = true):
         Segmented(s.bookWidth, ["Narrow", "Normal", "Wide"],
                   proc (v: BookWidth) =
                     var next = ws.settings
                     next.bookWidth = v
                     ws.setDisplay(next))
-      Row(wrap = true, justify = SpaceBetween, align = Center, gap = 12,
-          padding = insets(16, 0), borderWidth = insets(0, 0, 1, 0),
-          borderColor = line):
-        SettingLabel("Line height")
+      SettingRow("Line height", gap = 12, wrap = true):
         Segmented(s.bookSpacing, ["Tight", "Normal", "Loose"],
                   proc (v: BookSpacing) =
                     var next = ws.settings
                     next.bookSpacing = v
                     ws.setDisplay(next))
-      Row(justify = SpaceBetween, align = Center, gap = 12,
-          padding = insets(16, 0), borderWidth = insets(0, 0, 1, 0),
-          borderColor = line):
-        SettingLabel("Show highlights")
-        Switch(s.showHighlights, proc () =
-          var next = ws.settings
-          next.showHighlights = not next.showHighlights
-          ws.setDisplay(next))
+      SettingRow("Show highlights", gap = 12):
+        Switch(s.showHighlights, toggleHighlights, width = 36, height = 20,
+               knob = 16, inset = insets(0, 2, 0, 1), key = "switch",
+               keepsFocus = true)
 
 const panelTitles: array[Panel, string] = ["", "Contents", "Notes", "Display"]
 
@@ -429,8 +404,7 @@ proc SidePanel(ws: Workspace, id: BookId, r: BookReader): Widget =
         of Panel.None:
           Spacer()
 
-proc RailToggle(ws: Workspace, panel: Panel, icon: IconName,
-                label: string): Widget =
+proc RailToggle(ws: Workspace, panel: Panel, icon: IconName): Widget =
   ## A click opens the panel, and a second click closes it.
   let v = ws.view
   let pressed = v.panel == panel
@@ -448,17 +422,17 @@ proc RailToggle(ws: Workspace, panel: Panel, icon: IconName,
            pressBackground = surface6):
       Column(align = Center, gap = 4):
         Icon(icon, 18, color)
-        Text(text = label, size = 11, weight = FontWeight.Medium,
-             color = color)
+        Text(text = panelTitles[panel], size = 11,
+             weight = FontWeight.Medium, color = color)
 
 proc Rail(ws: Workspace): Widget =
   gui:
     Column(key = "rail", width = railWidth, shrink = 0, align = Stretch,
            gap = 6, padding = insets(12, 8), background = bgBase,
            borderWidth = insets(0, 0, 0, 1), borderColor = lineFaint):
-      RailToggle(ws, Panel.Contents, IconName.List, "Contents")
-      RailToggle(ws, Panel.Notes, IconName.Pen, "Notes")
-      RailToggle(ws, Panel.Display, IconName.Settings, "Display")
+      RailToggle(ws, Panel.Contents, IconName.List)
+      RailToggle(ws, Panel.Notes, IconName.Pen)
+      RailToggle(ws, Panel.Display, IconName.Settings)
 
 proc BookTools*(ws: Workspace, id: BookId): Widget =
   ## The panel, when one is open, and the rail, at the right of the window.

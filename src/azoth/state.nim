@@ -1,10 +1,9 @@
-## The state of Azoth on this device between runs, in SQLite through the
-## Debby ORM: the recent folders, and the open tabs of each folder with the
-## note or the book that was on screen last. A note or a book goes by its
-## key, its path from the folder, thus notes in different folders can have
-## one title. An error in the database goes to stderr. Then the state does
-## not persist, but the notes still work. The data that goes with a folder
-## is in `folderdata`.
+## The state of Azoth on this device between runs, in SQLite through the Debby
+## ORM. It keeps the recent folders, and the open tabs of each folder with the
+## note or the book on screen last. A note or a book goes by its key, its path
+## from the folder, thus notes in different folders can have one title. An error
+## in the database goes to stderr. Then the state does not persist, but the
+## notes still work. The data that goes with a folder is in `folderdata`.
 
 import std/[options, os, strutils, times]
 import debby/sqlite
@@ -45,7 +44,7 @@ type
     ## `last` is the note or the book that was on screen last, else Home.
 
 const
-  oldName = "Wyrd" ## The name of Azoth before its notes had books.
+  oldName = "Wyrd" ## The earlier name of Azoth.
   logName* = "azoth.log"
   schemaVersion = 2
     ## Version 0 is the state of Wyrd, or a new file. Version 1 gives each
@@ -67,7 +66,7 @@ proc stateFile*(): string = stateDir("Azoth") / "state.db"
 proc moveState*(old, dir: string) =
   ## Moves the state folder `old` of the earlier name to `dir`, once: when
   ## `dir` does not exist. Its log takes the name `logName`, thus the lines
-  ## go on in one file.
+  ## continue in one file.
   if dirExists(dir) or not dirExists(old): return
   try:
     createDir(dir.parentDir)
@@ -177,8 +176,7 @@ proc forgetFolder*(s: State, path: string) =
 func savedTab(kind, key: string): SavedTab =
   ## A tab without a key, as the current tab of a folder of Wyrd without
   ## notes, is Home.
-  result = (parseEnum[TabKind](kind, tkNote), key)
-  if key.len == 0: result = (tkHome, "")
+  if key.len == 0: (tkHome, "") else: (parseEnum[TabKind](kind, tkNote), key)
 
 proc savedTabs*(s: State, path: string): Option[SavedTabs] =
   ## The tabs of the folder at its last save. Gives none for a folder that

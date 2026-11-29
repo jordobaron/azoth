@@ -1,9 +1,9 @@
-## The settings in a modal: what the sidebar shows in General, the look of
-## the text in Editor, and the version and the log of Azoth in About.
+## The settings in a modal. General has what the sidebar shows, Editor has the
+## look of the text, and About has the version and the log of Azoth.
 
 import std/[math, options, os, strutils]
 import limnen
-import ./[folders, icons, log, sidebar, theme, workspace]
+import ./[controls, folders, icons, log, sidebar, theme, workspace]
 
 func nimbleVersion(nimble: string): string =
   for line in nimble.splitLines:
@@ -37,16 +37,6 @@ proc SectionTitle(title: string): Widget =
       Text(text = title, size = 22, weight = FontWeight.Medium,
            lineHeight = 1.3, color = inkStrong)
 
-proc SettingRow(label: string, last = false): Widget =
-  ## A row with the label at the left. Add the control as its child.
-  gui:
-    Row(justify = SpaceBetween, align = Center, gap = 24,
-        padding = insets(16, 0),
-        borderWidth = insets(0, 0, (if last: 0 else: 1), 0),
-        borderColor = line):
-      Text(text = label, size = 13.5, weight = FontWeight.Medium,
-           lineHeight = 1.35, color = inkStrong)
-
 proc Field(text, placeholder: string, width: float32, font: string,
            onChange: proc (text: string), onBlur: proc () = nil): Widget =
   gui:
@@ -56,19 +46,6 @@ proc Field(text, placeholder: string, width: float32, font: string,
               background = bgField, borderColor = lineRaised,
               focusBorderColor = gilt, placeholderColor = inkFaint,
               onChange = onChange, onBlur = onBlur)
-
-proc Switch(on: bool, action: proc ()): Widget =
-  ## The knob sits at the right while the switch is on.
-  gui:
-    Button(onClick = action, width = 40, height = 24, shrink = 0,
-           justify = (if on: End else: Start), padding = insets(0, 2),
-           radius = 12, borderWidth = 1,
-           borderColor = (if on: gilt else: lineStrong),
-           background = (if on: gilt else: surface5),
-           hoverBackground = (if on: gilt else: surface5),
-           pressBackground = (if on: gilt else: surface5)):
-      Box(width = 18, height = 18, radius = 9,
-          background = (if on: onAccent else: inkMuted))
 
 proc WidthChoice(ws: Workspace, width: EditorWidth): Widget =
   ## One option of the row of widths. The selected one is raised.

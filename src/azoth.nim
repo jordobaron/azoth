@@ -53,6 +53,26 @@ proc NoFolder(ws: Workspace): Widget =
       PageButton(IconName.Folder, "Open folder…",
                  proc () = ws.openFolderDialog())
 
+proc MainColumn(ws: Workspace): Widget =
+  ## The tabs, and the page of the tab on screen.
+  gui:
+    # The width comes from the window. A width from the page count in the
+    # footer of a book changes the count, and so the width, again.
+    Column(grow = 1, basis = mainBasis, minWidth = 0):
+      TabBar(ws)
+      if ws.dir.len == 0:
+        NoFolder(ws)
+      elif ws.currentBook != noBook:
+        BookPage(ws, ws.currentBook)
+      elif ws.current != noNote:
+        ScrollView(grow = 1, pastEnd = 0.5):
+          Column(width = percent(100), maxWidth = ws.settings.textWidth,
+                 alignSelf = Center, grow = 1,
+                 padding = insets(72, 48, 0, 48)):
+            NoteEditor(ws, ws.note(ws.current))
+      else:
+        HomePage(ws)
+
 proc app*(ws: Workspace, commands: seq[Command]): Widget =
   ws.saveDue()
   ws.showCurrent()
@@ -76,22 +96,7 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
           if ws.view.sidebarOpen:
             Sidebar(ws)
           Box(width = 1, shrink = 0, background = lineEdge)
-          # The width comes from the window. A width from the page count in
-          # the footer of a book changes the count, and so the width, again.
-          Column(grow = 1, basis = mainBasis, minWidth = 0):
-            TabBar(ws)
-            if ws.dir.len == 0:
-              NoFolder(ws)
-            elif ws.currentBook != noBook:
-              BookPage(ws, ws.currentBook)
-            elif ws.current != noNote:
-              ScrollView(grow = 1, pastEnd = 0.5):
-                Column(width = percent(100), maxWidth = ws.settings.textWidth,
-                       alignSelf = Center, grow = 1,
-                       padding = insets(72, 48, 0, 48)):
-                  NoteEditor(ws, ws.note(ws.current))
-            else:
-              HomePage(ws)
+          MainColumn(ws)
           if ws.currentBook != noBook:
             BookTools(ws, ws.currentBook)
         when devBuild:

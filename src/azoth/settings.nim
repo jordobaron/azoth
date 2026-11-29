@@ -75,15 +75,16 @@ func settingsOf*(saved: JsonNode): EditorSettings =
   let height = saved{"lineHeight"}.numberIn(minLineHeight, maxLineHeight)
   if not height.isNaN: result.lineHeight = height
   result.typeface = saved{"typeface"}.getStr
-  result.showTitle = saved{"showTitle"}.boolOr(true)
-  result.width = parseEnum(saved{"width"}.getStr, EditorWidth.Normal)
-  result.bookSize = parseEnum(saved{"bookSize"}.getStr, BookSize.Medium)
-  result.bookWidth = parseEnum(saved{"bookWidth"}.getStr, BookWidth.Normal)
+  result.showTitle = saved{"showTitle"}.boolOr(result.showTitle)
+  result.width = parseEnum(saved{"width"}.getStr, result.width)
+  result.bookSize = parseEnum(saved{"bookSize"}.getStr, result.bookSize)
+  result.bookWidth = parseEnum(saved{"bookWidth"}.getStr, result.bookWidth)
   result.bookSpacing = parseEnum(saved{"bookSpacing"}.getStr,
-                                 BookSpacing.Normal)
-  result.showHighlights = saved{"showHighlights"}.boolOr(true)
-  result.showProgress = saved{"showProgress"}.boolOr(true)
-  result.showCounts = saved{"showCounts"}.boolOr(true)
+                                 result.bookSpacing)
+  result.showHighlights =
+    saved{"showHighlights"}.boolOr(result.showHighlights)
+  result.showProgress = saved{"showProgress"}.boolOr(result.showProgress)
+  result.showCounts = saved{"showCounts"}.boolOr(result.showCounts)
 
 proc `%`*(settings: EditorSettings): JsonNode =
   %*{"fontSize": settings.fontSize, "lineHeight": settings.lineHeight,

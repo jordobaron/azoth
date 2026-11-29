@@ -1,14 +1,17 @@
-## The books of the notes folder: add, rename, move and delete. An added
-## book is copied into a folder of the notes, under its title, and gets its
-## data file at once. The hash of the bytes finds a second copy.
+## The books of the notes folder: add, rename, move and delete. Azoth
+## copies an added book into a folder of the notes, under its title, and
+## the book gets its data file at once. The hash of the bytes finds a second
+## copy.
 
 import std/[algorithm, os, sequtils, strutils, times]
 import limnen
 import limnen/books except fail
 import ./[attachments, bookdata, log, store, workspace]
 
-const bookFilters: seq[FileFilter] = @[("EPUB books", @["*.epub"])]
-  ## The files of "Add books…".
+const
+  bookFilters: seq[FileFilter] = @[("EPUB books", @["*.epub"])]
+    ## The files of "Add books…".
+  zipStart = "PK" ## The first bytes of a zip file, thus of each EPUB.
 
 type Added = object
   ## What an add of books did.
@@ -40,7 +43,7 @@ proc hashOf(ws: Workspace, i: int): string =
   if ws.books[i].data.hash.len > 0: return ws.books[i].data.hash
   try: readHash(ws.books[i].path).hash except IOError: ""
 
-proc sizeOf(book: BookFile): int64 =
+proc fileSize(book: BookFile): int64 =
   ## A file that is gone has no size.
   if book.data.hash.len > 0: return book.data.size
   try: getFileSize(book.path) except OSError: -1
@@ -49,7 +52,7 @@ proc copyOf(ws: Workspace, size: int64, hash: string): int =
   ## The book with the bytes, or -1. Only the books of the same size read
   ## their files for a hash.
   for i, book in ws.books:
-    if book.sizeOf == size and ws.hashOf(i) == hash: return i
+    if book.fileSize == size and ws.hashOf(i) == hash: return i
   -1
 
 proc freePath(ws: Workspace, folder, title: string): string =
@@ -61,12 +64,13 @@ proc freePath(ws: Workspace, folder, title: string): string =
     result = ws.dir / folder / name & " " & $n & bookExt
     inc n
 
-proc takeLoose(ws: Workspace, hash: string): BookData =
-  ## The data that waits for the book with the hash, or none.
-  let i = ws.loose.mapIt(it.hash).find(hash)
-  if i < 0: return
-  result = ws.loose[i]
-  ws.loose.delete(i)
+proc addCopy(ws: Workspace, target, folder: string, data: BookData,
+             now: float64): BookId =
+  ## Lists the copy of a book at `target` with its data, and saves the data.
+  result = ws.addBookFile(BookFile(title: target.extractFilename.bookTitle,
+                                   folder: folder, path: target,
+                                   created: fromUnixFloat(now), data: data))
+  ws.saveData(result)
 
 proc addFile(ws: Workspace, path, folder: string, now: float64,
              added: var Added) =
@@ -85,7 +89,7 @@ proc addFile(ws: Workspace, path, folder: string, now: float64,
   if copy >= 0:
     added.known.add ws.books[copy].title
     return
-  if not bytes.startsWith("PK"):
+  if not bytes.startsWith(zipStart):
     added.problems.add name & " is not an EPUB book"
     return
   var book: Book
@@ -109,18 +113,14 @@ proc addFile(ws: Workspace, path, folder: string, now: float64,
   data.title = title
   data.authors = book.authors.join(", ")
   data.addedAt = now
-  let file = target.extractFilename
-  let id = ws.addBookFile(BookFile(
-    title: file[0 ..< file.len - bookExt.len], folder: folder, path: target,
-    created: fromUnixFloat(now), data: data))
-  ws.saveData(id)
+  let id = ws.addCopy(target, folder, data, now)
   info("added " & name & " as " & ws.book(id).key)
   added.books.add title
 
 proc addBooks*(ws: Workspace, paths: openArray[string], folder = "",
                now = epochTime()) =
   ## Copies the EPUB files of `paths` into `folder`, in the order of their
-  ## names, and tells what it did in `notice`.
+  ## paths, and tells what it did in `notice`.
   if ws.dir.len == 0: return
   var added: Added
   for path in paths.sorted:
@@ -134,12 +134,35 @@ proc chooseBooks*(ws: Workspace, folder = "") =
   chooseFiles((proc (paths: seq[string]) = ws.addBooks(paths, folder)),
               "Add books", bookFilters)
 
+proc takeBooks*(ws: Workspace, paths: openArray[string],
+                folder: string): seq[string] =
+  ## Adds the books of a drop to `folder`, and gives the other paths.
+  let books = paths.filterIt(it.isBookFile and fileExists(it))
+  if books.len > 0: ws.addBooks(books, folder)
+  paths.filterIt(it notin books)
+
 proc dropFiles*(ws: Workspace, paths: openArray[string], folder = "") =
   ## The books of a drop go into `folder`. The other files and links go to
   ## the note on screen.
-  let books = paths.filterIt(it.isBookFile and fileExists(it))
-  if books.len > 0: ws.addBooks(books, folder)
-  ws.appendDropped(paths.filterIt(it notin books))
+  ws.appendDropped(ws.takeBooks(paths, folder))
+
+proc moveFileOf(ws: Workspace, id: BookId, folder, title,
+                verb: string): bool =
+  ## Moves the file of the book to a free name for `title` in `folder`, and
+  ## keeps its new place. Gives false when the file does not move. `verb`
+  ## names the change in the log.
+  let book = ws.book(id)
+  let target = ws.freePath(folder, title)
+  try:
+    moveFile(book.path, target)
+  except IOError, OSError:
+    fail(verb & " " & book.title)
+    return false
+  ws.book(id).folder = folder
+  ws.book(id).path = target
+  ws.book(id).title = target.extractFilename.bookTitle
+  ws.saveData(id)
+  true
 
 proc renameBook*(ws: Workspace, id: BookId, title: string) =
   ## Renames the file of the book. The title becomes a safe file name that
@@ -147,35 +170,14 @@ proc renameBook*(ws: Workspace, id: BookId, title: string) =
   if not ws.hasBook(id) or title.strip.len == 0: return
   let book = ws.book(id)
   if fileTitle(title) == book.title: return
-  let target = ws.freePath(book.folder, title)
-  try:
-    moveFile(book.path, target)
-  except IOError, OSError:
-    fail("rename " & book.title)
-    return
-  let file = target.extractFilename
-  ws.book(id).path = target
-  ws.book(id).title = file[0 ..< file.len - bookExt.len]
-  ws.saveData(id)
+  discard ws.moveFileOf(id, book.folder, title, "rename")
 
 proc moveBook*(ws: Workspace, id: BookId, folder: string) =
   ## Moves the file of the book into `folder`. A file with the same name
   ## there gives it a number.
   if not ws.hasBook(id) or ws.book(id).folder == folder: return
   if folder.len > 0 and not ws.hasFolder(folder): return
-  let book = ws.book(id)
-  let target = ws.freePath(folder, book.title)
-  try:
-    moveFile(book.path, target)
-  except IOError, OSError:
-    fail("move " & book.title)
-    return
-  let file = target.extractFilename
-  ws.book(id).folder = folder
-  ws.book(id).path = target
-  ws.book(id).title = file[0 ..< file.len - bookExt.len]
-  ws.saveData(id)
-  ws.reveal(folder)
+  if ws.moveFileOf(id, folder, ws.book(id).title, "move"): ws.reveal(folder)
 
 proc deleteBook*(ws: Workspace, id: BookId) =
   ## Moves the file of the book to the trash. Its data stays, thus the book

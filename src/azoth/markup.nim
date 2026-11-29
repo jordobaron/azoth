@@ -552,20 +552,28 @@ type
 
 const pictureGap = 8'f32 ## The space below a picture.
 
+func paragraphOf(text: string, line: MdLine): string =
+  ## The text of a paragraph line without its outer spaces, else "".
+  if line.kind == lkParagraph: text[line.first ..< line.stop].strip else: ""
+
+func wholeLink(s: string, open: int): tuple[label, target: string] =
+  ## The text and the target of `s` when all of it is one link with its "["
+  ## at `open`, as "[text](target)", else two "".
+  let close = s.find("](")
+  if close < open or not s.endsWith(')') or s.find(')', close) != s.high:
+    return
+  (s[open + 1 ..< close], s[close + 2 ..< s.high].strip)
+
 func imageTarget*(text: string, line: MdLine): string =
   ## The target of a line that holds only an image, as "![alt](target)" or
   ## "![[target]]", else "".
-  if line.kind != lkParagraph: return
-  let s = text[line.first ..< line.stop].strip
+  let s = text.paragraphOf(line)
   if s.startsWith("![[") and s.endsWith("]]") and s.count("]]") == 1:
     let inner = s[3 ..< s.len - 2]
     let pipe = inner.find('|')
     return (if pipe >= 0: inner[0 ..< pipe] else: inner).strip
-  let close = s.find("](")
-  if not s.startsWith("![") or close < 0 or not s.endsWith(")") or
-      s.find(')', close) != s.high:
-    return
-  let target = s[close + 2 ..< s.high].strip
+  if not s.startsWith("!["): return
+  let target = s.wholeLink(1).target
   if target.startsWith('<') and target.endsWith('>'):
     return target[1 ..< target.high]
   # A title can follow the target: ![alt](cat.png "A cat").
@@ -575,13 +583,9 @@ func imageTarget*(text: string, line: MdLine): string =
 func soleLink*(text: string, line: MdLine): tuple[label, target: string] =
   ## The text and the target of a line that holds only a link, as
   ## "[Loomings](Moby-Dick.epub#ch1)", else two "".
-  if line.kind != lkParagraph: return
-  let s = text[line.first ..< line.stop].strip
-  if not s.startsWith('[') or s.startsWith("[[") or not s.endsWith(')'):
-    return
-  let close = s.find("](")
-  if close < 0 or s.find(')', close) != s.high: return
-  (s[1 ..< close], s[close + 2 ..< s.high].strip)
+  let s = text.paragraphOf(line)
+  if s.startsWith('[') and not s.startsWith("[["): s.wholeLink(0)
+  else: ("", "")
 
 func widthIn(size: string): float32 =
   ## The width of a size such as "600" or "600x400", else 0.
@@ -631,6 +635,16 @@ proc addPicture(marks: var Marks, text: string, line: MdLine,
   else: marks.add TextMark(first: line.first, stop: line.stop, hidden: true)
   true
 
+proc addCard(marks: var Marks, text: string, line: MdLine,
+             cards: proc (target: string, at: int): string): bool =
+  ## Shows the child that `cards` gives below a line that holds only a link.
+  ## Gives false when the line gets no child.
+  let link = text.soleLink(line)
+  if link.target.len == 0 or cards.isNil: return false
+  let card = cards(link.target, line.first)
+  # The child takes its own size, thus the picture has a size of 1.
+  card.len > 0 and marks.addPicture(text, line, ("", vec2(1, 1), card))
+
 proc noteMarks*(text: string, selection: Selection,
                 exists: proc (title: string): bool = nil,
                 pictures: proc (target: string): Picture = nil,
@@ -640,8 +654,8 @@ proc noteMarks*(text: string, selection: Selection,
   ## with a title exists. The links to notes that do not exist are fainter.
   ## `pictures` finds the picture of an image line, which shows below it.
   ## `cards` gives the key of the child that shows below a line that holds
-  ## only a link, as the card of a book, or "" for none. It gets the target
-  ## and the first byte of the line. `scale` multiplies the sizes of
+  ## only a link, as the card of a book. "" gives no child. It gets the
+  ## target and the first byte of the line. `scale` multiplies the sizes of
   ## headings and code, for a body text of another size than `bodySize`.
   var marks = Marks(selection: selection, exists: exists)
   let lines = parseLines(text)
@@ -656,12 +670,7 @@ proc noteMarks*(text: string, selection: Selection,
         marks.addPicture(text, line, pictures(target)):
       inc row
       continue
-    let link = text.soleLink(line)
-    let card = if link.target.len > 0 and not cards.isNil:
-                 cards(link.target, line.first)
-               else: ""
-    # The child takes its own size, thus the picture has a size of 1.
-    if card.len > 0 and marks.addPicture(text, line, ("", vec2(1, 1), card)):
+    if marks.addCard(text, line, cards):
       inc row
       continue
     let layout = text.lineLayout(line)

@@ -16,8 +16,8 @@ func startsBlock(line: string): bool =
     listMarker(text).len > 0
 
 func unwrap*(text: string): string =
-  ## Joins the lines that wrap a paragraph or a list item, thus a line break
-  ## in the source of a sample is not in its note. Code stays as it is.
+  ## Joins the lines that wrap a paragraph or a list item. Thus a line break in
+  ## the source of a sample is not in its note. Code stays as it is.
   var fence = ""
   var joins = false
   for line in text.split('\n'):

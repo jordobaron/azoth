@@ -36,6 +36,7 @@ let
 
 const
   homeArtOpacity* = 0.45'f32
+    ## The sun and the moon of Home are faint, as on the boards.
   sidebarArtOpacity* = 0.8'f32
   # The snow gives the dots, and the dark parts give none. The dots are 5
   # pixels apart in the design, thus the cells differ with the zoom.

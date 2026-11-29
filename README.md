@@ -405,6 +405,8 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
 - `src/azoth/settings.nim`: the settings of the editor, and how they load
   and save.
 - `src/azoth/settingsdialog.nim`: the settings modal and the version.
+- `src/azoth/controls.nim`: the switch and the row of a setting, which the
+  settings modal and the reader share.
 - `src/azoth/folders.nim`: the short form and the name of a folder path.
 - `src/azoth/markup.nim`: reads the Markdown of a note and gives the marks
   that style it in the editor.

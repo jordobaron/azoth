@@ -4,15 +4,18 @@
 ## Shift-click selects a range of notes, and a drag or a delete then takes
 ## all of them. Dropped EPUB files become books of the folder under them.
 
-import std/[math, options, sequtils, sets, strutils]
+import std/[options, sequtils, sets, strutils]
 import limnen
 import ./[bookdata, covers, folders, icons, library, reading, store, theme,
           workspace]
 
 const
   indentStep = 20'f32 ## The indent of each folder level.
-  chevronSize = 12'f32
+  chevronSize = 12'f32 ## The chevron of a folder, or its space in a row.
   kindSize = 15'f32 ## The icon of the kind of a row.
+  fieldInset = 10'f32
+    ## The padding and the border of a name field. Thus a field this far to
+    ## the left shows its text where the title was.
   rowGap = 8'f32
   dropTint = rgba(201, 164, 92, 0.1) ## Gilt, faint.
 
@@ -193,8 +196,8 @@ proc SearchField(ws: Workspace): Widget =
                 background = transparent, borderWidth = 0, padding = 0)
 
 proc MenuItem(icon: IconName, label: string, color: Color,
-              action: proc (), note = ""): Widget =
-  ## A `note` shows in a second line, as what an item takes.
+              action: proc (), detail = ""): Widget =
+  ## A `detail` shows in a second line, as what an item takes.
   gui:
     Button(onClick = action, justify = Start, gap = 10,
            padding = insets(8, 10), radius = 6, background = transparent,
@@ -203,31 +206,43 @@ proc MenuItem(icon: IconName, label: string, color: Color,
       Column(grow = 1, gap = 2):
         Text(text = label, size = 13, weight = FontWeight.Medium,
              lineHeight = 1.3, color = color)
-        if note.len > 0:
-          Text(text = note, size = 12, lineHeight = 1.4, color = inkSubtle)
+        if detail.len > 0:
+          Text(text = detail, size = 12, lineHeight = 1.4, color = inkSubtle)
 
 proc MenuDivider(): Widget =
   gui:
     Box(padding = insets(6, 4)):
       Box(height = 1, background = linePopover)
 
-proc ListMenu(ws: Workspace, folder: string, rename, delete: proc (),
-              deleteLabel = "Delete"): Widget =
-  ## The context menu at the pointer. Its first items make a note or a
-  ## folder in `folder`. Without `delete`, it has no more items.
+proc NewItems(ws: Workspace, folder: string, divided: bool,
+              booksDetail = ""): Widget =
+  ## The items that make a note or a folder in `folder`, or add books to it.
+  ## With `divided`, a line parts the books from the others.
   let bar = ws.view.sidebar
   let newNote = proc () =
     bar.closeMenus()
     ws.newNote(folder = folder)
   gui:
+    Column:
+      MenuItem(IconName.FilePlus, "New note", ink, newNote)
+      MenuItem(IconName.FolderPlus, "New folder", ink,
+               proc () = ws.startNewFolder(folder))
+      if divided:
+        MenuDivider()
+      MenuItem(IconName.Book, "Add books…", ink, ws.addBooksTo(folder),
+               detail = booksDetail)
+
+proc ListMenu(ws: Workspace, folder: string, rename, delete: proc (),
+              deleteLabel = "Delete"): Widget =
+  ## The context menu at the pointer. Its first items make a note or a
+  ## folder in `folder`. Without `delete`, it has no more items.
+  let bar = ws.view.sidebar
+  gui:
     Popover(at = some(bar.menuAt), offset = 0, width = 180, padding = 6,
             background = surface4, borderWidth = 1, borderColor = linePopover,
             radius = 12, shadows = popoverShadows,
             onDismiss = proc () = bar.closeMenus()):
-      MenuItem(IconName.FilePlus, "New note", ink, newNote)
-      MenuItem(IconName.FolderPlus, "New folder", ink,
-               proc () = ws.startNewFolder(folder))
-      MenuItem(IconName.Book, "Add books…", ink, ws.addBooksTo(folder))
+      NewItems(ws, folder, divided = false)
       if not delete.isNil:
         MenuDivider()
         if not rename.isNil:
@@ -345,7 +360,7 @@ proc FolderNameField(ws: Workspace, depth: int): Widget =
   let cancel = proc () =
     bar.creatingIn = none(string)
     bar.renamingFolder = ""
-  bar.NameField("Folder name", indent(depth) - 10,
+  bar.NameField("Folder name", indent(depth) - fieldInset,
             (proc () = ws.finishFolderName()), cancel)
 
 proc Label(title, folder: string, color: Color, weight: FontWeight,
@@ -369,14 +384,32 @@ proc Meta(text: string): Widget =
 
 func rowPadding(depth: int): Insets = insets(7, 10, 7, indent(depth))
 
-func kindLeft(depth: int): float32 =
+func titleLeft(depth: int): float32 =
   ## Where the title of a row starts, after the space of a chevron and the
   ## icon of its kind.
   indent(depth) + chevronSize + kindSize + 2 * rowGap
 
+proc ItemRow(bar: SidebarView, item: string, depth: int,
+             selected, searching: bool, onClick, onMenu: proc ()): Widget =
+  ## The row of a note or a book, after the space of a chevron. In a search,
+  ## the row does not drag. `onMenu` opens the menu of the row. The body is
+  ## the rest of the row.
+  gui:
+    Button(key = item, dragItem = (if searching: "" else: item),
+           onClick = onClick,
+           onContextMenu = (proc (pos: Vec2) =
+             bar.closeMenus()
+             onMenu()
+             bar.menuAt = pos),
+           justify = Start, gap = rowGap, padding = rowPadding(depth),
+           radius = 8,
+           background = (if selected: threadSelected else: transparent),
+           hoverBackground = threadHover, pressBackground = threadSelected):
+      Box(width = chevronSize, shrink = 0)
+
 proc NoteItem(ws: Workspace, note: Note, depth: int,
               searching: bool): Widget =
-  ## In a search, the note does not drag. The notes of a drag fade.
+  ## The notes of a drag fade.
   let bar = ws.view.sidebar
   let id = note.id
   let selection = ws.selected
@@ -384,7 +417,7 @@ proc NoteItem(ws: Workspace, note: Note, depth: int,
   let dragged = draggedItem().noteOf
   let item = noteItem(id)
   if bar.renaming == id:
-    return bar.NameField("Title", kindLeft(depth) - 10,
+    return bar.NameField("Title", titleLeft(depth) - fieldInset,
                          (proc () = ws.finishRename()),
                          (proc () = bar.renaming = noNote))
   let color = if dragged == id or (id in selection and dragged in selection):
@@ -393,17 +426,8 @@ proc NoteItem(ws: Workspace, note: Note, depth: int,
               else: inkMuted
   let weight = if selected: FontWeight.Medium else: FontWeight.Regular
   gui:
-    Button(key = item, dragItem = (if searching: "" else: item),
-           onClick = (proc () = ws.clickNote(id)),
-           onContextMenu = (proc (pos: Vec2) =
-             bar.closeMenus()
-             bar.menuNote = id
-             bar.menuAt = pos),
-           justify = Start, gap = rowGap, padding = rowPadding(depth),
-           radius = 8,
-           background = (if selected: threadSelected else: transparent),
-           hoverBackground = threadHover, pressBackground = threadSelected):
-      Box(width = chevronSize, shrink = 0)
+    ItemRow(bar, item, depth, selected, searching,
+            (proc () = ws.clickNote(id)), (proc () = bar.menuNote = id)):
       Icon(IconName.File, kindSize, inkFaint)
       Label(note.title, note.folder, color, weight, searching)
       if bar.menuNote == id and selection.len > 1 and id in selection:
@@ -463,39 +487,30 @@ proc FolderNode(ws: Workspace, folder: string, depth: int): Widget =
 
 proc BookItem(ws: Workspace, book: BookFile, depth: int,
               searching: bool): Widget =
-  ## A book in progress shows its read part. In a search, the book does not
-  ## drag.
+  ## A book in progress shows its read part.
   let bar = ws.view.sidebar
   let id = book.id
   let item = bookItem(id)
   if bar.renamingBook == id:
-    return bar.NameField("Title", kindLeft(depth) - 10,
+    return bar.NameField("Title", titleLeft(depth) - fieldInset,
                          (proc () = ws.finishBookRename()),
                          (proc () = bar.renamingBook = noBook))
   let selected = id == ws.currentBook
   let color = if draggedItem() == item: inkFaint
               elif selected: inkStrong
               else: inkMuted
+  let click = proc () =
+    bar.selection = @[]
+    ws.openBook(id)
   gui:
-    Button(key = item, dragItem = (if searching: "" else: item),
-           onClick = (proc () =
-             bar.selection = @[]
-             ws.openBook(id)),
-           onContextMenu = (proc (pos: Vec2) =
-             bar.closeMenus()
-             bar.menuBook = id
-             bar.menuAt = pos),
-           justify = Start, gap = rowGap, padding = rowPadding(depth),
-           radius = 8,
-           background = (if selected: threadSelected else: transparent),
-           hoverBackground = threadHover, pressBackground = threadSelected):
-      Box(width = chevronSize, shrink = 0)
+    ItemRow(bar, item, depth, selected, searching, click,
+            (proc () = bar.menuBook = id)):
       TreeCover(book)
       Label(book.title, book.folder, color,
             (if selected: FontWeight.Medium else: FontWeight.Regular),
             searching)
       if book.data.reading and ws.settings.showProgress:
-        Meta($int(round(book.data.progress * 100)) & "%")
+        Meta(book.data.progress.percentText)
       if bar.menuBook == id:
         ListMenu(ws, book.folder, (proc () = ws.startBookRename(book)),
                  (proc () = bar.askDeleteBook(id)))
@@ -689,20 +704,12 @@ proc Footer(ws: Workspace): Widget =
 proc NewMenu(ws: Workspace): Widget =
   ## What the "+" button makes, at the top of the tree.
   let bar = ws.view.sidebar
-  let newNote = proc () =
-    bar.closeMenus()
-    ws.newNote()
   gui:
     Popover(key = "new menu", alignTo = Align.End, offset = 6, width = 232,
             padding = 6, background = surface4, borderWidth = 1,
             borderColor = linePopover, radius = 12, shadows = popoverShadows,
             onDismiss = proc () = bar.newOpen = false):
-      MenuItem(IconName.FilePlus, "New note", ink, newNote)
-      MenuItem(IconName.FolderPlus, "New folder", ink,
-               proc () = ws.startNewFolder(""))
-      MenuDivider()
-      MenuItem(IconName.Book, "Add books…", ink, ws.addBooksTo(""),
-               note = "EPUB")
+      NewItems(ws, "", divided = true, booksDetail = "EPUB")
 
 proc NewButton(ws: Workspace): Widget =
   ## A compact button beside the search field, which opens `NewMenu`.

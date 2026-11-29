@@ -3,7 +3,7 @@
 ## place that the data of the book keeps. Each turn of a page saves the
 ## place.
 
-import std/[algorithm, sequtils, strutils, tables, times]
+import std/[algorithm, strutils, tables, times]
 import limnen
 import limnen/books except fail
 import ./[bookdata, settings, store, theme, workspace]
@@ -15,14 +15,18 @@ const
     ## A narrower page keeps more space at its sides. Thus each width shows
     ## also when the view has less room than the widest page.
   lineHeights: array[BookSpacing, float32] = [1.5'f32, 1.7, 1.9]
+  pageTop = 56'f32 ## The space above the text of a page.
+  pageBottom = 40'f32 ## The space below the text of a page.
+  spreadGap = 64'f32 ## The space between two pages side by side.
 
-func readerSettings*(s: EditorSettings): ReaderSettings =
+func readerSettings(s: EditorSettings): ReaderSettings =
   let side = sideMargins[s.bookWidth]
   ReaderSettings(font: sansFont, codeFont: monoFont,
                  size: textSizes[s.bookSize],
                  lineHeight: lineHeights[s.bookSpacing],
                  pageWidth: pageWidths[s.bookWidth],
-                 margins: insets(56, side, 40, side), gap: 64)
+                 margins: insets(pageTop, side, pageBottom, side),
+                 gap: spreadGap)
 
 proc anchored(r: BookReader, mark: Highlight,
               section: int): tuple[first, stop: int] =
@@ -40,7 +44,7 @@ proc anchored(r: BookReader, mark: Highlight,
     at = text.find(mark.words, at + 1)
   if best >= 0: result = (best, best + mark.words.len)
 
-proc rangeOf*(r: BookReader, mark: Highlight): BookRange =
+proc rangeOf(r: BookReader, mark: Highlight): BookRange =
   ## The range of a highlight in the book, or an empty range when the book
   ## has no such section.
   let section = r.book.sectionOf(mark.section)
@@ -67,13 +71,11 @@ proc showMarks(ws: Workspace, id: BookId) =
     let range = r.rangeOf(mark)
     if range.first < range.stop: r.highlights.add range
 
-proc dataFor(ws: Workspace, id: BookId, book: Book) =
+proc giveData(ws: Workspace, id: BookId, book: Book) =
   ## Gives a book without data its data: the data that waits for its hash,
   ## as after a move outside Azoth, else new data. Raises an `IOError`.
   let (hash, size) = readHash(ws.book(id).path)
-  let i = ws.loose.mapIt(it.hash).find(hash)
-  var data = if i >= 0: ws.loose[i] else: BookData()
-  if i >= 0: ws.loose.delete(i)
+  var data = ws.takeLoose(hash)
   data.hash = hash
   data.size = size
   if data.title.len == 0: data.title = book.title.strip
@@ -106,7 +108,7 @@ proc readerOf*(ws: Workspace, id: BookId): BookReader =
   var book: Book
   try:
     book = readEpub(ws.book(id).path)
-    if ws.book(id).data.hash.len == 0: ws.dataFor(id, book)
+    if ws.book(id).data.hash.len == 0: ws.giveData(id, book)
   except IOError:
     ws.failures[id] = "The file of the book does not read."
     return nil

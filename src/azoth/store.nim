@@ -1,7 +1,7 @@
-## Notes and books on disk: one Markdown file for each note, and one EPUB
-## file for each book, in a folder and the folders in it. The name of the
-## file is the title of the note or of the book. A folder lists its notes
-## without their text, and a note reads its text when it shows.
+## Notes and books on disk, in a folder and the folders in it. Each note is one
+## Markdown file, and each book one EPUB file. The name of the file is the title
+## of the note or of the book. A folder lists its notes without their text, and
+## a note reads its text when it shows.
 
 import std/[options, os, strutils, times]
 import ./[bookdata, log]
@@ -55,6 +55,18 @@ proc `==`*(a, b: NoteId): bool {.borrow.}
 proc `$`*(id: NoteId): string {.borrow.}
 proc `==`*(a, b: BookId): bool {.borrow.}
 proc `$`*(id: BookId): string {.borrow.}
+
+func bookTitle*(file: string): string =
+  ## The title of a book file: its name without the extension.
+  file[0 ..< file.len - bookExt.len]
+
+func shownTitle*(book: BookFile): string =
+  ## The title from the book, else the name of its file.
+  if book.data.title.len > 0: book.data.title else: book.title
+
+func whereOf*(note: Note): string =
+  ## The folder of the note, or "Notes" at the top.
+  if note.folder.len > 0: note.folder else: "Notes"
 
 func joinFolder*(parent, name: string): string =
   if parent.len == 0: name else: parent & "/" & name
@@ -143,8 +155,23 @@ func hidden(name, folder: string): bool =
   ## Hidden folders, such as ".git", and the attachments do not list.
   name.startsWith('.') or (folder.len == 0 and name == attachmentsDir)
 
-type Listing* = tuple[notes: seq[Note], folders: seq[string],
-                      books: seq[BookFile]]
+type Listing = tuple[notes: seq[Note], folders: seq[string],
+                     books: seq[BookFile]]
+
+proc addFile(found: var Listing, folder, path: string) =
+  ## Adds the note or the book at `path`. Other files do not list. Raises
+  ## an `OSError` when the times of the file do not read.
+  let name = path.extractFilename
+  if name.endsWith(".md"):
+    found.notes.add Note(id: NoteId(found.notes.len),
+                         title: path.splitFile.name, folder: folder,
+                         path: path, modified: getLastModificationTime(path),
+                         created: createdTime(path))
+  elif name.isBookFile:
+    found.books.add BookFile(id: BookId(found.books.len),
+                             title: name.bookTitle,
+                             folder: folder, path: path,
+                             created: createdTime(path))
 
 proc readInto(dir, folder: string, found: var Listing) =
   for kind, path in walkDir(dir / folder):
@@ -153,21 +180,9 @@ proc readInto(dir, folder: string, found: var Listing) =
       let inner = joinFolder(folder, name)
       found.folders.add inner
       readInto(dir, inner, found)
-    elif kind in {pcFile, pcLinkToFile} and name.endsWith(".md"):
+    elif kind in {pcFile, pcLinkToFile}:
       try:
-        found.notes.add Note(id: NoteId(found.notes.len),
-                             title: path.splitFile.name,
-                             folder: folder, path: path,
-                             modified: getLastModificationTime(path),
-                             created: createdTime(path))
-      except OSError:
-        fail("read " & path)
-    elif kind in {pcFile, pcLinkToFile} and name.isBookFile:
-      try:
-        found.books.add BookFile(id: BookId(found.books.len),
-                                 title: name[0 ..< name.len - bookExt.len],
-                                 folder: folder, path: path,
-                                 created: createdTime(path))
+        found.addFile(folder, path)
       except OSError:
         fail("read " & path)
 

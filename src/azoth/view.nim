@@ -117,9 +117,9 @@ type
     drawing*: DrawingEdit ## The drawing in edit, or nil.
     links*: LinkList
     body*: tuple[id: NoteId, area: TextArea]
-      ## The body on screen, from the last frame. An edit that comes from
-      ## outside of it, such as the line of a new drawing, goes through its
-      ## buffer, thus it is one undo step.
+      ## The body on screen, from the last frame. An edit from outside of it,
+      ## such as the line of a new drawing, goes through its buffer. Thus the
+      ## edit is one undo step.
 
 proc newView*(): View =
   View(sidebarOpen: true, body: (noNote, nil),

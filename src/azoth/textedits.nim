@@ -337,9 +337,9 @@ func toggleTask*(text: string, box, caret, anchor: int): Option[TextEdit] =
 
 func bracketTask(text: string, line: MdLine,
                  caret: int): Option[TextEdit] =
-  ## Turns the "[]" before the caret into the box of a task, when only an
-  ## indent or the marker of a list item is before it on its line. "[]"
-  ## gives "- [ ] ", and "1. []" gives "1. [ ] ".
+  ## Turns the "[]" before the caret into the box of a task. Only an indent or
+  ## the marker of a list item can come before it on its line. "[]" gives "- [ ]
+  ## ", and "1. []" gives "1. [ ] ".
   if caret - 2 < line.first or text[caret - 2 ..< caret] != "[]": return
   let before = text[line.first ..< caret - 2]
   let box = if before.strip.len == 0: "- [ ] "
@@ -351,9 +351,9 @@ func bracketTask(text: string, line: MdLine,
 
 func unindentedHeading(text: string, line: MdLine,
                        caret: int): Option[TextEdit] =
-  ## Takes the indent away before the "# " that the caret follows, when the
-  ## indent keeps the line from being a heading, as the spaces of Tab do.
-  ## Markdown lets at most 3 spaces come before a heading.
+  ## Removes the indent before the "# " that the caret follows. Such an indent,
+  ## as from the spaces of Tab, stops the line from being a heading. Markdown
+  ## lets at most 3 spaces come before a heading.
   if caret - 2 < line.first or text[caret - 1] != ' ': return
   let indent = text.skipWhile({' ', '\t'}, line.first)
   let level = text.skipWhile({'#'}, line.first + indent)

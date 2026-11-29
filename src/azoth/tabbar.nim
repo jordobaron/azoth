@@ -54,9 +54,10 @@ proc TabFor(ws: Workspace, tab: Tab): Widget =
   of tkHome: TabItem(ws, tab, "Home", failed = false)
   of tkNote:
     let note = ws.note(tab.note)
-    TabItem(ws, tab, note.title, note.error.len > 0)
+    TabItem(ws, tab, note.title, failed = note.error.len > 0)
   of tkBook:
-    TabItem(ws, tab, ws.book(tab.book).title, tab.book in ws.failures)
+    TabItem(ws, tab, ws.book(tab.book).title,
+            failed = tab.book in ws.failures)
 
 proc TabBar*(ws: Workspace): Widget =
   gui:

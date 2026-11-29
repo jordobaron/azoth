@@ -1,10 +1,10 @@
 ## The data of the books of a notes folder: the place of the reader, the
 ## page count and the highlights. Each book has one JSON file in the
-## "books" folder of the data folder, named by the hash of the book. Thus
+## "books" folder of the data folder, and the hash of the book is its name. Thus
 ## a sync tool copies it with the book, and two devices that read
 ## different books write different files.
 
-import std/[json, jsonutils, os, strutils]
+import std/[json, jsonutils, math, os, strutils]
 import ./[folderdata, log]
 
 type
@@ -15,13 +15,15 @@ type
       ## The highlighted text. When the flow of the section moves, the
       ## words find their place again.
     chapter*: string ## The title of the chapter of the words.
-    page*: int ## The page of the words when they were highlighted, or 0.
+    page*: int ## The page of the words at the time of the highlight, or 0.
     createdAt*: float64 ## A Unix time.
 
   BookData* = object
     hash*: string ## The FNV-1a of the bytes of the book, or "" without data.
     size*: int64
-    path*: string ## The key of the book at the last save.
+    path*: string
+      ## The key of the book at the last save. Thus the data finds its book
+      ## when the folder opens.
     title*, authors*: string ## From the metadata of the book.
     section*: string ## The href of the section of the place, or "".
     offset*: int ## The byte of the place in the text of the section.
@@ -64,12 +66,16 @@ proc readHash*(path: string): tuple[hash: string, size: int] =
     if count < hashPart: break
   result.hash = hash.toHex(16).toLowerAscii
 
-func started*(data: BookData): bool = data.openedAt > 0
-func finished*(data: BookData): bool = data.finishedAt > 0
+func started(data: BookData): bool = data.openedAt > 0
+func finished(data: BookData): bool = data.finishedAt > 0
 
 func reading*(data: BookData): bool =
   ## True for a book in progress: opened, and not finished.
   data.started and not data.finished
+
+func percentText*(progress: float64): string =
+  ## The read part of a book, as "4%".
+  $int(round(progress * 100)) & "%"
 
 proc readBookData*(dir: string): seq[BookData] =
   ## The data of the books of the notes folder `dir`. A broken file gives

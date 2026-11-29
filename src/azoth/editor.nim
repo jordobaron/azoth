@@ -1,7 +1,7 @@
 ## The page of a note: its title, then its Markdown body in one text area.
 ## Marks style the Markdown and hide its markup away from the caret.
 
-import std/[browsers, options, os, parseutils, sequtils, strutils]
+import std/[browsers, options, os, parseutils, strutils]
 import limnen
 import limnen/core/imageloader
 import ./[attachments, bookcards, booklinks, drawingeditor, drawings, icons,
@@ -278,19 +278,16 @@ proc pastePictures(ws: Workspace, id: NoteId, b: TextBuffer): bool =
   ws.insertLines(id, b, lines, b.caret)
   true
 
-proc dropPictures(ws: Workspace, id: NoteId,
-                  area: TextArea): proc (paths: seq[string],
-                                         pos: Option[Vec2]) =
-  ## Dropped pictures and links go after the line under the pointer.
-  ## Without the place of the pointer, they go after the line of the caret.
+proc dropInBody(ws: Workspace, id: NoteId,
+                area: TextArea): proc (paths: seq[string], pos: Option[Vec2]) =
+  ## Dropped books go into the folder of the note. Dropped pictures and links
+  ## go after the line under the pointer, else after the line of the caret.
   ## The body takes the focus, as after a click.
   result = proc (paths: seq[string], pos: Option[Vec2]) =
     let b = area.buffer
     let at = if pos.isSome and pos.get in area.frame: area.indexAt(pos.get)
              else: b.caret
-    let books = paths.filterIt(it.isBookFile and fileExists(it))
-    if books.len > 0: ws.addBooks(books, ws.note(id).folder)
-    let lines = ws.dropLines(paths.filterIt(it notin books))
+    let lines = ws.dropLines(ws.takeBooks(paths, ws.note(id).folder))
     if lines.len == 0: return
     ws.insertLines(id, b, lines, at)
     ws.focusBody(id, b.caret)
@@ -377,6 +374,23 @@ proc bodyEdges(ws: Workspace, id: NoteId,
     else:
       b.moveTo(b.text.len)
 
+proc handleBody(ws: Workspace, id: NoteId, area: TextArea) =
+  ## Gives the body of the note its handlers: the keys, the links, the
+  ## text, the edges, the drops and the figures.
+  area.onKey = ws.bodyKeys(id, area)
+  area.onLink = ws.bodyLinks(id, area)
+  area.onText = ws.bodyText(id, area)
+  area.onEdge = ws.bodyEdges(id, area)
+  area.onDrop = ws.dropInBody(id, area)
+  area.onMoveFigure = proc (first, target: int) =
+    let edit = moveLine(area.buffer.text, first, target)
+    if edit.isSome: ws.apply(id, area.buffer, edit.get)
+  area.onFigureClick = ws.openFigure(id, area)
+  area.onResizeFigure = proc (first: int, width: float32) =
+    let b = area.buffer
+    let edit = resizeImage(b.text, first, width, b.caret, b.anchor)
+    if edit.isSome: ws.apply(id, b, edit.get)
+
 proc Body(ws: Workspace, note: Note): Widget =
   ## A click below the text puts the caret at the end, because the area
   ## takes the rest of the page.
@@ -410,19 +424,7 @@ proc Body(ws: Workspace, note: Note): Widget =
       if ws.view.links.notes.len > 0:
         LinkChoices(ws, id)
   let area = TextArea(built)
-  area.onKey = ws.bodyKeys(id, area)
-  area.onLink = ws.bodyLinks(id, area)
-  area.onText = ws.bodyText(id, area)
-  area.onEdge = ws.bodyEdges(id, area)
-  area.onDrop = ws.dropPictures(id, area)
-  area.onMoveFigure = proc (first, target: int) =
-    let edit = moveLine(area.buffer.text, first, target)
-    if edit.isSome: ws.apply(id, area.buffer, edit.get)
-  area.onFigureClick = ws.openFigure(id, area)
-  area.onResizeFigure = proc (first: int, width: float32) =
-    let b = area.buffer
-    let edit = resizeImage(b.text, first, width, b.caret, b.anchor)
-    if edit.isSome: ws.apply(id, b, edit.get)
+  ws.handleBody(id, area)
   ws.view.body = (id, area)
   area
 

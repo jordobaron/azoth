@@ -1,9 +1,8 @@
 ## Home: the start page of the folder of the notes, as the Home boards of the
-## design draw it. It greets the user for the time of day, with the sun or
-## the moon, and shows the note or the book opened last, to go on with,
-## then the recent notes and the recent books. A part with nothing to show
-## does not show, and an empty folder shows buttons that make a note or add
-## books.
+## design draw it. It greets the user for the time of day, with the sun or the
+## moon. Then it shows the note or the book opened last, the recent notes and
+## the recent books. A part with nothing to show does not show, and an empty
+## folder shows buttons that make a note or add books.
 
 import std/[algorithm, math, options, strutils, times]
 import limnen
@@ -12,6 +11,8 @@ import ./[bookdata, booklinks, covers, icons, library, markup, reader, reading,
 
 const
   pageWidth = 1080'f32 ## The widest that the content of Home gets.
+  pageGap = 40'f32 ## The space at the sides of the page and between its parts.
+  listBasis = 360'f32 ## The width of a list. Two narrower lists wrap.
   recentRows = 4 ## The rows of each list.
   rowBleed = 12'f32
     ## The rows reach this far past their text at each side, as their hover
@@ -57,8 +58,8 @@ type TimeOfDay {.pure.} = enum
   Morning, Day, Evening
 
 func timeOfDay(hour: int): TimeOfDay =
-  ## The part of the day at an hour from 0 to 23: the morning starts at
-  ## 3:00, the day at 12:00 and the evening at 18:00.
+  ## The part of the day at an hour from 0 to 23. The morning starts at 3:00,
+  ## the day at 12:00 and the evening at 18:00.
   if hour in 3 .. 11: TimeOfDay.Morning
   elif hour in 12 .. 17: TimeOfDay.Day
   else: TimeOfDay.Evening
@@ -76,14 +77,6 @@ proc artOf*(hour: int): tuple[source: string, width, height: float32] =
   of TimeOfDay.Morning: (morningArt, 390'f32, 250'f32)
   of TimeOfDay.Day: (dayArt, 270'f32, 322'f32)
   of TimeOfDay.Evening: (eveningArt, 226'f32, 261'f32)
-
-func whereOf(note: Note): string =
-  ## The folder of the note, or "Notes" at the top.
-  if note.folder.len > 0: note.folder else: "Notes"
-
-func shownTitle(book: BookFile): string =
-  ## The title from the book, else the name of its file.
-  if book.data.title.len > 0: book.data.title else: book.title
 
 func plainText(line: string): string =
   ## The line without the marks of Markdown: code, emphasis, and links, of
@@ -128,7 +121,7 @@ func chapterLine(chapter: string): string =
 
 func readLabel(data: BookData): string =
   ## "4% · p. 3 of 724", or the percent alone before a count of the pages.
-  result = $int(round(data.progress * 100)) & "%"
+  result = data.progress.percentText
   if data.pages > 0:
     result.add " · p. " & $data.page & " of " & $data.pages
 
@@ -193,7 +186,8 @@ proc CardFrame(ws: Workspace, action: proc (), padding: Insets, gap = 0'f32,
            borderWidth = 1,
            borderColor = (if ws.view.hoveredContinue: lineStrong
                           else: lineRaised),
-           onHover = hoverSets(ws.view.hoveredContinue, true, false))
+           onHover = hoverSets(ws.view.hoveredContinue, value = true,
+                               away = false))
 
 proc ReadingCard(ws: Workspace, book: BookFile): Widget =
   ## The book opened last, with its chapter and its read part.
@@ -222,7 +216,7 @@ proc WritingCard(ws: Workspace, note: Note, now: Time): Widget =
   ## The note opened last, with its first paragraph.
   let edited = note.whereOf & " · edited " &
     note.modified.timeAgo(now).inSentence
-  let excerpt = ws.noteText(note).firstParagraph
+  let excerpt = note.noteText.firstParagraph
   gui:
     CardFrame(ws, proc () = ws.open(note.id), insets(22, 24, 20, 24),
               minHeight = 198):
@@ -238,7 +232,7 @@ proc WritingCard(ws: Workspace, note: Note, now: Time): Widget =
           AccentLabel("Keep writing")
 
 proc Continue(ws: Workspace, tab: Tab, now: Time): Widget =
-  ## The note or the book opened last, to go on with.
+  ## The note or the book opened last, to continue.
   gui:
     Column(padding = insets(0, rowBleed), gap = 14):
       if tab.kind == tkBook:
@@ -271,7 +265,6 @@ proc NoteRow(ws: Workspace, note: Note, now: Time): Widget =
            color = inkFaint, shrink = 0)
 
 proc BookRow(ws: Workspace, book: BookFile): Widget =
-  let percent = $int(round(book.data.progress * 100)) & "%"
   gui:
     ListRow("recent book:" & $book.id, proc () = ws.openBook(book.id)):
       ListCover(book)
@@ -281,14 +274,15 @@ proc BookRow(ws: Workspace, book: BookFile): Widget =
         Text(text = book.data.authors, size = 12.5, lineHeight = 1.35,
              color = inkFaint, maxLines = 1)
       Column(width = 64, shrink = 0, align = End, gap = 6):
-        Text(text = percent, font = monoFont, size = 12, color = inkFaint)
+        Text(text = book.data.progress.percentText, font = monoFont,
+             size = 12, color = inkFaint)
         Row(width = 64):
           Bar(book.data.progress, 2, surface7, inkMuted)
 
 proc RecentList(title: string): Widget =
   ## A list of Home: its title, then the lines of the body.
   gui:
-    Column(grow = 1, shrink = 1, basis = 360 + 2 * rowBleed):
+    Column(grow = 1, shrink = 1, basis = listBasis + 2 * rowBleed):
       Box(padding = insets(0, rowBleed, 8, rowBleed)):
         SectionTitle(title)
 
@@ -326,14 +320,15 @@ proc Sections(ws: Workspace, now: Time, hour: int): Widget =
   let books = ws.recentBooks
   gui:
     Column(width = percent(100), maxWidth = pageWidth,
-           padding = insets(56, 40 - rowBleed, 64, 40 - rowBleed), gap = 40):
+           padding = insets(56, pageGap - rowBleed, 64, pageGap - rowBleed),
+           gap = pageGap):
       Box(padding = insets(0, rowBleed)):
         Text(text = greeting(hour), size = 30, weight = FontWeight.SemiBold,
              lineHeight = 1.15, color = inkStrong)
       if last.isSome:
         Continue(ws, last.get, now)
       if notes.len > 0 or books.len > 0:
-        Row(wrap = true, align = Start, gap = 40 - 2 * rowBleed):
+        Row(wrap = true, align = Start, gap = pageGap - 2 * rowBleed):
           if notes.len > 0:
             RecentList("Recent notes"):
               for note in notes:
