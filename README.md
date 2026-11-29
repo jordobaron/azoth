@@ -194,9 +194,11 @@ builds leave it out.
 ## Releases
 
 `.github/workflows/release.yml` builds Azoth on GitHub for three systems.
-Push a tag such as `v0.1.0` to make a draft release with the files, or run
-the workflow by hand to get them as artifacts. The scripts in `packaging/`
-do the packing, and `packaging/icon/` holds the icons of the design.
+The version in `azoth.nimble` is the version of the next release. Push a
+tag of it, such as `v0.2.0`, to make a draft release with the files, or
+run the workflow by hand to get them as artifacts. A tag of another
+version stops the build. The scripts in `packaging/` do the packing, and
+`packaging/icon/` holds the icons of the design.
 `packaging/icon/hicolor` holds the Linux icon in each size, in the layout
 of the icon theme. The 256, 512 and 1024 px icons come from the design,
 and the smaller ones are shrunk from the 1024 px one.

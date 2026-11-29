@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Prints VERSION=... for the build: the version of a tag such as v0.1.0, or
-# else the version of azoth.nimble with "-dev".
+# Prints VERSION=... for the build: the version of azoth.nimble, with "-dev"
+# without a tag such as v0.1.0. A tag of another version stops the build.
 set -euo pipefail
 
-if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
-  echo "VERSION=${GITHUB_REF_NAME#v}"
-else
-  nimble="$(dirname "$0")/../azoth.nimble"
-  version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$nimble")
+nimble="$(dirname "$0")/../azoth.nimble"
+version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$nimble")
+if [[ "${GITHUB_REF:-}" != refs/tags/v* ]]; then
   echo "VERSION=$version-dev"
+elif [[ "${GITHUB_REF_NAME#v}" == "$version" ]]; then
+  echo "VERSION=$version"
+else
+  echo "The tag $GITHUB_REF_NAME does not match azoth.nimble: $version" >&2
+  exit 1
 fi
