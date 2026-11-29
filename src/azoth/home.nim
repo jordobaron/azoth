@@ -236,11 +236,11 @@ proc MarkCard(ws: Workspace, latest: Latest): Widget =
                      else: book.title),
              grow = 1, shrink = 1, size = 12.5, weight = FontWeight.Medium,
              color = inkSoft, maxLines = 1)
-        Text(text = mark.placeLabel(mark.page), font = monoFont, size = 11.5,
-             color = inkFaint, shrink = 0)
+        PlaceLabel(ws, "place:" & $latest.book & ":" & $mark.createdAt, mark,
+                   mark.page, 11.5)
       Quote(mark.words)
       Row(justify = End):
-        QuietButton(IconName.Pencil, "Turn into note",
+        QuietButton(IconName.Pencil, "Create note",
                     proc () = ws.turnIntoNote(latest.book, mark))
 
 proc FromReading(ws: Workspace, marks: seq[Latest]): Widget =

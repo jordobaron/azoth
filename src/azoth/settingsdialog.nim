@@ -1,5 +1,5 @@
-## The settings in a modal: the look of the text in Editor, and the
-## version and the log of Azoth in About.
+## The settings in a modal: what the sidebar shows in General, the look of
+## the text in Editor, and the version and the log of Azoth in About.
 
 import std/[math, options, os, strutils]
 import limnen
@@ -91,6 +91,19 @@ proc WidthChoices(ws: Workspace): Widget =
         borderWidth = 1, borderColor = lineRaised):
       for width in EditorWidth:
         WidthChoice(ws, width)
+
+proc GeneralSection(ws: Workspace): Widget =
+  gui:
+    Column:
+      SectionTitle("General")
+      SettingRow("Display ebook reading progress in sidebar"):
+        Switch(key = "show progress", ws.settings.showProgress, proc () =
+          ws.settings.showProgress = not ws.settings.showProgress
+          ws.saveSettings())
+      SettingRow("Display folder item counts in sidebar", last = true):
+        Switch(key = "show counts", ws.settings.showCounts, proc () =
+          ws.settings.showCounts = not ws.settings.showCounts
+          ws.saveSettings())
 
 proc EditorSection(ws: Workspace): Widget =
   let view = ws.view.settings
@@ -191,6 +204,7 @@ proc SettingsDialog*(ws: Workspace): Widget =
           ScrollView(grow = 1):
             Column(padding = insets(22, 28, 28, 28)):
               case ws.view.settings.section
+              of SettingsSection.General: GeneralSection(ws)
               of SettingsSection.Editor: EditorSection(ws)
               of SettingsSection.About: AboutSection(ws)
           Row(justify = End, align = Start, padding = 12):

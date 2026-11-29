@@ -31,7 +31,7 @@ does the close of the last tab. Home shows:
 * Reading: the books in progress, on a shelf, the last read first.
 * Recent notes: the five notes changed last.
 * From your reading: the three newest highlights of all books, each with
-  "Turn into note".
+  "Create note".
 
 A part with nothing to show does not show. A folder without notes or
 books shows buttons for a new note and for "Add books…".
@@ -46,6 +46,8 @@ folder, the folders come first, by name, and then the notes and the
 books, the newest first by the time they came into being. An edit or a
 rename does not move a note. A click on a folder shows or hides its
 contents, and the folder shows the count of the notes and books in it.
+A book in progress shows its read part. General in the settings can hide
+the counts and the read parts.
 Hidden folders, such as `.git`, and the `attachments` folder at the top
 do not show. In a search, the sidebar lists the matching notes and books
 of all folders, each with its folder. A book matches by its title or by
@@ -124,12 +126,16 @@ second click closes it:
   start of an entry, as in "1. Loomings" or "I: Loomings", shows in a
   column of its own. The entry of the place is marked, and a click goes
   there.
-* Notes: the highlights of the book, each with its quote, its chapter and
-  its page. Select text in the book, and the menu above the selection
+* Notes: the highlights of the book, each with its quote and its place,
+  as "Ch. 1 · pg. 3". The pointer on the place shows the title of the
+  chapter, and the pointer on a highlight shows "Create note". Select
+  text in the book, and at the release the menu above the selection
   highlights it or copies it. A click on a quote goes to its page, and a
   right click deletes the highlight.
-* Display: the size and the width of the text of the books, and whether
-  the highlights show. The notes folder keeps them, for all of its books.
+* Display: the size, the line width and the line height of the text of
+  the books, and whether the highlights show. A narrower line keeps more
+  space at the sides of the page, thus each width shows also beside the
+  panel. The notes folder keeps them, for all of its books.
 
 A note links to a book as to another note, with a Markdown link to the
 file: `[I: Loomings](Moby-Dick.epub#chapter-1.xhtml)`. After `#` comes the
@@ -140,7 +146,7 @@ cover, the title of the book and the text of the link, and a click on the
 card opens the book there too. Other Markdown apps see a link to the
 file.
 
-"Turn into note" on a highlight makes a note in the folder of the book.
+"Create note" on a highlight makes a note in the folder of the book.
 Its title is the first words of the quote, and its text is the quote and
 a link to its place. The Notes panel of a book lists the notes that link
 to it, under "Notes that mention this book". Above the title of a note,
@@ -156,6 +162,8 @@ as finished. A book that does not open shows why in its tab.
 
 The button with the sliders at the bottom of the sidebar, or Ctrl+, opens
 the settings.
+General sets whether the sidebar shows the read part of the books and
+the count of the notes and books in the folders.
 Editor sets the size of the text from 14 to 24 px, its line height from 1
 to 3, its typeface, and whether the title shows above the note. The size
 of the headings and of the code follows the size of the text. A typeface
@@ -382,7 +390,7 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   panels and the rail.
 - `src/azoth/covers.nim`: the typographic covers of the books.
 - `src/azoth/booklinks.nim`: Markdown links from notes to books, their
-  places, the notes that link to a book, and "Turn into note".
+  places, the notes that link to a book, and "Create note".
 - `src/azoth/bookcards.nim`: the cards of books in notes.
 - `src/azoth/home.nim`: the Home page.
 - `src/azoth/settings.nim`: the settings of the editor, and how they load

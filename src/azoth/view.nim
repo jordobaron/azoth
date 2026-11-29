@@ -77,7 +77,7 @@ type
       ## Called when the edit ends and the drawing has no shapes.
 
   SettingsSection* {.pure.} = enum
-    Editor, About
+    General, Editor, About
 
   SettingsView* = ref object
     open*: bool
@@ -105,6 +105,12 @@ type
       ## The highlight of the book on screen with an open context menu, or
       ## -1.
     markMenuAt*: Vec2 ## The place of that menu.
+    hoveredMark*: int = -1
+      ## The card of a highlight under the pointer in the notes of a book,
+      ## or -1. Its button shows only then.
+    hoveredPlace*: string
+      ## The key of the place of a highlight under the pointer, or "". The
+      ## title of its chapter shows above it.
     drawing*: DrawingEdit ## The drawing in edit, or nil.
     links*: LinkList
     body*: tuple[id: NoteId, area: TextArea]

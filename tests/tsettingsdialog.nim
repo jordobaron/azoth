@@ -35,11 +35,28 @@ suite "settings dialog":
     ui.click(center("settings"))
     ui.frame()
     check ui.ws.view.settings.open
-    check "Font size" in texts()
+    check "General" in texts()
     ui.pressKey(Key.Escape)
     ui.frame()
     check not ui.ws.view.settings.open
-    check "Font size" notin texts()
+    check "General" notin texts()
+
+  test "General shows first, and its switches hide parts of the sidebar":
+    ui.ws.openSettings()
+    ui.frame()
+    for label in ["Display ebook reading progress in sidebar",
+                  "Display folder item counts in sidebar"]:
+      check label in texts()
+    ui.click(center("show progress"))
+    ui.frame()
+    check not ui.ws.settings.showProgress
+    check not loadSettings(ui.ws.dir).showProgress
+    ui.click(center("show counts"))
+    ui.frame()
+    check not ui.ws.settings.showCounts
+    check not loadSettings(ui.ws.dir).showCounts
+    ui.click(center("show counts"))
+    check ui.ws.settings.showCounts
 
   test "the primary modifier with a comma opens the settings":
     ui.pressKey(Key.Comma, {primaryModifier})

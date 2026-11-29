@@ -69,7 +69,7 @@ suite "links to books":
     check ui.ws.onScreen == bookTab(id)
     check ui.ws.readers[id].position.section == 2
 
-  test "Turn into note quotes a highlight, and the book lists the note":
+  test "Create note quotes a highlight, and the book lists the note":
     ui.ws.openBook(id)
     ui.frame()
     let r = ui.ws.readers[id]
@@ -80,7 +80,9 @@ suite "links to books":
     ui.frame()
     ui.click(ui.last.buttonWith("Highlight").frame.center)
     ui.frame()
-    ui.click(ui.last.buttonWith("Turn into note").frame.center)
+    ui.moveTo(ui.last.withKey("mark:0").frame.center)
+    ui.frame()
+    ui.click(ui.last.buttonWith("Create note").frame.center)
     ui.frame()
     let note = ui.ws.note(ui.ws.current)
     check note.title == "The sea was calm, and the"

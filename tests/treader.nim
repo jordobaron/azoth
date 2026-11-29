@@ -105,7 +105,20 @@ suite "reader page":
     check reader().highlights.len == 1
     check reader().selection.first == reader().selection.stop
     check words in texts()
-    check "Ch. 1 · p. 1" in texts()
+    check "Ch. 1 · pg. 1" in texts()
+    # The pointer on the card shows Create note, and on the place the title
+    # of the chapter.
+    check ui.last.buttonWith("Create note").isNil
+    ui.moveTo(ui.last.withKey("mark:0").frame.center)
+    ui.frame()
+    check not ui.last.buttonWith("Create note").isNil
+    check ui.last.withKey("chapter").isNil
+    ui.moveTo(ui.last.withKey("place:0").frame.center)
+    ui.frame()
+    let tip = ui.last.withKey("chapter")
+    check not tip.isNil
+    check tip.children[0].Text.text == "1. Chapter 1"
+    check not ui.last.buttonWith("Create note").isNil
     ui.rightClick(ui.last.withKey("mark:0").children[0].frame.center)
     ui.frame()
     click("Delete highlight")
@@ -154,16 +167,35 @@ suite "reader page":
     check pageText().len > 0
     check pageText().allIt(it == 19)
     check loadSettings(dir).bookSize == BookSize.Large
+    click("Loose")
+    check reader().settings.lineHeight == 1.9'f32
+    check loadSettings(dir).bookSpacing == BookSpacing.Loose
     reader().highlights = @[BookRange(section: 0, first: 0, stop: 4)]
     press("switch")
     check not ui.ws.settings.showHighlights
     check reader().highlights.len == 0
     check not loadSettings(dir).showHighlights
 
+  test "each line width shows, also beside the panel":
+    proc left(): float32 =
+      ## The left edge of the text on the page.
+      result = Inf
+      for run in ui.glyphRuns:
+        if run.text.startsWith("The Voyage, chapter"):
+          result = min(result, run.origin.x)
+    press("rail:Display")
+    var edges: seq[float32]
+    for label in ["Narrow", "Normal", "Wide"]:
+      click(label)
+      ui.frame()
+      edges.add left()
+    check edges[0] > edges[1]
+    check edges[1] > edges[2]
+
   test "a second click on a rail toggle closes its panel":
     press("rail:Notes")
     check ui.ws.view.panel == Panel.Notes
-    check "Select text in the book to highlight it." in texts()
+    check ui.last.withKey("panel") != nil
     press("rail:Notes")
     check ui.ws.view.panel == Panel.None
     check ui.last.withKey("panel") == nil
@@ -233,10 +265,11 @@ suite "reader page":
     check readBookData(dir)[0].path == "Voyage.epub"
 
   test "a place shows the number of its chapter and its page":
-    check Highlight(chapter: "1. Loomings").placeLabel(3) == "Ch. 1 · p. 3"
+    check Highlight(chapter: "1. Loomings").placeLabel(3) == "Ch. 1 · pg. 3"
     check Highlight(chapter: "Chapter 12: Moby Dick").placeLabel(0) ==
       "Ch. 12"
-    check Highlight(chapter: "Etymology").placeLabel(2) == "Etymology · p. 2"
+    check Highlight(chapter: "Etymology").placeLabel(2) == "pg. 2"
+    check Highlight(chapter: "Etymology").placeLabel(0) == ""
     check numbered("Loomings") == ("", "Loomings")
     check numbered("XIV: The Nantucket") == ("14", "The Nantucket")
     check numbered("I went to sea") == ("", "I went to sea")

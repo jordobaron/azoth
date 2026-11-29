@@ -171,6 +171,12 @@ suite "books in the tree":
     let folder = ui.last.buttonWith("Sea")
     check folder.hasText("2")
     check "42%" in ui.texts
+    # The settings hide each.
+    ui.ws.settings.showCounts = false
+    ui.ws.settings.showProgress = false
+    ui.frame()
+    check not ui.last.buttonWith("Sea").hasText("2")
+    check "42%" notin ui.texts
 
   test "a drag moves a book to the top":
     let book = ui.ws.books[0]

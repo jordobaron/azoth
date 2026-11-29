@@ -201,12 +201,31 @@ proc Contents(ws: Workspace, id: BookId, r: BookReader): Widget =
                lineHeight = 1.4, color = inkFaint)
 
 proc placeLabel*(mark: Highlight, page: int): string =
-  ## "Ch. 1 · p. 3", with the parts that are known. A chapter without a
-  ## number gives its title.
-  let (number, title) = mark.chapter.numbered
-  result = if number.len > 0: "Ch. " & number else: title
+  ## "Ch. 1 · pg. 3", with the parts that are known. The number comes from
+  ## the title of the chapter, thus a chapter such as "Preface" has none.
+  let number = mark.chapter.numbered.number
+  if number.len > 0: result = "Ch. " & number
   if page > 0:
-    result.add (if result.len > 0: " · " else: "") & "p. " & $page
+    result.add (if result.len > 0: " · " else: "") & "pg. " & $page
+
+proc PlaceLabel*(ws: Workspace, key: string, mark: Highlight, page: int,
+                 size: float32): Widget =
+  ## The place of a highlight. The pointer on it shows the title of the
+  ## chapter above it.
+  let v = ws.view
+  let label = mark.placeLabel(page)
+  gui:
+    Box(key = key, shrink = 1, onHover = hoverSets(v.hoveredPlace, key, "")):
+      Text(text = (if label.len > 0: label else: mark.chapter),
+           font = monoFont, size = size, color = inkFaint, maxLines = 1)
+      if v.hoveredPlace == key and mark.chapter.len > 0:
+        Popover(key = "chapter", side = Side.Top, offset = 6,
+                maxWidth = 280, padding = insets(6, 10),
+                background = surface4, borderWidth = 1,
+                borderColor = linePopover, radius = 8,
+                shadows = popoverShadows):
+          Text(text = mark.chapter, size = 12.5, lineHeight = 1.4,
+               color = ink)
 
 proc GroupLabel(text: string): Widget =
   gui:
@@ -252,11 +271,12 @@ proc MarkMenu(ws: Workspace, id: BookId, mark: Highlight): Widget =
 
 proc HighlightCard(ws: Workspace, id: BookId, r: BookReader, i: int,
                    mark: Highlight): Widget =
-  ## A click on the quote goes to its page.
+  ## A click on the quote goes to its page. Create note shows only while the
+  ## pointer is on the card, and its row keeps its height without it.
   gui:
     Column(key = "mark:" & $i, gap = 10, padding = insets(14, 16),
            background = surface1, borderWidth = 1, borderColor = lineRaised,
-           radius = 10):
+           radius = 10, onHover = hoverSets(ws.view.hoveredMark, i, -1)):
       Button(onClick = (proc () = ws.goTo(id, mark)),
              onContextMenu = (proc (pos: Vec2) =
                ws.view.menuMark = i
@@ -267,12 +287,11 @@ proc HighlightCard(ws: Workspace, id: BookId, r: BookReader, i: int,
         Quote(mark.words)
         if ws.view.menuMark == i:
           MarkMenu(ws, id, mark)
-      Row(justify = SpaceBetween, align = Center, gap = 8):
-        Text(text = mark.placeLabel(r.pageOf(r.placeOf(mark))),
-             font = monoFont, size = 12, color = inkFaint, maxLines = 1,
-             shrink = 1)
-        QuietButton(IconName.Pencil, "Turn into note",
-                    proc () = ws.turnIntoNote(id, mark))
+      Row(justify = SpaceBetween, align = Center, gap = 8, height = 34):
+        PlaceLabel(ws, "place:" & $i, mark, r.pageOf(r.placeOf(mark)), 12)
+        if ws.view.hoveredMark == i:
+          QuietButton(IconName.Pencil, "Create note",
+                      proc () = ws.turnIntoNote(id, mark))
 
 proc Mention*(ws: Workspace, note: Note): Widget =
   ## A note in a list, with its folder. A click opens it.
@@ -304,8 +323,6 @@ proc Notes(ws: Workspace, id: BookId, r: BookReader): Widget =
         Column(gap = 0):
           for note in mentions:
             Mention(ws, ws.note(note))
-      Text(text = "Select text in the book to highlight it.", size = 12.5,
-           lineHeight = 1.4, color = inkFaint)
 
 proc Choice[T: enum](label: string, option, value: T,
                      choose: proc (v: T)): Widget =
@@ -368,6 +385,15 @@ proc DisplaySettings(ws: Workspace): Widget =
                   proc (v: BookWidth) =
                     var next = ws.settings
                     next.bookWidth = v
+                    ws.setDisplay(next))
+      Row(wrap = true, justify = SpaceBetween, align = Center, gap = 12,
+          padding = insets(16, 0), borderWidth = insets(0, 0, 1, 0),
+          borderColor = line):
+        SettingLabel("Line height")
+        Segmented(s.bookSpacing, ["Tight", "Normal", "Loose"],
+                  proc (v: BookSpacing) =
+                    var next = ws.settings
+                    next.bookSpacing = v
                     ws.setDisplay(next))
       Row(justify = SpaceBetween, align = Center, gap = 12,
           padding = insets(16, 0), borderWidth = insets(0, 0, 1, 0),

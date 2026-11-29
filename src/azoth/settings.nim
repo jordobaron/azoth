@@ -1,7 +1,8 @@
 ## The settings of the editor: the size, the line height and the typeface
 ## of the text, and the title above it. Also the display of the books: the
-## size and the width of their text, and their highlights. Each notes
-## folder keeps its own, in ".azoth/settings.json".
+## size, the width and the line height of their text, and their highlights.
+## Also what the sidebar shows beside its rows. Each notes folder keeps its
+## own, in ".azoth/settings.json".
 
 import std/[json, math, strutils, tables]
 import limnen
@@ -18,6 +19,10 @@ type
   BookWidth* {.pure.} = enum
     Narrow, Normal, Wide
 
+  BookSpacing* {.pure.} = enum
+    ## The line height of the text of a book.
+    Tight, Normal, Loose
+
   EditorSettings* = object
     fontSize*: float32 = bodySize
     lineHeight*: float32 = bodyLineHeight
@@ -28,7 +33,11 @@ type
     width*: EditorWidth
     bookSize*: BookSize = BookSize.Medium
     bookWidth*: BookWidth = BookWidth.Normal
+    bookSpacing*: BookSpacing = BookSpacing.Normal
     showHighlights*: bool = true
+    showProgress*: bool = true ## The sidebar shows the read part of a book.
+    showCounts*: bool = true
+      ## The sidebar shows the notes and the books in a folder.
 
 const
   minFontSize* = 14'f32
@@ -70,14 +79,21 @@ func settingsOf*(saved: JsonNode): EditorSettings =
   result.width = parseEnum(saved{"width"}.getStr, EditorWidth.Normal)
   result.bookSize = parseEnum(saved{"bookSize"}.getStr, BookSize.Medium)
   result.bookWidth = parseEnum(saved{"bookWidth"}.getStr, BookWidth.Normal)
+  result.bookSpacing = parseEnum(saved{"bookSpacing"}.getStr,
+                                 BookSpacing.Normal)
   result.showHighlights = saved{"showHighlights"}.boolOr(true)
+  result.showProgress = saved{"showProgress"}.boolOr(true)
+  result.showCounts = saved{"showCounts"}.boolOr(true)
 
 proc `%`*(settings: EditorSettings): JsonNode =
   %*{"fontSize": settings.fontSize, "lineHeight": settings.lineHeight,
      "typeface": settings.typeface, "showTitle": settings.showTitle,
      "width": $settings.width, "bookSize": $settings.bookSize,
      "bookWidth": $settings.bookWidth,
-     "showHighlights": settings.showHighlights}
+     "bookSpacing": $settings.bookSpacing,
+     "showHighlights": settings.showHighlights,
+     "showProgress": settings.showProgress,
+     "showCounts": settings.showCounts}
 
 proc loadSettings*(dir: string): EditorSettings =
   ## The settings of the notes folder `dir`. A folder without them gives

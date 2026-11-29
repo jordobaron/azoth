@@ -362,7 +362,8 @@ proc Label(title, folder: string, color: Color, weight: FontWeight,
            grow = 1, maxLines = 1)
 
 proc Meta(text: string): Widget =
-  ## The count of a folder or the read part of a book, at the right.
+  ## The count of a folder or the read part of a book, at the right. The
+  ## settings can hide each.
   gui:
     Text(text = text, font = monoFont, size = 11.5, color = inkFaint)
 
@@ -434,7 +435,8 @@ proc FolderHeader(ws: Workspace, folder: string, depth: int): Widget =
       Icon(IconName.Folder, kindSize, inkMuted)
       Text(text = folder.folderLeaf, size = 13.5, grow = 1, maxLines = 1,
            color = (if draggedItem() == item: inkFaint else: inkMuted))
-      Meta($(ws.notesInside(folder) + ws.booksInside(folder)))
+      if ws.settings.showCounts:
+        Meta($(ws.notesInside(folder) + ws.booksInside(folder)))
       if bar.menuFolder == some(folder):
         ListMenu(ws, folder, (proc () = bar.startFolderRename(folder)),
                  (proc () = bar.askDeleteFolder(folder)))
@@ -492,7 +494,7 @@ proc BookItem(ws: Workspace, book: BookFile, depth: int,
       Label(book.title, book.folder, color,
             (if selected: FontWeight.Medium else: FontWeight.Regular),
             searching)
-      if book.data.reading:
+      if book.data.reading and ws.settings.showProgress:
         Meta($int(round(book.data.progress * 100)) & "%")
       if bar.menuBook == id:
         ListMenu(ws, book.folder, (proc () = ws.startBookRename(book)),

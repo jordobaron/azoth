@@ -11,12 +11,18 @@ import ./[bookdata, settings, store, theme, workspace]
 const
   textSizes: array[BookSize, float32] = [15'f32, 17, 19]
   pageWidths: array[BookWidth, float32] = [600'f32, 680, 800]
+  sideMargins: array[BookWidth, float32] = [96'f32, 64, 32]
+    ## A narrower page keeps more space at its sides. Thus each width shows
+    ## also when the view has less room than the widest page.
+  lineHeights: array[BookSpacing, float32] = [1.5'f32, 1.7, 1.9]
 
 func readerSettings*(s: EditorSettings): ReaderSettings =
+  let side = sideMargins[s.bookWidth]
   ReaderSettings(font: sansFont, codeFont: monoFont,
-                 size: textSizes[s.bookSize], lineHeight: 1.7,
+                 size: textSizes[s.bookSize],
+                 lineHeight: lineHeights[s.bookSpacing],
                  pageWidth: pageWidths[s.bookWidth],
-                 margins: insets(56, 48, 40, 48), gap: 64)
+                 margins: insets(56, side, 40, side), gap: 64)
 
 proc anchored(r: BookReader, mark: Highlight,
               section: int): tuple[first, stop: int] =

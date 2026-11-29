@@ -84,7 +84,7 @@ suite "home page":
                   "Ann Reed", "Chapter 1 · Chapter 1"]:
       check label in texts()
     check keys("shelf:") == 1
-    ui.click(ui.last.buttonWith("Turn into note").frame.center)
+    ui.click(ui.last.buttonWith("Create note").frame.center)
     ui.frame()
     check ui.ws.note(ui.ws.current).body.startsWith("> " & words)
     ui.ws.showHome()
