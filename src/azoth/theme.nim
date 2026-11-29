@@ -26,7 +26,7 @@ let
   bottomArt* = assetsDir / "limbourg-february-bottom.jpg"
     ## The crows and the fence.
   appIcon* = assetsDir / "icon.png"
-    ## `packaging/icon/azoth.png` at 128 px, for the About section.
+    ## The 128 px icon of `packaging/icon/hicolor`, for the About section.
 
 const
   sidebarArtOpacity* = 0.8'f32

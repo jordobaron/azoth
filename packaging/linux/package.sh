@@ -37,8 +37,8 @@ cp -r "$root/assets" "$appdir/usr/share/azoth/assets"
 # does not see it. Give it the library.
 sqlite=$(ldconfig -p |
   awk '/libsqlite3\.so\.0 / && /x86-64/ { print $NF; exit }')
-# Each size of the icon, and the SVG for the others, thus no desktop shrinks
-# a large picture to a small one.
+# Each size of the icon, thus no desktop shrinks a large picture to a small
+# one.
 icons=()
 for icon in "$root"/packaging/icon/hicolor/*/apps/azoth.*; do
   icons+=(--icon-file "$icon")
