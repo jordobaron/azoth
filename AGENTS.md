@@ -16,7 +16,14 @@ clone it. Never clone it without explicit permission.
 - `nimble test`: run all tests. They must pass before work is done.
 - `nimble lint`: check the rules that a tool can check, with the lint of
   Limnen: the layout, the length of comments, words of time in comments,
-  `return result` and `except` of all errors. It must pass too.
+  `return result`, a `return` of a value after a use of `result`, `except`
+  of all errors, `unsafeAddr`, ranges without spaces and doc comments in
+  the body of a routine. It must pass too.
+- `nimble asan`: run the tests under ASan and LSan, with the tool of
+  Limnen, and report memory errors and leaks, in about 6 minutes. After a
+  change to the data of the notes folder or to the books, the tests of the
+  change pass under ASan, as `nim r ../limnen/tools/asan.nim tstate` does
+  for `state.nim`. The full run is for a release.
 
 When a task is done and the tests and the lint pass, commit the change
 and push it.
@@ -34,6 +41,7 @@ Azoth too.
 | A test | [../limnen/agents/project.md](../limnen/agents/project.md), [agents/tests.md](agents/tests.md) |
 | A change that the user sees, or a bug of the real window | [agents/design.md](agents/design.md) |
 | The data of the notes folders, the books, the settings or the tabs | [agents/data.md](agents/data.md) |
+| Code that reads a file, a link or data that a sync or a hand edit can change | [../limnen/agents/robustness.md](../limnen/agents/robustness.md) |
 | Code in Limnen, or no `../limnen` | [agents/limnen.md](agents/limnen.md), [../limnen/AGENTS.md](../limnen/AGENTS.md) |
 | A commit or a push | [agents/commits.md](agents/commits.md) |
 | A release | [agents/releases.md](agents/releases.md) |
