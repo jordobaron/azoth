@@ -100,9 +100,10 @@ proc anchorMarks(ws: Workspace, id: BookId, r: BookReader) =
   if moved: ws.saveData(id)
 
 proc readerOf*(ws: Workspace, id: BookId): BookReader =
-  ## The reader of the book, which opens its file on the first call. The
-  ## reader reads each section from the file when it shows. Gives nil when
-  ## the book does not open, and `failures` tells why.
+  ## The reader of the book, which opens its file on the first call, and on
+  ## the first call after `dropReader`. The reader reads each section from
+  ## the file when it shows. Gives nil when the book does not open, and
+  ## `failures` tells why.
   if id in ws.readers: return ws.readers[id]
   if not ws.hasBook(id) or id in ws.failures: return nil
   var book: Book

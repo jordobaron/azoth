@@ -153,6 +153,7 @@ proc moveFileOf(ws: Workspace, id: BookId, folder, title,
   ## names the change in the log.
   let book = ws.book(id)
   let target = ws.freePath(folder, title)
+  ws.dropReader(id)
   try:
     moveFile(book.path, target)
   except IOError, OSError:
@@ -184,6 +185,7 @@ proc deleteBook*(ws: Workspace, id: BookId) =
   ## finds its place and its highlights again after a restore.
   if not ws.hasBook(id): return
   let book = ws.book(id)
+  ws.dropReader(id)
   try:
     moveToTrash(book.path)
   except IOError, OSError:

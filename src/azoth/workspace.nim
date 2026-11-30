@@ -448,10 +448,23 @@ proc showHome*(ws: Workspace) =
   let homes = ws.tabs.filterIt(it.kind == tkHome)
   if homes.len > 0: ws.open(homes[0]) else: ws.openHome()
 
-proc dropReader(ws: Workspace, id: BookId) =
-  ## Frees the pictures of the reader of the book, and drops the reader.
-  if id in ws.readers: ws.readers[id].close()
+proc closeReader(r: BookReader) =
+  ## Frees the pictures of the reader, and closes the file of its book.
+  r.close()
+  r.book.close()
+
+proc dropReader*(ws: Workspace, id: BookId) =
+  ## Frees the pictures of the reader of the book, closes its file and drops
+  ## the reader. Windows does not move or delete a file that is open, thus a
+  ## move or a delete of the file drops the reader first. The reader opens
+  ## again when the book shows.
+  if id in ws.readers: ws.readers[id].closeReader()
   ws.readers.del(id)
+
+proc dropReadersIn(ws: Workspace, folder: string) =
+  ## Drops the readers of the books in the folder, also in its folders.
+  for book in ws.books:
+    if book.folder.isInside(folder): ws.dropReader(book.id)
 
 proc close*(ws: Workspace, tab: Tab) =
   ## Closes the tab. The next tab, else the one before it, takes its place.
@@ -615,6 +628,7 @@ proc relocate(ws: Workspace, before, after: string) =
     writeBookData(ws.dir, book.data)
 
 proc moveFolderTo(ws: Workspace, folder, target: string) =
+  ws.dropReadersIn(folder)
   try:
     moveDir(ws.dir / folder, ws.dir / target)
   except IOError, OSError:
@@ -681,6 +695,7 @@ proc deleteFolder*(ws: Workspace, folder: string) =
     if ws.notes[i].folder.isInside(folder) and ws.unsaved(i):
       ws.saveNow(i)
       if ws.notes[i].dirty: return
+  ws.dropReadersIn(folder)
   try:
     moveToTrash(ws.dir / folder)
   except IOError, OSError:
@@ -759,7 +774,7 @@ proc readContents(ws: Workspace, dir: string) =
   ws.books = listing.books
   ws.nextBook = ws.books.len
   ws.matchData()
-  for reader in ws.readers.values: reader.close()
+  for reader in ws.readers.values: reader.closeReader()
   ws.readers.clear()
   ws.failures.clear()
 

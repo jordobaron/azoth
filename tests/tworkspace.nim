@@ -1,7 +1,7 @@
 import std/[options, os, sequtils, sets, strutils, times, unittest]
 import limnen/core/wake
-import azoth/[folderdata, folders, state, store, workspace]
-import ./samples
+import azoth/[folderdata, folders, library, reading, state, store, workspace]
+import ./[epub, samples]
 
 let dir = getTempDir() / "azoth-tworkspace"
 
@@ -749,3 +749,65 @@ suite "folders in the folder":
     check ws.note(ws.current).key == "Notes/Lists/Arrays"
     check fileExists(dir / "Notes" / "Lists" / "Arrays.md")
     check ws.hasFolder("Notes") and ws.hasFolder("Notes/Lists")
+
+suite "open books":
+  let source = getTempDir() / "azoth-tworkspace-books"
+  let trashHome = getTempDir() / "azoth-tworkspace-data"
+  let dataHome = getEnv("XDG_DATA_HOME")
+
+  setup:
+    useTrash(trashHome)
+    discard writeEpub(source, "Voyage", "Ann Reed")
+  teardown:
+    removeDir(dir)
+    removeDir(source)
+    restoreTrash(trashHome, dataHome)
+
+  proc epubsOpen(): int =
+    ## The EPUB files that the process has open, on Linux. Elsewhere it gives
+    ## 0, and Windows tells an open file when the test moves it.
+    when defined(linux):
+      for kind, fd in walkDir("/proc/self/fd"):
+        let target = try: expandSymlink(fd) except OSError: ""
+        if target.endsWith(".epub"): inc result
+
+  proc showVoyage(ws: Workspace, folder = ""): BookId =
+    ## Adds the book to `folder`, and shows it.
+    ws.addBooks([source / "Voyage.epub"], folder)
+    result = ws.books[0].id
+    ws.openBook(result)
+
+  test "an open book renames, moves and goes to the trash":
+    let ws = freshWorkspace(dir)
+    let id = ws.showVoyage()
+    # The view of a frame keeps the reader until the next frame.
+    let shown = ws.readerOf(id)
+    let href = shown.book.sections[0].href
+    when defined(linux): check epubsOpen() == 1
+    ws.renameBook(id, "Voyage II")
+    check fileExists(dir / "Voyage II.epub")
+    check epubsOpen() == 0
+    check ws.readerOf(id).book.read(href).len > 0
+    discard ws.newFolder("", "Shelf")
+    ws.moveBook(id, "Shelf")
+    check fileExists(dir / "Shelf" / "Voyage II.epub")
+    check epubsOpen() == 0
+    check ws.readerOf(id).book.read(href).len > 0
+    ws.renameFolder("Shelf", "Shelves")
+    check fileExists(dir / "Shelves" / "Voyage II.epub")
+    check epubsOpen() == 0
+    check ws.readerOf(id).book.read(href).len > 0
+    ws.deleteBook(id)
+    check not fileExists(dir / "Shelves" / "Voyage II.epub")
+    check ws.books.len == 0
+    check epubsOpen() == 0
+
+  test "a folder with an open book goes to the trash":
+    let ws = freshWorkspace(dir)
+    discard ws.newFolder("", "Shelf")
+    let shown = ws.readerOf(ws.showVoyage("Shelf"))
+    check not shown.isNil
+    ws.deleteFolder("Shelf")
+    check not dirExists(dir / "Shelf")
+    check ws.books.len == 0
+    check epubsOpen() == 0
