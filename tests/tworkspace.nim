@@ -44,7 +44,7 @@ suite "tabs":
     check ws.titles ==
       @["Hash maps", "Azoth", "Home", "Load factor", "Reading list"]
 
-  test "each new tab is a Home tab of its own, and the crumbs show one":
+  test "each new tab is a Home tab of its own":
     let ws = freshWorkspace(dir)
     ws.openHome()
     let first = ws.onScreen
@@ -52,13 +52,6 @@ suite "tabs":
     check ws.titles ==
       @["Hash maps", "Home", "Home", "Load factor", "Reading list"]
     check ws.onScreen != first
-    ws.open(ws.findKey("Reading list"))
-    ws.showHome()
-    check ws.onScreen == first
-    ws.close(ws.onScreen)
-    ws.close(ws.onScreen)
-    ws.showHome()
-    check ws.titles == @["Hash maps", "Load factor", "Home", "Reading list"]
 
   test "the note or the book on screen last is the one opened last":
     let ws = freshWorkspace(dir)

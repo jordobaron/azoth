@@ -448,24 +448,19 @@ proc FileError(ws: Workspace, note: Note): Widget =
         Text(text = "Try again", size = 12, weight = FontWeight.Medium,
              color = ink)
 
-proc Crumbs(ws: Workspace, note: Note): Widget =
-  ## "Home / Data structures": the path of the note, above its title. A
-  ## click on "Home" shows a Home tab.
-  let path = if note.folder.len > 0: " / " & note.folder.replace("/", " / ")
-             else: ""
+proc Crumbs(note: Note): Widget =
+  ## "Uni / Data structures": the folder of the note, above its title.
   gui:
     Row(key = "crumbs", align = Center, textFont = monoFont, textSize = 12):
-      Button(onClick = (proc () = ws.showHome()), padding = 0, radius = 4,
-             background = transparent, hoverBackground = transparent,
-             pressBackground = transparent):
-        Text(text = "Home", color = inkFaint)
-      Text(text = path, color = inkFaint, maxLines = 1, shrink = 1)
+      Text(text = note.folder.replace("/", " / "), color = inkFaint,
+           maxLines = 1, shrink = 1)
 
 proc NoteEditor*(ws: Workspace, note: Note): Widget =
   gui:
     Column(grow = 1, gap = 18, textFont = ws.settings.bodyFont,
            textSize = ws.settings.fontSize, textColor = ink):
-      Crumbs(ws, note)
+      if note.folder.len > 0:
+        Crumbs(note)
       if note.error.len > 0:
         FileError(ws, note)
       if ws.settings.showTitle:

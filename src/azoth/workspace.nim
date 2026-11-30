@@ -450,11 +450,6 @@ proc openHome*(ws: Workspace) =
   ## Opens a Home tab after the tab on screen, for the + of the tab bar.
   if ws.dir.len > 0: ws.open(ws.newHomeTab)
 
-proc showHome*(ws: Workspace) =
-  ## Shows the first Home tab, else opens one.
-  let homes = ws.tabs.filterIt(it.kind == tkHome)
-  if homes.len > 0: ws.open(homes[0]) else: ws.openHome()
-
 proc closeReader(r: BookReader) =
   ## Frees the pictures of the reader, and closes the file of its book.
   r.close()

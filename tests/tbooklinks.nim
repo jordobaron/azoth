@@ -115,11 +115,9 @@ suite "links to books":
     ui.frame()
     check ui.ws.mentions(id) == @[note]
 
-  test "the path of a note shows above its title, and Home shows Home":
+  test "the folder of a note shows above its title, with no Home":
     discard noteIn("Tides", "Books", "Waves")
     ui.frame()
-    check "Home" in ui.texts
-    check " / Books" in ui.texts
-    ui.click(ui.last.withKey("crumbs").children[0].frame.center)
-    ui.frame()
-    check ui.ws.onScreen.kind == tkHome
+    let crumbs = ui.last.withKey("crumbs")
+    check crumbs.children.len == 1
+    check Text(crumbs.children[0]).text == "Books"

@@ -162,9 +162,8 @@ file.
 "Create note" on a highlight makes a note in the folder of the book.
 Its title is the first words of the quote, and its text is the quote and
 a link to its place. The Notes panel of a book lists the notes that link
-to it, under "Notes that mention this book". Above the title of a note,
-its path shows from "Home", as "Home / Data structures", and a click on
-"Home" shows the first Home tab, else opens one.
+to it, under "Notes that mention this book". Above the title of a note
+in a folder, its folder shows, as "Uni / Data structures".
 
 A book renames, moves and goes to the trash as a note does. A delete
 removes its data too, thus a book that comes back from the trash, or

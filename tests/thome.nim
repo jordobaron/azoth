@@ -72,7 +72,7 @@ suite "home page":
   test "the note on screen last shows in Continue writing and in its list":
     ui = newUi(dir)
     let last = ui.ws.current
-    ui.ws.showHome()
+    ui.ws.openHome()
     ui.frame()
     check greeting(now().hour) in ui.texts
     var images: seq[Image]
@@ -93,7 +93,7 @@ suite "home page":
     ui.click(ui.last.withKey(row).frame.center)
     ui.frame()
     check ui.ws.note(ui.ws.current).title == "Load factor"
-    ui.ws.showHome()
+    ui.ws.openHome()
     ui.frame()
     check textsIn("continue")[1] == "Load factor"
     ui.click(ui.last.withKey("continue").frame.center)
@@ -109,7 +109,7 @@ suite "home page":
     ui.ws.openBook(voyage)
     ui.frame()
     ui.ws.turn(voyage, forward = true)
-    ui.ws.showHome()
+    ui.ws.openHome()
     ui.frame()
     check "Continue reading" in ui.texts
     for label in ["Chapter 1 · Chapter 1", "The Voyage", "Ann Reed",
@@ -127,7 +127,7 @@ suite "home page":
     check ui.ws.onScreen == bookTab(voyage)
     # A note on screen takes the place of the book in Continue.
     ui.ws.open(ui.ws.findKey("Load factor"))
-    ui.ws.showHome()
+    ui.ws.openHome()
     ui.frame()
     check "Continue writing" in ui.texts
     check keys("recent book:") == 2
@@ -138,7 +138,7 @@ suite "home page":
     let voyage = book("The Voyage")
     ui.ws.openBook(voyage)
     ui.frame()
-    ui.ws.showHome()
+    ui.ws.openHome()
     ui.frame()
     check "Continue reading" in ui.texts
     check "Recent books" in ui.texts
