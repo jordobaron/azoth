@@ -79,10 +79,11 @@ or a folder that meets one with the same name gets a number, as "Title
 2". Escape stops a drag. A moved note keeps its tab and its place in the
 list.
 
-Shift-click a note to select the notes from the open note to it, in the
-order of the list. A drag of a selected note moves all of them, and the
-menu of a selected note deletes all of them after one confirmation. A
-click on a note, or a note that opens elsewhere, ends the selection.
+Shift-click a note or a book to select the notes and the books from the
+open one to it, in the order of the list. A drag of a selected row moves
+all of them, and the menu of a selected row deletes all of them after one
+confirmation. A click on a note or a book, or one that opens elsewhere,
+ends the selection.
 
 Two notes in different folders can have one title. `[[Title]]` then links
 to the note in the folder of the linking note, else to the one nearest to

@@ -1,6 +1,7 @@
 import std/[os, sequtils, strutils, times, unittest]
 import limnen
-import azoth/[bookdata, folderdata, library, state, store, workspace]
+import azoth/[bookdata, folderdata, library, reading, state, store, theme,
+              workspace]
 import ./[epub, samples, ui]
 
 let dir = getTempDir() / "azoth-tlibrary"
@@ -142,9 +143,11 @@ suite "adding books":
 
 suite "books in the tree":
   var ui: Ui
+  let dataHome = getEnv("XDG_DATA_HOME")
 
   setup:
     removeDir(source)
+    useTrash(trash)
     discard writeEpub(source, "The Voyage", "Ann Reed")
     ui = newUi(dir)
     discard ui.ws.newFolder("", "Sea")
@@ -153,6 +156,13 @@ suite "books in the tree":
   teardown:
     removeDir(dir)
     removeDir(source)
+    restoreTrash(trash, dataHome)
+
+  proc bookRow(title: string): Button =
+    ## The row of the book with `title` in the tree.
+    for book in ui.ws.books:
+      if book.title == title:
+        return Button(ui.last.withKey("book:" & $book.id))
 
   test "a folder counts its notes and books, and a book shows its part":
     ui.ws.newNote("Tides", "Sea")
@@ -197,3 +207,38 @@ suite "books in the tree":
     ui.frame()
     check ui.ws.book(id).title == "The Voyage II"
     check fileExists(dir / "Sea" / "The Voyage II.epub")
+
+  test "a Shift-click selects books, and a drag moves all of them":
+    let voyage = ui.ws.books[0].id
+    discard writeEpub(source, "The Tide", "Ann Reed")
+    ui.ws.addBooks([source / "The Tide.epub"], "Sea")
+    ui.ws.openBook(voyage)
+    ui.frame()
+    ui.click(bookRow("The Tide").frame.center, {Modifier.Shift})
+    ui.frame()
+    check ui.ws.currentBook == voyage
+    check bookRow("The Voyage").background == threadSelected
+    check bookRow("The Tide").background == threadSelected
+    ui.drag(bookRow("The Tide").frame.center,
+            ui.last.buttonWith("Hash maps").frame.center)
+    check fileExists(dir / "The Voyage.epub")
+    check fileExists(dir / "The Tide.epub")
+
+  test "the menu of a selection deletes its notes and its books":
+    ui.ws.openBook(ui.ws.books[0].id)
+    ui.frame()
+    ui.click(ui.last.buttonWith("Load factor").frame.center, {Modifier.Shift})
+    ui.frame()
+    ui.rightClick(ui.last.buttonWith("Hash maps").frame.center)
+    ui.frame()
+    check ui.last.buttonWith("Rename") == nil
+    ui.click(ui.last.buttonWith("Delete 2 notes and 1 book").frame.center)
+    ui.frame()
+    check ui.last.hasText("Delete 2 notes and 1 book?")
+    ui.pressKey(Key.Enter)
+    check ui.ws.books.len == 0
+    check fileExists(trash / "Trash" / "files" / "The Voyage.epub")
+    for title in ["Hash maps", "Load factor"]:
+      check ui.ws.findKey(title) == noNote
+      check fileExists(trash / "Trash" / "files" / title & ".md")
+    check ui.ws.findKey("Reading list") != noNote

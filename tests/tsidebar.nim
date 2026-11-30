@@ -21,7 +21,12 @@ proc rows(ui: Ui, titles: openArray[string]): seq[string] =
     if text.text in titles and text.text notin result: result.add text.text
 
 proc selectedTitles(ui: Ui): seq[string] =
-  ui.ws.view.sidebar.selection.mapIt(ui.ws.note(it).title)
+  ## The titles of the selected notes and books, in the order of the list.
+  for item in ui.ws.view.sidebar.selection:
+    for note in ui.ws.notes:
+      if item == "note:" & $note.id: result.add note.title
+    for book in ui.ws.books:
+      if item == "book:" & $book.id: result.add book.title
 
 suite "delete":
   var ui: Ui

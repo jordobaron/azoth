@@ -29,12 +29,13 @@ type
     renamingFolder*: string ## The folder whose name is an input.
     creatingIn*: Option[string] ## The folder that gets a new folder.
     draft*: string ## The text of the input.
-    selection*: seq[NoteId]
-      ## The notes that a Shift-click selected, in the order of the list.
-      ## The selection counts only while the open note is in it.
-    deleting*: seq[NoteId] ## The notes that wait for a confirmation.
+    selection*: seq[string]
+      ## The items of the notes and the books that a Shift-click selected,
+      ## as "note:3", in the order of the list. The selection counts only
+      ## while the open note or book is in it.
+    deleting*: seq[string]
+      ## The items of the notes and the books that wait for a confirmation.
     deletingFolder*: string ## The folder that waits for a confirmation.
-    deletingBook*: BookId ## The book that waits for a confirmation.
     dropOver*: Option[string] ## The folder under a drag. "" is the top.
     hoveredFooter*: string
       ## The button of the footer under the pointer: "folder", "settings"
@@ -125,5 +126,4 @@ proc newView*(): View =
   View(sidebarOpen: true, body: (noNote, nil),
        settings: SettingsView(),
        sidebar: SidebarView(menuNote: noNote, renaming: noNote,
-                            menuBook: noBook, renamingBook: noBook,
-                            deletingBook: noBook))
+                            menuBook: noBook, renamingBook: noBook))

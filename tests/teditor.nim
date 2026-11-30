@@ -1,6 +1,6 @@
 import std/[math, options, os, sequtils, strutils, unittest]
 import limnen
-import azoth/[drawingeditor, drawings, editor, markup, theme, workspace]
+import azoth/[drawingeditor, drawings, editor, markup, store, theme, workspace]
 import ./ui
 
 let dir = getTempDir() / "azoth-teditor"
