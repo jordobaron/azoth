@@ -1,4 +1,4 @@
-version = "0.2.4-alpha"
+version = "0.2.5-alpha"
 author = "Jordan Baron"
 description = "A simple notes app: Markdown notes with links between them"
 license = "MIT"

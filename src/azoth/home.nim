@@ -101,6 +101,14 @@ func isProse(line: string): bool =
   line.len > 0 and not line.startsWith('#') and not line.startsWith("![") and
     fenceOf(line).len == 0
 
+func withoutTaskBox(item: string): string =
+  ## The text of a task, as "Buy milk" of "[ ] Buy milk" or "[x] Buy milk".
+  if item.len >= 3 and item[0] == '[' and item[1] in {' ', 'x', 'X'} and
+      item[2] == ']' and (item.len == 3 or item[3] == ' '):
+    item[3 .. ^1].strip(trailing = false)
+  else:
+    item
+
 func firstParagraph*(text: string): string =
   ## The first paragraph of the text, as plain text on one line. The
   ## headings, the code and the pictures before it do not count.
@@ -112,7 +120,8 @@ func firstParagraph*(text: string): string =
       if result.len > 0: break
       continue
     if result.len > 0: result.add ' '
-    result.add s.strip(trailing = false, chars = {'-', '*', '>', ' '}).plainText
+    result.add s.strip(trailing = false, chars = {'-', '*', '>', ' '})
+      .withoutTaskBox.plainText
 
 func chapterLine(chapter: string): string =
   ## "Chapter 1 · Loomings" of "I: Loomings".

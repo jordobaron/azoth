@@ -42,6 +42,10 @@ suite "home helpers":
     check firstParagraph("```\nlet a = 1\n```\n![a](b.png)\nText") == "Text"
     check firstParagraph("") == ""
 
+  test "the first paragraph of a task list has no boxes":
+    check firstParagraph("- [ ] Buy milk\n- [x] Call *Ann*\n* [X] Pay") ==
+      "Buy milk Call Ann Pay"
+
 suite "home page":
   var ui: Ui
 
