@@ -2,6 +2,7 @@
 nimcache/
 /azoth
 /tests/bin/
+/tests/out/
 /build/
 /dist/
 

@@ -12,6 +12,10 @@ suite "editor":
     ui = newUi(dir)
   teardown:
     removeDir(dir)
+    # The body and the handlers that it holds keep each other. Only the
+    # collector of cycles frees them, thus it runs before the next test.
+    ui = nil
+    GC_fullCollect()
 
   proc areas(): seq[TextArea] =
     ## The title, then the body.
