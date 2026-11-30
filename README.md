@@ -209,8 +209,9 @@ builds leave it out.
 
 `.github/workflows/release.yml` builds Azoth on GitHub for three systems.
 The version in `azoth.nimble` is the version of the next release. Push a
-tag of it, such as `v0.2.0`, to make a draft release with the files, or
-run the workflow by hand to get them as artifacts. A tag of another
+tag of it, such as `v0.2.4-alpha`, to make a draft release with the
+files, or run the workflow by hand to get them as artifacts. A version
+with a stage, such as `-alpha`, makes a pre-release. A tag of another
 version stops the build. The scripts in `packaging/` do the packing, and
 `packaging/icon/` holds the icons of the design.
 `packaging/icon/hicolor` holds the Linux icon in each size, in the layout
