@@ -219,7 +219,7 @@ func findLink*(ws: Workspace, link: string, near = noNote): NoteId =
   let at = ws.find(near)
   let folder = if at >= 0: ws.notes[at].folder else: ""
   let wanted = link.folded
-  result = noNote
+  var found = noNote
   var best = (int.high, "")
   for note in ws.notes:
     if note.title.folded != wanted: continue
@@ -227,7 +227,8 @@ func findLink*(ws: Workspace, link: string, near = noNote): NoteId =
     let rank = (note.folder.depth, note.folder)
     if rank < best:
       best = rank
-      result = note.id
+      found = note.id
+  found
 
 proc reveal*(ws: Workspace, folder: string) =
   ## Expands the folder and the folders around it.

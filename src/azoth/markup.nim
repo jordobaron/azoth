@@ -344,7 +344,7 @@ proc parseInline(text: string, first, stop: int): Inline =
     cell.link = -1
     cell.element = -1
   var delimiters: seq[Delimiter]
-  var closingTags: seq[int] ## The offsets of the "</u>" of each "<u>".
+  var closingTags: seq[int] # The offsets of the "</u>" of each "<u>".
   var i = first
   while i < stop:
     let c = text[i]

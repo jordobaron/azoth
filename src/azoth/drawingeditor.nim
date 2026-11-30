@@ -201,7 +201,7 @@ proc markColor(e: DrawingEdit, name: string, selected: bool,
   else: inkFaint
 
 proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
-                selected: bool, action: proc (), style: ToolStyle,
+                action: proc (), style: ToolStyle, selected = false,
                 enabled = true): Widget =
   let color = e.markColor(name, selected, style, enabled)
   gui:
@@ -210,7 +210,8 @@ proc ToolButton(e: DrawingEdit, name: string, icon: IconName,
 
 proc PickTool(e: DrawingEdit, tool: CanvasTool, icon: IconName,
               style: ToolStyle): Widget =
-  ToolButton(e, tool.toolName, icon, e.tool == tool, e.pick(tool), style)
+  ToolButton(e, tool.toolName, icon, e.pick(tool), style,
+             selected = e.tool == tool)
 
 proc Swatch(e: DrawingEdit, color: Color, name: string): Widget =
   ## The ring of the selected color is on the edge of the button.
@@ -253,7 +254,7 @@ proc WidthButton(e: DrawingEdit, width: float32, style: ToolStyle): Widget =
 proc WidthSlider(e: DrawingEdit): Widget =
   ## The width of lines, with a dot of that size in the color of the pen.
   ## A drag on the slider is one undo step.
-  const room = lineWidths.b + 2 ## The largest dot.
+  const room = lineWidths.b + 2 # The largest dot.
   let width = e.shownWidth
   let dot = min(width + 2, room)
   let joins = "width " & $e.chosen
@@ -324,17 +325,16 @@ proc InlineTools(e: DrawingEdit, done, duplicate: proc ()): Widget =
           WidthButton(e, width, style)
       Divider()
       Row(gap = 4):
-        ToolButton(e, "undo", IconName.Undo, false, proc () = e.undo(),
-                   style, enabled = e.history.canUndo)
-        ToolButton(e, "redo", IconName.Redo, false, proc () = e.redo(),
-                   style, enabled = e.history.canRedo)
+        ToolButton(e, "undo", IconName.Undo, proc () = e.undo(), style,
+                   enabled = e.history.canUndo)
+        ToolButton(e, "redo", IconName.Redo, proc () = e.redo(), style,
+                   enabled = e.history.canRedo)
       Divider()
       Row(gap = 4):
-        ToolButton(e, "duplicate", IconName.Copy, false, duplicate, style,
+        ToolButton(e, "duplicate", IconName.Copy, duplicate, style,
                    enabled = e.drawing.shapes.len > 0)
-        ToolButton(e, "expand", IconName.Expand, false, proc () = e.expand(),
-                   style)
-        ToolButton(e, "done", IconName.Check, false, done, style)
+        ToolButton(e, "expand", IconName.Expand, proc () = e.expand(), style)
+        ToolButton(e, "done", IconName.Check, done, style)
 
 proc Cell(): Widget =
   ## A column of the bar in the modal. The columns of a line have the same
@@ -388,17 +388,17 @@ proc ModalTools(e: DrawingEdit, done, drop, clear: proc ()): Widget =
       Separator()
       Group(3):
         Cell:
-          ToolButton(e, "undo", IconName.Undo, false, proc () = e.undo(),
-                     style, enabled = e.history.canUndo)
+          ToolButton(e, "undo", IconName.Undo, proc () = e.undo(), style,
+                     enabled = e.history.canUndo)
         Cell:
-          ToolButton(e, "redo", IconName.Redo, false, proc () = e.redo(),
-                     style, enabled = e.history.canRedo)
+          ToolButton(e, "redo", IconName.Redo, proc () = e.redo(), style,
+                     enabled = e.history.canRedo)
         Cell:
-          ToolButton(e, "clear", IconName.Trash, false, clear, style,
+          ToolButton(e, "clear", IconName.Trash, clear, style,
                      enabled = e.drawing.shapes.len > 0)
       Separator()
       Group(2):
-        Cell: ToolButton(e, "discard", IconName.Close, false, drop, style)
+        Cell: ToolButton(e, "discard", IconName.Close, drop, style)
         Cell: DoneButton(done)
 
 proc drawingCommands(e: DrawingEdit, done: proc (),
