@@ -1,6 +1,6 @@
 import std/[options, os, sequtils, sets, strutils, times, unittest]
 import limnen/core/wake
-import azoth/[folders, state, store, workspace]
+import azoth/[folderdata, folders, state, store, workspace]
 import ./samples
 
 let dir = getTempDir() / "azoth-tworkspace"
@@ -13,6 +13,11 @@ proc show(ws: Workspace, id: NoteId) =
 proc titles(ws: Workspace): seq[string] =
   for tab in ws.tabs:
     result.add if tab.kind == tkNote: ws.note(tab.note).title else: "Home"
+
+proc noteTitles(ws: Workspace, entries: seq[Entry]): seq[string] =
+  ## The titles of the notes of `entries`, in their order.
+  for entry in entries:
+    if entry.kind == ekNote: result.add ws.note(entry.note).title
 
 suite "tabs":
   teardown:
@@ -62,7 +67,7 @@ suite "tabs":
     check ws.lastOpened == some(noteTab(ws.findKey("Hash maps")))
     ws.open(ws.findKey("Load factor"))
     check ws.lastOpened == some(noteTab(ws.findKey("Load factor")))
-    # The next tab comes on screen after a close.
+    # The next tab shows after a close.
     ws.close(ws.findKey("Load factor"))
     check ws.lastOpened == some(noteTab(ws.findKey("Reading list")))
 
@@ -203,14 +208,28 @@ suite "edits and saves":
   test "the list has the newest notes first, and the search filters it":
     let ws = freshWorkspace(dir)
     ws.newNote("Fresh")
-    checkpoint $ws.listed.mapIt((it.title, it.created.toUnixFloat))
-    check ws.listed[0].title == "Fresh"
+    checkpoint $ws.notes.mapIt((it.title, it.created.toUnixFloat))
+    check ws.noteTitles(ws.found)[0] == "Fresh"
     ws.close(ws.current)
-    let titles = ws.listed.mapIt(it.title)
+    let titles = ws.noteTitles(ws.found)
     check titles[1 .. 2] == @["Hash maps", "Load factor"]
     check titles[^1] == "Dijkstra's algorithm"
     ws.query = "  MAP "
-    check ws.listed.mapIt(it.title) == @["Hash maps"]
+    check ws.noteTitles(ws.found) == @["Hash maps"]
+
+  test "case does not count in names and in the search, also outside ASCII":
+    let ws = freshWorkspace(dir)
+    check ws.newFolder("", "Été") == "Été"
+    check ws.newFolder("", "éTÉ") == "éTÉ 2"
+    ws.newNote("Œuvre")
+    let first = ws.current
+    ws.newNote("œuvre")
+    check ws.note(ws.current).title == "œuvre 2"
+    check ws.findLink("ŒUVRE") == first
+    check ws.findKey("ŒUVRE 2") == ws.current
+    ws.query = "ŒUV"
+    let found = ws.noteTitles(ws.found)
+    check found.len == 2 and "Œuvre" in found and "œuvre 2" in found
 
   test "an edit or a rename does not change the order":
     let db = openState(":memory:")
@@ -222,27 +241,24 @@ suite "edits and saves":
     ws.setBody(id, "Changed")
     ws.saveAll()
     ws.renameNote(id, "Shortest paths")
-    check ws.listed[^1].title == "Shortest paths"
+    check ws.noteTitles(ws.found)[^1] == "Shortest paths"
     ws.setTitle(id, "Graphs")
     ws.saveAll()
-    check ws.listed[^1].title == "Graphs"
+    check ws.noteTitles(ws.found)[^1] == "Graphs"
     # The file is new after the save, but the state knows the note.
     let again = newWorkspace(db)
     again.openFolder(dir)
-    check again.listed[^1].title == "Graphs"
+    check again.noteTitles(again.found)[^1] == "Graphs"
 
 suite "rename and delete":
   let trashHome = getTempDir() / "azoth-tworkspace-data"
   let dataHome = getEnv("XDG_DATA_HOME")
 
   setup:
-    removeDir(trashHome)
-    putEnv("XDG_DATA_HOME", trashHome)
+    useTrash(trashHome)
   teardown:
     removeDir(dir)
-    removeDir(trashHome)
-    if dataHome.len > 0: putEnv("XDG_DATA_HOME", dataHome)
-    else: delEnv("XDG_DATA_HOME")
+    restoreTrash(trashHome, dataHome)
 
   test "a rename moves the file and keeps its date and its tab":
     let ws = freshWorkspace(dir)
@@ -372,6 +388,21 @@ suite "folders":
     ws.openFolder(dir)
     check ws.titles == @["Hash maps", "Reading list"]
     check ws.folders == @[dir, other]
+
+  test "a folder with times out of their range opens":
+    # A file from before 1970, and a hand edit or a broken sync of the data.
+    setLastModificationTime(other / "Old.md", initTime(-1, 500_000_000))
+    createDir(other / dataDir / "books")
+    writeFile(other / dataDir / "notes.json", """{"created": {"New": -1}}""")
+    writeFile(other / "Moby.epub", "")
+    writeFile(other / dataDir / "books" / "a.json", """{"hash":
+      "0123456789abcdef", "path": "Moby.epub", "addedAt": "inf"}""")
+    let ws = newWorkspace(opened())
+    ws.openFolder(other)
+    check ws.note(ws.findKey("Old")).created == initTime(-1, 500_000_000)
+    check ws.note(ws.findKey("New")).created == initTime(-1, 999_000_000)
+    check ws.books.len == 1
+    check ws.books[0].data.addedAt == 0
 
   test "the creation times and the settings go with the folder":
     let ws = newWorkspace(opened())
@@ -556,13 +587,10 @@ suite "folders in the folder":
   let dataHome = getEnv("XDG_DATA_HOME")
 
   setup:
-    removeDir(trashHome)
-    putEnv("XDG_DATA_HOME", trashHome)
+    useTrash(trashHome)
   teardown:
     removeDir(dir)
-    removeDir(trashHome)
-    if dataHome.len > 0: putEnv("XDG_DATA_HOME", dataHome)
-    else: delEnv("XDG_DATA_HOME")
+    restoreTrash(trashHome, dataHome)
 
   test "a new folder gets a free name, and a new note goes in it":
     let ws = freshWorkspace(dir)
@@ -580,9 +608,38 @@ suite "folders in the folder":
     check ws.note(ws.current).key == "Untitled folder/Inner- one/Lexing"
     check "Untitled folder" in ws.expanded
     check "Untitled folder/Inner- one" in ws.expanded
-    check ws.notesIn("Untitled folder/Inner- one").mapIt(it.title) ==
+    check ws.noteTitles(ws.entriesIn("Untitled folder/Inner- one")) ==
       @["Lexing"]
-    check ws.notesIn("").len == 6
+    check ws.noteTitles(ws.entriesIn("")).len == 6
+
+  test "a hidden name is taken, thus the notes of a new folder list":
+    let ws = freshWorkspace(dir)
+    check ws.newFolder("", "attachments") == "attachments 2"
+    discard ws.newFolder("", "Uni")
+    check ws.newFolder("Uni", "attachments") == "Uni/attachments"
+    ws.moveFolder("Uni/attachments", "")
+    ws.renameFolder("Uni", "Attachments")
+    check ws.foldersIn("") ==
+      @["attachments 2", "attachments 3", "Attachments 4"]
+    # A link cannot make a note that the list would hide.
+    ws.openLink("attachments/Plan")
+    check ws.findKey("attachments/Plan") == noNote
+    check not fileExists(dir / "attachments" / "Plan.md")
+    ws.newNote("Plan", "attachments 2")
+    ws.openFolder(dir)
+    check ws.findKey("attachments 2/Plan") != noNote
+
+  test "a note file in capitals keeps its extension through a move":
+    removeDir(dir)
+    seedNotes(dir)
+    createDir(dir / "Archive")
+    writeFile(dir / "Ideas.MD", "Plans\n")
+    let ws = newWorkspace(openState(":memory:"))
+    ws.openFolder(dir)
+    let id = ws.findKey("Ideas")
+    ws.moveNote(id, "Archive")
+    check ws.note(id).path == dir / "Archive" / "Ideas.MD"
+    check readFile(ws.note(id).path) == "Plans\n"
 
   test "a moved note keeps its tab and its date, and gets a free title":
     removeDir(dir)

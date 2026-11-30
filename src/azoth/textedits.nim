@@ -19,8 +19,8 @@ func itemMarker(text: string, lines: seq[MdLine], row: int): string =
   ""
 
 func nextMarker(marker: string): string =
-  ## The marker of the item after an item with `marker`. A number goes up
-  ## and a task box is empty.
+  ## The marker of the item after an item with `marker`. A number grows by
+  ## one, and a task box is empty.
   result = marker.multiReplace(("[x]", "[ ]"), ("[X]", "[ ]"))
   if not result.endsWith(' '): result.add ' '
   let first = result.skipWhile({' ', '\t'})
@@ -171,9 +171,10 @@ func indentText*(text: string, caret, anchor: int,
                  outdent: bool): Option[TextEdit] =
   ## What Tab does, or Shift+Tab with `outdent`. On list items, Tab makes
   ## them children of the item above, with their own children, and
-  ## Shift+Tab moves them out. Elsewhere Tab adds spaces at the caret, or
-  ## at the start of each line of a selection over several lines, and
-  ## Shift+Tab takes spaces away. Gives none when nothing changes.
+  ## Shift+Tab moves them to the level of their parent. Elsewhere Tab adds
+  ## spaces at the caret, or at the start of each line of a selection over
+  ## several lines, and Shift+Tab removes spaces. Gives none when nothing
+  ## changes.
   let lines = parseLines(text)
   let low = min(caret, anchor)
   let high = max(caret, anchor)
@@ -225,7 +226,7 @@ func wrapped(text: string, first, stop: int, format: Format): bool =
 
 func toggled(text: string, first, stop: int, format: Format,
              unwrap: bool): Change =
-  ## Adds the format around `first ..< stop`, or takes it away. A selection
+  ## Adds the format around `first ..< stop`, or removes it. A selection
   ## can hold the tags of the format, or stand between them.
   let (open, close) = format.tags
   if not unwrap:
@@ -401,12 +402,11 @@ func copyImage*(text: string, first: int, target: string,
   ## and the size. The selection keeps its place in the text.
   for line in parseLines(text):
     if line.first != first: continue
-    let old = text.imageTarget(line)
+    let old = text.imageTargetBytes(line)
     if old.len == 0: return
     let stop = line.stop
-    let source = text[line.first ..< stop]
-    let at = source.rfind(old)
-    let insert = "\n" & source[0 ..< at] & target & source[at + old.len .. ^1]
+    let insert = "\n" & text[line.first ..< old.a] & target &
+      text[old.b + 1 ..< stop]
     let kept = proc (p: int): int = (if p > stop: p + insert.len else: p)
     return some(TextEdit(first: stop, stop: stop, insert: insert,
                          caret: kept(caret), anchor: kept(anchor)))

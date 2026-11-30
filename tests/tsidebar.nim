@@ -1,7 +1,7 @@
 import std/[os, sequtils, sets, unittest]
 import limnen
-import azoth/[sidebar, store, theme, workspace]
-import ./ui
+import azoth/[folderdata, sidebar, store, theme, workspace]
+import ./[samples, ui]
 
 let dir = getTempDir() / "azoth-tsidebar"
 let data = getTempDir() / "azoth-tsidebar-data"
@@ -12,19 +12,27 @@ proc shiftClick(ui: Ui, title: string) =
   ui.click(ui.last.buttonWith(title).frame.center, {Modifier.Shift})
   ui.frame()
 
+proc rows(ui: Ui, titles: openArray[string]): seq[string] =
+  ## The notes with `titles` in the order of their rows. The sidebar comes
+  ## first in the tree, before the tabs.
+  var texts: seq[Text]
+  findAll(ui.last, texts)
+  for text in texts:
+    if text.text in titles and text.text notin result: result.add text.text
+
+proc selectedTitles(ui: Ui): seq[string] =
+  ui.ws.view.sidebar.selection.mapIt(ui.ws.note(it).title)
+
 suite "delete":
   var ui: Ui
   let dataHome = getEnv("XDG_DATA_HOME")
 
   setup:
-    removeDir(data)
-    putEnv("XDG_DATA_HOME", data)
+    useTrash(data)
     ui = newUi(dir)
   teardown:
     removeDir(dir)
-    removeDir(data)
-    if dataHome.len > 0: putEnv("XDG_DATA_HOME", dataHome)
-    else: delEnv("XDG_DATA_HOME")
+    restoreTrash(data, dataHome)
 
   proc modalShows(): bool =
     var modals: seq[Modal]
@@ -99,7 +107,7 @@ suite "note list":
     check "Earlier" notin shown
     # The sidebar comes first in the tree, before the tabs. The wordmark is
     # not in a button.
-    let titles = ui.ws.listed.mapIt(it.title)
+    let titles = sampleNotes.mapIt(it.title)
     var order: seq[string]
     for text in texts:
       if text.parent of Button and text.text in titles and
@@ -136,19 +144,33 @@ suite "note list":
     check ui.last.buttonWith("Load factor") != nil
     check ui.last.buttonWith("Rust lifetimes") == nil
 
+  test "a Shift-click selects the rows between, also of one creation time":
+    # A clone or a sync can write all the files in one millisecond.
+    let tied = ["Tied b", "Tied c", "Tied a", "Tied d"]
+    for title in tied: writeFile(dir / title & ".md", title)
+    writeFile(dir / dataDir / "notes.json", """{"created": {"Tied a": 1000,
+      "Tied b": 1000, "Tied c": 1000, "Tied d": 1000}}""")
+    ui.ws.openFolder(dir)
+    for query in ["", "tied"]:
+      ui.ws.query = query
+      ui.frame()
+      let shown = ui.rows(tied)
+      check shown.len == 4
+      ui.ws.open(ui.ws.findKey(shown[0]))
+      ui.frame()
+      ui.shiftClick(shown[2])
+      check ui.selectedTitles == shown[0 .. 2]
+
 suite "folders in the sidebar":
   var ui: Ui
   let dataHome = getEnv("XDG_DATA_HOME")
 
   setup:
-    removeDir(data)
-    putEnv("XDG_DATA_HOME", data)
+    useTrash(data)
     ui = newUi(dir)
   teardown:
     removeDir(dir)
-    removeDir(data)
-    if dataHome.len > 0: putEnv("XDG_DATA_HOME", dataHome)
-    else: delEnv("XDG_DATA_HOME")
+    restoreTrash(data, dataHome)
 
   proc nameField(): TextField =
     var fields: seq[TextField]
@@ -205,7 +227,7 @@ suite "folders in the sidebar":
     check ui.last.buttonWith("Lexing") == nil
     pick("Uni")
     check ui.last.buttonWith("Lexing") != nil
-    # The titles of the notes line up with the names of the folders.
+    # The titles of the notes align with the names of the folders.
     check textOf("Lexing").frame.x - textOf("Uni").frame.x == 20
     check textOf("Load factor").frame.x == textOf("Uni").frame.x
     pick("Uni")
@@ -303,9 +325,7 @@ suite "folders in the sidebar":
     ui.ws.open(ui.ws.findKey("Uni/Lexing"))
     ui.frame()
     ui.shiftClick("Load factor")
-    let selection = ui.ws.view.sidebar.selection
-    check selection.mapIt(ui.ws.note(it).title) ==
-      @["Lexing", "Hash maps", "Load factor"]
+    check ui.selectedTitles == @["Lexing", "Hash maps", "Load factor"]
 
   test "a renamed folder keeps its notes, and a deleted one goes to the trash":
     discard ui.ws.newFolder("", "Uni")

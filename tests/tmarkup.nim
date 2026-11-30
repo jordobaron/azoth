@@ -45,6 +45,12 @@ suite "lines":
     check parseLines("* * *")[0].kind == lkRule
     check parseLines("* item")[0].kind == lkItem
 
+  test "the marker of a task has one box, and a second box is text":
+    check listMarker("- [ ] buy") == "- [ ] "
+    check listMarker("- [ ] [x] buy") == "- [ ] "
+    check listMarker("2. [x] [X] [ ] buy") == "2. [x] "
+    check listMarker("- [x]") == "- "
+
 suite "inline marks":
   test "emphasis, strong text and strikethrough hide their markup":
     check shown("a **b** *c* __d__ _e_ ~~f~~") == "a b c d e f"
@@ -100,6 +106,28 @@ suite "inline marks":
 
   test "inline markup ends at the end of its line":
     check shown("**a\nb**") == "**a\nb**"
+    check shown("[[a\nb]]") == "[[a\nb]]"
+    check shown("[a\n](b)") == "[a\n](b)"
+    check shown("[a](b\n)") == "[a](b\n)"
+    check shown("<u>a\nb</u>") == "<u>a\nb</u>"
+    check shown("[[a\n|b]] [[c]]") == "[[a\n|b]] c"
+
+  test "the links after open brackets on a line still show":
+    # The searches of a line keep their last answer, which must hold for
+    # each later start.
+    check shown("[a] [b] [c](d) [e") == "[a] [b] c [e"
+    check shown("[[]] [[a]] [[b") == "[[]] a [[b"
+    check shown("<u>a <u>b</u> c</u>") == "a b c</u>"
+
+  test "only a link with a scheme opens outside Azoth":
+    # The system opens a path or a "file:" URL with its program.
+    for link in ["https://example.com", "HTTP://x.org", "mailto:a@b.org",
+                 "zotero://select/items/1", "obsidian://open?vault=a"]:
+      check link.opensOutside
+    for link in ["/usr/bin/xterm", "~/run.sh", "notes/a.md", "C:\\x.exe",
+                 "c:/x.exe", "\\\\server\\share\\x.exe", "file:///bin/sh",
+                 "FILE:///C:/x.exe", "./a:b", "a b:c", "", ":x", "9a:b"]:
+      check not link.opensOutside
 
 suite "reveal":
   test "inline markup shows while the caret touches its element":
@@ -143,7 +171,7 @@ suite "reveal":
     check boxes[0].link == taskScheme & "2"
     check (boxes[1].first, boxes[1].stop) == (13, 16)
     check boxes[1].checkbox == Checkbox.Checked
-    # The space or the "x" in the box takes no room, thus tasks line up.
+    # The space or the "x" in the box takes no room, thus tasks align.
     check shown(text) == "- [  one\n2. [x] two"
     check Decoration.Strikethrough in markOf(text, "two").decorations
     check Decoration.Strikethrough notin markOf(text, "one").decorations

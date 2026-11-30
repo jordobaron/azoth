@@ -25,6 +25,19 @@ suite "drawings":
     check readDrawing(dir / "b.svg").isNone
     check readDrawing(dir / "missing.svg").isNone
 
+  test "a drawing file with data of the wrong kinds gives none":
+    # An SVG from another app or a broken sync can have such a block.
+    let path = dir / "broken.svg"
+    for data in ["[1]", "{\"shapes\": {\"a\": 1}}", "{\"shapes\": [5]}",
+                 "{\"shapes\": [{\"kind\": \"line\", \"color\": \"#000\", " &
+                   "\"width\": 1, \"points\": {\"a\": 1}}]}"]:
+      writeFile(path, "<svg><metadata id=\"limnen-drawing\">" & data &
+                      "</metadata></svg>")
+      check readDrawing(path).isNone
+    writeFile(path, "<svg><metadata id=\"limnen-drawing\">" &
+                    "{\"shapes\": []}</metadata></svg>")
+    check readDrawing(path) == some(Drawing())
+
   test "a saved drawing shows its new picture":
     let path = dir / "a.svg"
     writeDrawing(path, line(vec2(0, 0), vec2(40, 20)))

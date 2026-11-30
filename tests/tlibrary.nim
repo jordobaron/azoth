@@ -1,7 +1,7 @@
 import std/[os, sequtils, strutils, times, unittest]
 import limnen
 import azoth/[bookdata, folderdata, library, state, store, workspace]
-import ./[epub, ui]
+import ./[epub, samples, ui]
 
 let dir = getTempDir() / "azoth-tlibrary"
 let source = getTempDir() / "azoth-tlibrary-source"
@@ -25,16 +25,13 @@ suite "adding books":
 
   setup:
     removeDir(source)
-    removeDir(trash)
-    putEnv("XDG_DATA_HOME", trash)
+    useTrash(trash)
     discard writeEpub(source, "The Voyage", "Ann Reed")
     ui = newUi(dir)
   teardown:
     removeDir(dir)
     removeDir(source)
-    removeDir(trash)
-    if dataHome.len > 0: putEnv("XDG_DATA_HOME", dataHome)
-    else: delEnv("XDG_DATA_HOME")
+    restoreTrash(trash, dataHome)
 
   test "a book copies into the folder under its title, with its data":
     ui.ws.addBooks([voyagePath()], now = 100)
@@ -67,7 +64,7 @@ suite "adding books":
     ui.ws.addBooks([voyagePath(), source / "broken.epub",
                     source / "notes.txt"])
     check ui.ws.books.len == 1
-    # The names come in order, the capitals first.
+    # The names are in order, the capitals first.
     check ui.ws.notice.split(" · ") == @["The Voyage is in your library",
       "broken.epub is not an EPUB book", "notes.txt is not an EPUB book"]
     check not fileExists(dir / "broken.epub")

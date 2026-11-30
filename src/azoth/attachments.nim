@@ -22,7 +22,7 @@ func linkTarget*(path: string): string =
     else: result.add c
 
 func pathOf*(target: string): string =
-  ## Takes away the escapes of `linkTarget`.
+  ## Removes the escapes of `linkTarget`.
   var i = 0
   while i < target.len:
     if target[i] == '%' and i + 2 < target.len and
@@ -111,9 +111,4 @@ proc appendDropped*(ws: Workspace, paths: openArray[string]) =
   ## screen, for a drop beside the editor.
   if ws.current == noNote: return
   let lines = ws.dropLines(paths)
-  if lines.len == 0: return
-  var body = ws.note(ws.current).body
-  for line in lines:
-    if body.len > 0 and not body.endsWith('\n'): body.add '\n'
-    body.add line
-  ws.setBody(ws.current, body)
+  if lines.len > 0: ws.appendLines(ws.current, lines)

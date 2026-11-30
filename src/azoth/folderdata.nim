@@ -2,13 +2,17 @@
 ## folder: the creation times of the notes and the settings. Sync tools
 ## copy them with the notes. The device keeps the rest, in the `State`.
 
-import std/[algorithm, json, os, sequtils, tables, times]
+import std/[algorithm, json, math, os, sequtils, tables, times]
 import ./log
 
 const
   dataDir* = ".azoth" ## Hidden, thus the folder does not list it.
   oldDataDir* = ".wyrd" ## The data folder of Azoth when it was Wyrd.
   createdFile = "notes.json"
+  createdRange = -62_135_596_800_000'i64 .. 253_402_300_799_999'i64
+    ## The milliseconds from the year 1 to the end of the year 9999. A
+    ## creation time outside them is broken, as from a hand edit, and the
+    ## note keeps the time of its file.
 
 proc moveOldData*(dir: string) =
   ## Moves the data folder of Wyrd in `dir` to the data folder of Azoth,
@@ -45,11 +49,14 @@ proc writeData*(dir, name: string, node: JsonNode) =
     fail("write " & path)
 
 func milliseconds*(time: Time): int64 =
-  ## Whole milliseconds, thus a time reads back the same.
+  ## Whole milliseconds, thus `timeOf` gives the same time again.
   time.toUnix * 1000 + time.nanosecond div 1_000_000
 
 func timeOf*(milliseconds: int64): Time =
-  initTime(milliseconds div 1000, (milliseconds mod 1000) * 1_000_000)
+  ## The time of `milliseconds`. A time before 1970 is negative, and its
+  ## nanoseconds count from the second before it.
+  initTime(floorDiv(milliseconds, 1000),
+           floorMod(milliseconds, 1000) * 1_000_000)
 
 proc readCreated*(dir: string): Table[string, int64] =
   ## The creation times of the notes of the folder, by their keys. A save
@@ -57,7 +64,8 @@ proc readCreated*(dir: string): Table[string, int64] =
   let created = readData(dir, createdFile){"created"}
   if created.isNil or created.kind != JObject: return
   for key, value in created:
-    if value.kind == JInt: result[key] = value.getBiggestInt
+    if value.kind == JInt and value.getBiggestInt in createdRange:
+      result[key] = value.getBiggestInt
 
 proc writeCreated*(dir: string, times: Table[string, int64]) =
   ## The keys are in order, thus a change of one note changes one line.

@@ -4,8 +4,10 @@ Markdown notes with links between them, and the books that they are about,
 in one library. Built on Limnen.
 
 Each note is a `.md` file in a folder, or in a folder inside it, and the
-file name is its title. A note saves one second after the last edit, when
-its tab closes, and when Azoth quits.
+file name is its title. A file from another app can end in `.MD`, and it
+keeps that extension. Case does not count in titles, also outside ASCII,
+because some file systems ignore it. A note saves one second after the
+last edit, when its tab closes, and when Azoth quits.
 
 Azoth lists a folder by the names and the dates of its files, and reads
 the text of a note only when the note shows. When its tab closes, the text
@@ -56,8 +58,10 @@ contents, and the folder shows the count of the notes and books in it.
 A book in progress shows its read part. General in the settings can hide
 the counts and the read parts.
 Hidden folders, such as `.git`, and the `attachments` folder at the top
-do not show. In a search, the sidebar lists the matching notes and books
-of all folders, each with its folder. A book matches by its title or by
+do not show. A new folder cannot take such a name, in any case: it gets
+a number, as "attachments 2", and a link into such a folder makes no
+note. In a search, the sidebar lists the matching notes and books of all
+folders, each with its folder. A book matches by its title or by
 its author too.
 
 The "+" button beside the search field opens a menu: "New note", "New
@@ -277,7 +281,10 @@ it in the link, and Escape closes the list. A link without text takes the
 title of the note. The target is the path of the note file from the folder
 of the note with the link, such as `../Hash%20maps.md`, thus other Markdown
 apps follow it too. A click on a Markdown link to a note opens the note. A
-link without text, `[](https://example.com)`, shows its target.
+link without text, `[](https://example.com)`, shows its target. A link with
+a scheme, such as `https:`, `mailto:` or `zotero:`, opens in its app. A
+path, a `file:` link or a link such as `C:\x.exe` does not open, because
+the system could start a program with it.
 
 The editor knows headings, paragraphs, lists with task boxes, quotes,
 fenced code, rules, emphasis, strong text, strikethrough, inline code,
@@ -427,7 +434,7 @@ scrolls with the wheel, and Ctrl+Tab scrolls to the tab that it selects.
   its drags.
 - `src/azoth/theme.nim`: the colors and fonts of the Azoth design.
 - `src/azoth/icons.nim`: the Azoth icons.
-- `tests/samples.nim`: the sample notes that the tests use.
+- `tests/samples.nim`: the sample notes and the trash that the tests use.
 - `tests/epub.nim`: small EPUB books for the tests.
 - `assets/`: the fonts (OFL), and two parts of February from the Très
   Riches Heures of the Duke of Berry by the Limbourg brothers. The top and

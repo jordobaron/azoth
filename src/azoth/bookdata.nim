@@ -4,7 +4,7 @@
 ## a sync tool copies it with the book, and two devices that read
 ## different books write different files.
 
-import std/[json, jsonutils, math, os, strutils]
+import std/[json, jsonutils, math, os, sequtils, strutils]
 import ./[folderdata, log]
 
 type
@@ -42,6 +42,10 @@ const
   fnvBasis = 0xcbf29ce484222325'u64
   fnvPrime = 0x100000001b3'u64
   hashPart = 1 shl 20 ## The bytes that `readHash` reads at once.
+  hashDigits = {'0' .. '9', 'a' .. 'f'} ## The digits of `fnv1a`.
+  latestTime = 253_402_300_800'f64
+    ## The start of the year 10000, as a Unix time. A later time in the data
+    ## is broken, and `fromUnixFloat` cannot take a huge one.
 
 func fnv1a*(data: string): string =
   ## The 64-bit FNV-1a hash of the bytes, in 16 hex digits. It names the
@@ -77,6 +81,29 @@ func percentText*(progress: float64): string =
   ## The read part of a book, as "4%".
   $int(round(progress * 100)) & "%"
 
+func isHash(s: string): bool =
+  ## True for a hash that `fnv1a` can give. The hash names the file of the
+  ## data, thus another text, as "../notes", could name another file.
+  s.len == 16 and s.allCharsInSet(hashDigits)
+
+func safeTime(time: float64): float64 =
+  ## A time that is not finite, before 1970 or after `latestTime` gives 0.
+  if time >= 0 and time < latestTime: time else: 0
+
+func safe(data: BookData): BookData =
+  ## The data with each value in its range. A hand edit or a broken sync can
+  ## put a value outside it, and the views and the reader must not crash or
+  ## hang on it: a huge read part would make a bar of no end.
+  result = data
+  result.offset = max(data.offset, 0)
+  result.progress = if data.progress.isNaN: 0 else: data.progress.clamp(0, 1)
+  result.addedAt = data.addedAt.safeTime
+  result.openedAt = data.openedAt.safeTime
+  result.finishedAt = data.finishedAt.safeTime
+  result.highlights = data.highlights.filterIt(it.first in 0 .. it.stop)
+  for mark in result.highlights.mitems:
+    mark.createdAt = mark.createdAt.safeTime
+
 proc readBookData*(dir: string): seq[BookData] =
   ## The data of the books of the notes folder `dir`. A broken file gives
   ## nothing, and the log tells why.
@@ -90,7 +117,8 @@ proc readBookData*(dir: string): seq[BookData] =
     except ValueError, KeyError:
       fail("read " & path)
       continue
-    if data.hash.len > 0: result.add data
+    if data.hash.isHash: result.add data.safe
+    else: warn("cannot read " & path & ": it has no hash of a book")
 
 proc writeBookData*(dir: string, data: BookData) =
   ## Writes the file of the book. A book without a hash has no file.

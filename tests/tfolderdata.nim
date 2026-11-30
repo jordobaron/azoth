@@ -7,6 +7,8 @@ suite "folder data":
   setup:
     removeDir(dir)
     createDir(dir)
+  teardown:
+    removeDir(dir)
 
   test "the creation times last in the folder, in the order of the keys":
     let times = {"b/Two": 1_731_000_000_123'i64, "One": 5'i64}.toTable
@@ -20,6 +22,19 @@ suite "folder data":
     let time = initTime(1_731_000_000, 123_456_789)
     check time.milliseconds == 1_731_000_000_123
     check timeOf(time.milliseconds).milliseconds == time.milliseconds
+
+  test "a time before 1970 reads back the same":
+    # A file can have such a time, and its note keeps it in the folder.
+    for time in [initTime(-1, 500_000_000), initTime(-2, 0),
+                 initTime(-86_400, 999_000_000)]:
+      check timeOf(time.milliseconds) == time
+    check timeOf(-1) == initTime(-1, 999_000_000)
+
+  test "a creation time out of the years 1 to 9999 is broken":
+    createDir(dir / dataDir)
+    writeFile(dir / dataDir / "notes.json", """{"created": {"A": -1,
+      "B": -9223372036854775808, "C": 9223372036854775807}}""")
+    check readCreated(dir) == {"A": -1'i64}.toTable
 
   test "a missing or broken file gives nothing":
     check readCreated(dir).len == 0

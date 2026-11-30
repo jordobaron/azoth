@@ -26,6 +26,7 @@ suite "Enter":
     check enter("  * one", 7) == "  * one\n  * |"
     check enter("9. one", 6) == "9. one\n10. |"
     check enter("- [x] done", 10) == "- [x] done\n- [ ] |"
+    check enter("- [ ] [x] buy", 13) == "- [ ] [x] buy\n- [ ] |"
 
   test "Enter in the middle of an item splits it":
     check enter("- one two", 5) == "- one\n- | two"
@@ -159,6 +160,14 @@ suite "copying pictures":
     check copied("![cat.svg](<cat.svg>)", 0) ==
       "|![cat.svg](<cat.svg>)\n![cat.svg](<copy.svg>)"
     check copied("a\nb", 2) == "none"
+
+  test "a title or a size with the text of the target stays":
+    check copied("![](d.svg \"d.svg\")", 0) ==
+      "|![](d.svg \"d.svg\")\n![](copy.svg \"d.svg\")"
+    check copied("  ![d.svg](d.svg 'd.svg')", 0) ==
+      "|  ![d.svg](d.svg 'd.svg')\n  ![d.svg](copy.svg 'd.svg')"
+    check copied("![[d.svg|d.svg]]", 0) ==
+      "|![[d.svg|d.svg]]\n![[copy.svg|d.svg]]"
 
   test "the caret keeps its place in the text":
     check copied("![](c.svg)\nab", 0, caret = 10) ==

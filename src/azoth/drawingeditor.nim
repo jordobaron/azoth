@@ -1,5 +1,5 @@
-## The drawing editor. A click on a drawing in a note turns it into a canvas in
-## its place, with the tools under it. Each change goes to its file. Expand
+## The drawing editor. A click on a drawing in a note makes it a canvas in its
+## place, with the tools under it. Each change goes to its file. Expand
 ## opens the same drawing in a modal with more room and the shapes.
 
 import std/[options, sequtils, strutils]
@@ -28,13 +28,13 @@ const
   modalBarWidth = 960'f32
     ## On a large screen, the bar keeps its tools near each other.
   cellWidth = 48'f32
-    ## The widest column of the bar. A short line of a bar that wraps does
-    ## not spread its tools apart.
+    ## The widest column of the bar. A short line of a bar that wraps keeps
+    ## its tools near each other.
   modalSize = vec2(1400, 900)
     ## On a large screen, the modal does not magnify the drawing too much.
 
 let
-  swatches = [ink, gilt, madder, hex"#a9b388", hex"#8fa6b8"]
+  swatches = [ink, gilt, madder, sage, steel]
   inlineStyle = ToolStyle(size: 32, radius: 7, iconSize: 17,
                           selectedInk: inkStrong)
   modalStyle = ToolStyle(size: 34, radius: 8, iconSize: 18,
@@ -298,7 +298,7 @@ proc TextTools(e: DrawingEdit, font: string,
       FontButton(e, "mono", monoFont, font, pick)
 
 proc Divider(): Widget =
-  ## A rule between two groups of tools. A line that wraps leaves it out.
+  ## A rule between two groups of tools. A line that wraps does not show it.
   gui:
     Box(width = 1, height = 20, shrink = 0, background = lineControl,
         separator = true)

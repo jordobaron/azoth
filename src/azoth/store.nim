@@ -4,6 +4,7 @@
 ## a note reads its text when it shows.
 
 import std/[options, os, strutils, times]
+from std/unicode import nil
 import ./[bookdata, log]
 
 type
@@ -50,6 +51,7 @@ const
   noNote* = NoteId(-1) ## No note.
   noBook* = BookId(-1) ## No book.
   bookExt* = ".epub" ## The extension of the book files.
+  noteExt* = ".md" ## The extension of the note files that Azoth writes.
 
 proc `==`*(a, b: NoteId): bool {.borrow.}
 proc `$`*(id: NoteId): string {.borrow.}
@@ -87,7 +89,19 @@ func key*(note: Note): string =
   ## The path of the note from the folder of the notes, without ".md".
   joinFolder(note.folder, note.title)
 
+func folded*(text: string): string =
+  ## The text in lower case, also outside ASCII, as "été" for "Été". Some
+  ## file systems ignore case, thus two names that fold the same are one.
+  unicode.toLower(text)
+
+func isNoteFile(name: string): bool = name.toLowerAscii.endsWith(noteExt)
+
 func isBookFile*(name: string): bool = name.toLowerAscii.endsWith(bookExt)
+
+func noteFile*(note: Note, title: string): string =
+  ## The name of the file of the note as `title`. A file from another app
+  ## can end in ".MD", and it keeps its extension.
+  title & (if note.path.len > 0: note.path.splitFile.ext else: noteExt)
 
 func key*(book: BookFile): string =
   ## The path of the book from the folder of the notes, with its extension.
@@ -155,14 +169,24 @@ func hidden(name, folder: string): bool =
   ## Hidden folders, such as ".git", and the attachments do not list.
   name.startsWith('.') or (folder.len == 0 and name == attachmentsDir)
 
+func isHiddenFolder*(folder: string): bool =
+  ## True when a name in the key `folder` is a hidden name, as ".git" or the
+  ## attachments at the top, in any case. No new folder takes such a key,
+  ## else its notes would not list: some file systems ignore case.
+  var parent = ""
+  for name in folder.split('/'):
+    if hidden(name.folded, parent): return true
+    parent = joinFolder(parent, name)
+
 type Listing = tuple[notes: seq[Note], folders: seq[string],
                      books: seq[BookFile]]
 
 proc addFile(found: var Listing, folder, path: string) =
-  ## Adds the note or the book at `path`. Other files do not list. Raises
-  ## an `OSError` when the times of the file do not read.
+  ## Adds the note or the book at `path`, also with an extension in capitals.
+  ## Other files do not list. Raises an `OSError` when the times of the file
+  ## do not read.
   let name = path.extractFilename
-  if name.endsWith(".md"):
+  if name.isNoteFile:
     found.notes.add Note(id: NoteId(found.notes.len),
                          title: path.splitFile.name, folder: folder,
                          path: path, modified: getLastModificationTime(path),
@@ -187,9 +211,9 @@ proc readInto(dir, folder: string, found: var Listing) =
         fail("read " & path)
 
 proc readFolder*(dir: string): Listing =
-  ## Lists the `.md` and `.epub` files in `dir` and in the folders in it.
-  ## The text of a note stays on disk until `load`. A link to a folder does
-  ## not list, thus a loop of links cannot stop the list.
+  ## Lists the `.md` and `.epub` files in `dir` and in the folders in it, in
+  ## any case. The text of a note stays on disk until `load`. A link to a
+  ## folder does not list, thus a loop of links cannot stop the list.
   readInto(dir, "", result)
 
 proc load*(note: var Note) =
@@ -219,9 +243,10 @@ func fileTitle*(title: string): string =
 
 func hasTitle(notes: openArray[Note], title, folder: string,
               id: NoteId): bool =
+  let wanted = title.folded
   for note in notes:
     if note.id != id and note.folder == folder and
-        cmpIgnoreCase(note.title, title) == 0: return true
+        note.title.folded == wanted: return true
 
 func uniqueTitle*(notes: openArray[Note], title: string, id: NoteId,
                   folder = ""): string =
@@ -248,9 +273,10 @@ proc writeText(note: var Note, path: string) =
   note.dirty = false
 
 proc save*(note: var Note, dir: string) =
-  ## Writes the note to `title.md` in its folder in `dir`. When the title
-  ## changed, the old file moves first, thus it is a rename.
-  let path = dir / note.folder / note.title & ".md"
+  ## Writes the note to `title.md` in its folder in `dir`, as `noteFile`
+  ## names it. When the title changed, the old file moves first, thus it is
+  ## a rename.
+  let path = dir / note.folder / note.noteFile(note.title)
   if note.path.len > 0 and note.path != path and fileExists(note.path):
     moveFile(note.path, path)
   note.writeText(path)
@@ -261,9 +287,9 @@ proc saveText*(note: var Note) =
   note.writeText(note.path)
 
 proc rename*(note: var Note, title, dir: string) =
-  ## Moves the file of the note to `title.md` in its folder in `dir`. The
-  ## text and the date of the file stay.
-  let path = dir / note.folder / title & ".md"
+  ## Moves the file of the note to `title.md` in its folder in `dir`, as
+  ## `noteFile` names it. The text and the date of the file stay.
+  let path = dir / note.folder / note.noteFile(title)
   if note.path.len > 0 and note.path != path: moveFile(note.path, path)
   note.title = title
   note.path = path

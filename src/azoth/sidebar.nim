@@ -33,16 +33,22 @@ proc addBooksTo(ws: Workspace, folder: string): proc () =
 
 func searching(ws: Workspace): bool = ws.query.strip.len > 0
 
+func notesOf(entries: seq[Entry]): seq[NoteId] =
+  ## The notes of the entries, in the order of the rows.
+  for entry in entries:
+    if entry.kind == ekNote: result.add entry.note
+
 proc shownNotes(ws: Workspace, folder: string): seq[NoteId] =
   ## The notes of the folder in the order of the tree, without the notes in
-  ## closed folders.
+  ## closed folders. The rows of the tree give them, thus a range of a
+  ## Shift-click takes the notes between its rows, also of equal times.
   for inner in ws.foldersIn(folder):
     if inner in ws.expanded: result.add ws.shownNotes(inner)
-  for note in ws.notesIn(folder): result.add note.id
+  result.add ws.entriesIn(folder).notesOf
 
 proc shownNotes(ws: Workspace): seq[NoteId] =
   ## The notes in the order of the list.
-  if ws.searching: ws.listed.mapIt(it.id) else: ws.shownNotes("")
+  if ws.searching: ws.found.notesOf else: ws.shownNotes("")
 
 proc selected(ws: Workspace): seq[NoteId] =
   ## The notes of the selection, or none. When another note opens, the
@@ -524,7 +530,7 @@ proc EntryItem(ws: Workspace, entry: Entry, depth: int,
 
 proc FolderContents(ws: Workspace, folder: string, depth: int): Widget =
   ## The folders first, by name, then the notes and the books, the newest
-  ## first. The titles of the notes line up with the names of the folders.
+  ## first. The titles of the notes align with the names of the folders.
   let bar = ws.view.sidebar
   gui:
     Column(gap = 2):

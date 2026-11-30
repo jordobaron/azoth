@@ -1,7 +1,7 @@
-## Reports what Azoth did and the errors that it can live with. The app goes
-## on, and a warning tells what did not happen. Warnings go to stderr. After
-## `keepLog`, they go to a file too, with Limnen's lines and the info lines,
-## because a Windows app has no console.
+## Reports what Azoth did and the errors that it can live with. The app
+## continues, and a warning tells what did not happen. Warnings go to
+## stderr. After `keepLog`, they go to a file too, with Limnen's lines and
+## the info lines, because a Windows app has no console.
 
 import std/[os, times]
 import limnen/core/diagnostics
@@ -45,7 +45,7 @@ proc fail*(action: string) =
 
 proc downloadsDir*(): string =
   ## The Downloads folder of the user. Linux reads its name from the XDG
-  ## user folders.
+  ## user folders. A missing or broken file keeps ~/Downloads.
   result = getHomeDir() / "Downloads"
   when defined(linux):
     let config = getEnv("XDG_CONFIG_HOME", getHomeDir() / ".config")

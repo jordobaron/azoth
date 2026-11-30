@@ -36,12 +36,25 @@ type
     pos, len, total: int ## `pos` and `len` give the part that is left.
     opens, closes: bool
 
+  Closer = enum
+    ## The marks that close an inline element.
+    cWikiLink = "]]", cLinkText = "]", cLinkTarget = ")", cUnderline = "</u>"
+
+  Search = object
+    ## The last search for a closer in a line. The searches of a line only
+    ## go forward, thus its answer holds until the start passes it.
+    done: bool ## False before the first search.
+    start, found: int ## The start and the answer, or -1 for none.
+
   Inline = object
     ## The inline markup of one line.
     first: int ## The offset of the first cell.
     cells: seq[Cell]
     elements: seq[tuple[first, stop: int]] ## Each element with its markup.
     links: seq[tuple[target: string, wiki: bool]]
+    searches: array[Closer, Search]
+      ## The last search for each closer. Many "[" on one line thus read the
+      ## line once, and not once each.
 
 const
   wikiScheme* = "azoth:" ## Marks the links to other notes.
@@ -117,9 +130,11 @@ func listMarker*(line: string): string =
       return ""
     inc i
   if i < line.len and line[i] != ' ': return ""
-  result = line[0 ..< min(i + 1, line.len)]
+  let marker = line[0 ..< min(i + 1, line.len)]
+  # Only the first box is the box of the task. A second one is text.
   for box in ["[ ] ", "[x] ", "[X] "]:
-    if line.continuesWith(box, result.len): result.add box
+    if line.continuesWith(box, marker.len): return marker & box
+  marker
 
 func quoteMarker(line: string): int =
   ## The length of the ">" marks at the start of a quote, with a space
@@ -262,13 +277,25 @@ proc codeSpan(inline: var Inline, text: string, i, stop: int): int =
     j += max(run, 1)
   i + n
 
+proc find(inline: var Inline, closer: Closer, text: string,
+          start, stop: int): int =
+  ## The first byte of a `closer` at `start` or after it that ends before
+  ## `stop`, or -1. A later start that does not pass the last answer takes
+  ## it, as no closer is between them.
+  let search = addr inline.searches[closer]
+  if not search.done or start < search.start or
+      search.found in 0 ..< start:
+    search[] = Search(done: true, start: start,
+                      found: text.find($closer, start, stop - 1))
+  search.found
+
 proc wikiLink(inline: var Inline, text: string, i, stop: int): int =
   ## Marks "[[target]]" or "[[target|shown text]]" at `i`. Gives the offset
   ## after it, or `i` when it is not a wiki link.
-  let close = text.find("]]", i + 2)
-  if close < 0 or close + 2 > stop or close == i + 2: return i
-  let pipe = text.find('|', i + 2)
-  let shown = if pipe >= 0 and pipe < close: pipe + 1 else: i + 2
+  let close = inline.find(cWikiLink, text, i + 2, stop)
+  if close < 0 or close == i + 2: return i
+  let pipe = text.find('|', i + 2, close - 1)
+  let shown = if pipe >= 0: pipe + 1 else: i + 2
   let target = text[i + 2 ..< (if shown > i + 2: pipe else: close)]
   inline.links.add (target.strip, true)
   let element = inline.addElement(i, close + 2)
@@ -282,10 +309,10 @@ proc link(inline: var Inline, text: string, i, stop: int): int =
   ## it, or `i` when it is not a link. A link without text, "[](url)",
   ## shows its url.
   let open = if text[i] == '!': i + 1 else: i
-  let close = text.find(']', open + 1)
+  let close = inline.find(cLinkText, text, open + 1, stop)
   if close < 0 or close + 1 >= stop or text[close + 1] != '(': return i
-  let urlEnd = text.find(')', close + 2)
-  if urlEnd < 0 or urlEnd >= stop: return i
+  let urlEnd = inline.find(cLinkTarget, text, close + 2, stop)
+  if urlEnd < 0: return i
   let target = text[close + 2 ..< urlEnd].strip
   inline.links.add (target, false)
   let element = inline.addElement(i, urlEnd + 1)
@@ -301,8 +328,8 @@ proc underline(inline: var Inline, text: string, i, stop: int): int =
   ## Marks "<u>text</u>" at `i`, the underline of HTML. Gives the offset of
   ## the closing tag, or -1 when there is none. The text between the tags
   ## can have more markup.
-  let close = text.find("</u>", i + 3)
-  if close < 0 or close + 4 > stop: return -1
+  let close = inline.find(cUnderline, text, i + 3, stop)
+  if close < 0: return -1
   let element = inline.addElement(i, close + 4)
   inline.addMarkup(i, i + 3, element)
   inline.addMarkup(close, close + 4, element)
@@ -348,7 +375,7 @@ proc parseInline(text: string, first, stop: int): Inline =
 
 type
   Marks = object
-    ## The marks of a note while they come together.
+    ## The marks of a note while the parse collects them.
     selection: Selection
     exists: proc (title: string): bool
     found: TextMarks
@@ -454,7 +481,7 @@ proc addTask(marks: var Marks, text: string, line: MdLine,
   if first == box:
     marks.add look.over(box, box + 3)
     return
-  # An "x" is wider than a space. Without it, done and open tasks line up.
+  # An "x" is wider than a space. Without it, done and open tasks align.
   marks.add look.over(first, box + 1)
   marks.add TextMark(first: box + 1, stop: box + 2, hidden: true)
   marks.add TextMark(first: box + 2, stop: box + 3, symbol: " ")
@@ -564,21 +591,43 @@ func wholeLink(s: string, open: int): tuple[label, target: string] =
     return
   (s[open + 1 ..< close], s[close + 2 ..< s.high].strip)
 
+func trimmed(s: string, bytes: Slice[int]): Slice[int] =
+  ## The bytes without the spaces at their ends.
+  result = bytes
+  while result.a <= result.b and s[result.a] in Whitespace: inc result.a
+  while result.b >= result.a and s[result.b] in Whitespace: dec result.b
+
+func targetIn(s: string): Slice[int] =
+  ## The bytes of the target in `s`, a line without its outer spaces, when
+  ## it holds only an image, as "![alt](target)" or "![[target]]", else an
+  ## empty slice.
+  if s.startsWith("![[") and s.endsWith("]]") and s.count("]]") == 1:
+    let pipe = s.find('|', 3, s.len - 3)
+    return s.trimmed(3 .. (if pipe >= 0: pipe else: s.len - 2) - 1)
+  let close = s.find("](")
+  if not s.startsWith("![") or close < 1 or not s.endsWith(')') or
+      s.find(')', close) != s.high:
+    return 0 .. -1
+  let target = s.trimmed(close + 2 .. s.len - 2)
+  if target.len >= 2 and s[target.a] == '<' and s[target.b] == '>':
+    return target.a + 1 .. target.b - 1
+  # A title can follow the target: ![alt](cat.png "A cat").
+  let space = s.find(' ', target.a, target.b)
+  if space >= 0: target.a .. space - 1 else: target
+
+func imageTargetBytes*(text: string, line: MdLine): Slice[int] =
+  ## The bytes of the target of a line that holds only an image, else an
+  ## empty slice. The alt text and a title can hold the same text.
+  let s = text.paragraphOf(line)
+  let target = s.targetIn
+  if target.len == 0: return 0 .. -1
+  let shift = line.first + text.skipWhile(Whitespace, line.first)
+  target.a + shift .. target.b + shift
+
 func imageTarget*(text: string, line: MdLine): string =
   ## The target of a line that holds only an image, as "![alt](target)" or
   ## "![[target]]", else "".
-  let s = text.paragraphOf(line)
-  if s.startsWith("![[") and s.endsWith("]]") and s.count("]]") == 1:
-    let inner = s[3 ..< s.len - 2]
-    let pipe = inner.find('|')
-    return (if pipe >= 0: inner[0 ..< pipe] else: inner).strip
-  if not s.startsWith("!["): return
-  let target = s.wholeLink(1).target
-  if target.startsWith('<') and target.endsWith('>'):
-    return target[1 ..< target.high]
-  # A title can follow the target: ![alt](cat.png "A cat").
-  let space = target.find(' ')
-  result = if space >= 0: target[0 ..< space] else: target
+  text[text.imageTargetBytes(line)]
 
 func soleLink*(text: string, line: MdLine): tuple[label, target: string] =
   ## The text and the target of a line that holds only a link, as
@@ -586,6 +635,17 @@ func soleLink*(text: string, line: MdLine): tuple[label, target: string] =
   let s = text.paragraphOf(line)
   if s.startsWith('[') and not s.startsWith("[["): s.wholeLink(0)
   else: ("", "")
+
+func opensOutside*(link: string): bool =
+  ## True for a link that Azoth gives to the system: a URL with a scheme of
+  ## two or more characters that is not "file", such as "https:" or
+  ## "zotero:". The system opens a path, a "file:" URL or "C:\x.exe" with its
+  ## program, thus a link in a synced note could start a program.
+  let colon = link.find(':')
+  if colon < 2 or link[0] notin Letters: return false
+  let scheme = link[0 ..< colon]
+  scheme.allCharsInSet(Letters + Digits + {'+', '-', '.'}) and
+    scheme.toLowerAscii != "file"
 
 func widthIn(size: string): float32 =
   ## The width of a size such as "600" or "600x400", else 0.

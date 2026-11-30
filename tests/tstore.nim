@@ -77,6 +77,28 @@ suite "notes on disk":
     check notes.uniqueTitle("Untitled", NoteId(0)) == "Untitled"
     check notes.uniqueTitle("Untitled", NoteId(5), folder = "a") ==
       "Untitled"
+    # A file system that ignores case also ignores it outside ASCII.
+    let accented = @[Note(id: NoteId(0), title: "Été")]
+    check accented.uniqueTitle("été", NoteId(1)) == "été 2"
+    check "ÉTÉ".folded == "été"
+
+  test "a note file can end in .MD, and keeps its extension":
+    createDir(dir)
+    writeFile(dir / "Ideas.MD", "Plans\n")
+    let notes = readFolder(dir).notes
+    check notes.len == 1
+    check notes[0].title == "Ideas"
+    check notes.uniqueTitle("ideas", NoteId(9)) == "ideas 2"
+    var note = notes[0]
+    note.load()
+    note.body = "More plans"
+    note.save(dir)
+    check note.path == dir / "Ideas.MD"
+    check readFile(note.path) == "More plans\n"
+    note.rename("Goals", dir)
+    check note.path == dir / "Goals.MD"
+    check readFolder(dir).notes[0].path.extractFilename == "Goals.MD"
+    check Note(title: "New").noteFile("New") == "New.md"
 
   test "a folder lists the notes in its folders, but not in hidden ones":
     seedNotes(dir)
@@ -100,6 +122,11 @@ suite "notes on disk":
     check folders.len == 4
     for folder in ["Uni", "Uni/Compilers", "Uni/attachments", "Empty"]:
       check folder in folders
+      check not folder.isHiddenFolder
+    # A new folder cannot take such a name, in any case, else it would hide.
+    for folder in ["attachments", "Attachments", ".git", "attachments/a",
+                   "Uni/.cache"]:
+      check folder.isHiddenFolder
     var copy = lexing
     copy.load()
     copy.body = "Tokens and trees"

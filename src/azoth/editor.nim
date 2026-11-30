@@ -11,7 +11,8 @@ const titleSize = 30'f32 ## At the body size of the design.
 
 proc follow(ws: Workspace, id: NoteId, link: string) =
   ## A link to a note or a book opens it in Azoth, a book at the place of
-  ## the link. Other links open in the browser.
+  ## the link. A URL opens in the browser or in its app. Other links do
+  ## nothing, and `opensOutside` tells why.
   if link.startsWith(wikiScheme):
     ws.openLink(link[wikiScheme.len .. ^1])
     return
@@ -19,7 +20,7 @@ proc follow(ws: Workspace, id: NoteId, link: string) =
   let book = ws.linkedBook(link, id)
   if note != noNote: ws.open(note)
   elif book != noBook: ws.openBookAt(book, link.placeIn)
-  else: openDefaultBrowser(link)
+  elif link.opensOutside: openDefaultBrowser(link)
 
 proc Title(ws: Workspace, note: Note): Widget =
   ## Enter and Down at the end move to the start of the body. The file
@@ -94,11 +95,7 @@ proc insertAtCaret(ws: Workspace, id: NoteId, lines: seq[string]) =
     ws.insertLines(id, b, lines, b.caret)
     b.moveTo(stop)
     return
-  var body = ws.note(id).body
-  for line in lines:
-    if body.len > 0 and not body.endsWith('\n'): body.add '\n'
-    body.add line
-  ws.setBody(id, body)
+  ws.appendLines(id, lines)
 
 proc insertLink*(ws: Workspace) =
   ## Wraps the selection of the note on screen in a Markdown link, with the
@@ -192,7 +189,7 @@ proc LinkChoices(ws: Workspace, id: NoteId): Widget =
         LinkChoice(ws, id, ws.note(note), i == ws.view.links.chosen)
 
 proc removeImage(ws: Workspace, id: NoteId, target: string) =
-  ## Takes the line of the image of `target` out of the note, as one undo
+  ## Removes the line of the image of `target` from the note, as one undo
   ## step.
   let text = if ws.onScreen(id): ws.view.body.area.buffer.text
              else: ws.note(id).body
@@ -212,7 +209,7 @@ proc removeImage(ws: Workspace, id: NoteId, target: string) =
 
 proc newDrawing*(ws: Workspace) =
   ## Puts an empty drawing after the line of the caret and edits it in
-  ## place. When the edit ends without shapes, the drawing goes away.
+  ## place. When the edit ends without shapes, Azoth removes the drawing.
   if ws.current == noNote or ws.dir.len == 0: return
   let id = ws.current
   let drawing = Drawing(size: newDrawingSize)
@@ -294,7 +291,7 @@ proc dropInBody(ws: Workspace, id: NoteId,
 
 proc bodyKeys(ws: Workspace, id: NoteId,
               area: TextArea): proc (event: KeyEvent): bool =
-  ## Enter goes on with a list and closes a new fence. Tab and Shift+Tab
+  ## Enter continues a list and closes a new fence. Tab and Shift+Tab
   ## nest the items of a list, and indent elsewhere. Tab does not move the
   ## focus out of the note. The primary modifier with B, I or U toggles
   ## bold, italic or underline, and with V it pastes pictures too.
@@ -338,7 +335,11 @@ proc bodyLinks(ws: Workspace, id: NoteId,
       ws.follow(id, link)
       return
     var box: int
-    if parseInt(link, box, taskScheme.len) == 0: return
+    try:
+      if parseInt(link, box, taskScheme.len) == 0: return
+    except ValueError:
+      # A link from elsewhere can name a number past `int`, which is no box.
+      return
     let b = area.buffer
     let edit = toggleTask(b.text, box, b.caret, b.anchor)
     if edit.isSome: ws.apply(id, b, edit.get)
@@ -346,7 +347,7 @@ proc bodyLinks(ws: Workspace, id: NoteId,
 proc bodyText(ws: Workspace, id: NoteId,
               area: TextArea): proc (text: string): bool =
   ## Typing can end a shortcut of Markdown, such as "[]" for a task. The
-  ## typed text goes in first, thus undo gives it back as the user typed it.
+  ## area types the text first, thus undo restores it as the user typed it.
   result = proc (text: string): bool =
     let b = area.buffer
     if text notin ["]", " "] or b.hasSelection: return false
@@ -362,7 +363,7 @@ proc bodyEdges(ws: Workspace, id: NoteId,
                area: TextArea): proc (backwards: bool) =
   ## Up on the first line goes to the title. Down on the last line goes to
   ## the end of the note. At the end of a code block, it adds a line below
-  ## the block, so the text can go on after the code.
+  ## the block, so the text can continue after the code.
   result = proc (backwards: bool) =
     let b = area.buffer
     if backwards:

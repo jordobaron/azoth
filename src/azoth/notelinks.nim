@@ -5,8 +5,6 @@
 import std/[algorithm, strutils, times]
 import ./[attachments, store, workspace]
 
-const noteExt = ".md"
-
 func partsOf*(folder: string): seq[string] =
   if folder.len == 0: @[] else: folder.split('/')
 
@@ -28,7 +26,7 @@ func fileTarget*(here, folder, file: string): string =
 
 func noteTarget*(source, note: Note): string =
   ## The target of a link from `source` to `note`.
-  fileTarget(source.folder, note.folder, note.title & noteExt)
+  fileTarget(source.folder, note.folder, note.noteFile(note.title))
 
 func resolved*(parts: seq[string]): seq[string] =
   ## The path without "." and "..". A ".." at the top stays at the top.
@@ -58,19 +56,21 @@ proc linkedNote*(ws: Workspace, link: string, near: NoteId): NoteId =
 func rank(note: Note, query: string): int =
   ## How well the note matches the search, the lowest first. First come
   ## titles that start with the search, then titles with a word that starts
-  ## with it. Then come titles and folders with it. -1 is no match.
-  let title = note.title.toLowerAscii
+  ## with it. Then come titles and folders with it. -1 is no match. `query`
+  ## is folded, as `folded` gives it.
+  let title = note.title.folded
   if title.startsWith(query): 0
   elif (" " & query) in title: 1
   elif query in title: 2
-  elif query in note.key.toLowerAscii: 3
+  elif query in note.key.folded: 3
   else: -1
 
 proc suggestNotes*(ws: Workspace, query: string, near: NoteId,
                    limit = 8): seq[NoteId] =
   ## The notes for a link from the note `near` that `query` searches, the
-  ## best match first. Of equal matches, the last changed comes first.
-  let search = query.strip.toLowerAscii
+  ## best match first. Of equal matches, the last changed comes first. Case
+  ## does not count, also outside ASCII.
+  let search = query.strip.folded
   var found: seq[tuple[rank: int, modified: Time, title: string,
                        id: NoteId]]
   for note in ws.notes:

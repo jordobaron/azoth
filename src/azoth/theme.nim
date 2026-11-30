@@ -90,6 +90,8 @@ let
   inkGutter* = hex"#808080" ## The numbers beside lines and entries.
   gilt* = hex"#c9a45c"
   madder* = hex"#c48a78" ## For actions that remove something.
+  sage* = hex"#a9b388" ## For the strings of code, and a color of drawings.
+  steel* = hex"#8fa6b8" ## For the types of code, and a color of drawings.
   onAccent* = hex"#0a0a0a" ## Text on gilt or madder.
   diffAdd* = hex"#8fbf9f" ## The mark of a step that went well.
   threadHover* = rgba(48, 48, 48, 0.45)
@@ -101,30 +103,30 @@ let
     ## Keep the text and the icons over the sidebar art legible.
 
 let codeColors* = [
-  SyntaxKind.Keyword: gilt, String: hex"#a9b388", Escape: madder,
+  SyntaxKind.Keyword: gilt, String: sage, Escape: madder,
   Comment: hex"#6e6e6e", Number: madder, Constant: madder,
-  Function: inkStrong, Type: hex"#8fa6b8", Property: transparent,
+  Function: inkStrong, Type: steel, Property: transparent,
   Variable: transparent, Operator: inkSubtle, Punctuation: inkSubtle,
-  Tag: gilt, Attribute: hex"#8fa6b8"]
+  Tag: gilt, Attribute: steel]
   ## Gilt keywords, sage strings, madder numbers and steel types.
 
 proc makeAzoth(): Theme =
   ## The Azoth look for Limnen's own widgets: fields, buttons, popovers and
   ## the command palette.
-  result = themeFrom(Palette(background: bgBase, surface: hex"#222222",
-                             field: bgField, control: hex"#282828",
+  result = themeFrom(Palette(background: bgBase, surface: surface4,
+                             field: bgField, control: surfaceButton,
                              line: line, ink: ink, inkFaint: inkFaint,
                              accent: gilt))
   result.font = sansFont
   result.button.radius = 7
-  result.button.hoverBackground = hex"#2e2e2e"
+  result.button.hoverBackground = surfaceOption
   result.field.borderColor = lineFaint
-  result.field.focusBorderColor = hex"#333333"
+  result.field.focusBorderColor = lineStrong
   result.field.radius = 8
-  result.menu.borderColor = hex"#363636"
+  result.menu.borderColor = linePopover
   result.menu.radius = 12
-  result.menu.shadows = @[shadow(0, 18, 40, rgba(0, 0, 0, 0.6))]
-  result.menu.selected = hex"#2c2c2c"
+  result.menu.shadows = popoverShadows
+  result.menu.selected = surfaceActive
   result.syntax = codeColors
 
 let azothTheme* = makeAzoth()

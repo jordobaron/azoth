@@ -103,6 +103,13 @@ suite "editor":
     ui.send(release())
     check body() == "- [ ] buy milk"
 
+  test "a link with the scheme of a box and a huge number does nothing":
+    # A note from elsewhere can have it. The number is past `int`.
+    let text = "- [ ] a task\n\n[click](azoth-task:99999999999999999999)"
+    show(text)
+    ui.click(ui.pointOn("click"))
+    check body() == text
+
   test "[] typed at the start of a line makes a task, and undo keeps []":
     show("")
     ui.ws.focusBody(ui.ws.current, 0)
@@ -198,8 +205,8 @@ suite "editor":
 
   proc linkAt(text: string, caret: int) =
     ## Shows `text` with the focus in the body at `caret`, then presses
-    ## Ctrl+L. The text after a shortcut goes in after the next key event,
-    ## as the release of L.
+    ## Ctrl+L. The area types the text after a shortcut at the next key
+    ## event, as the release of L.
     show(text)
     ui.ws.focusBody(ui.ws.current, caret)
     ui.frame()
@@ -249,7 +256,7 @@ suite "editor":
     ui.typeText("r")
     ui.frame()
     check linkList().isNil
-    # The list opens again when the caret comes back into the link.
+    # The list opens again when the caret returns to the link.
     ui.pressKey(Key.Right)
     ui.frame()
     ui.pressKey(Key.Left)
@@ -513,7 +520,7 @@ suite "editor":
     check body() == "x\n![](attachments/d.svg)\ny"
     ui.pressKey(Key.Z, {primaryModifier})
     check path.shapes == 1
-    # A cut takes the selection away, and a paste puts it back.
+    # A cut removes the selection, and a paste restores it.
     ui.click(canvas().frame.center)
     ui.pressKey(Key.X, {primaryModifier})
     check path.shapes == 0

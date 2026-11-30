@@ -65,6 +65,21 @@ suite "links between notes":
     check ws.suggestNotes("graphs/s", maps) ==
       @[ws.findKey("Graphs/Search/Breadth first")]
 
+  test "a note file in capitals keeps its extension in a target":
+    let ws = fresh()
+    writeFile(dir / "Ideas.MD", "Plans.")
+    ws.openFolder(dir)
+    let maps = ws.findKey("Hash maps")
+    check noteTarget(ws.named("Hash maps"), ws.named("Ideas")) == "Ideas.MD"
+    check ws.linkedNote("Ideas.MD", maps) == ws.findKey("Ideas")
+
+  test "the search ignores case, also outside ASCII":
+    let ws = fresh()
+    writeFile(dir / "Été.md", "Sun.")
+    ws.openFolder(dir)
+    check ws.suggestNotes("éTÉ", ws.findKey("Hash maps")) ==
+      @[ws.findKey("Été")]
+
   test "the search leaves out the note with the link":
     let ws = fresh()
     let maps = ws.findKey("Hash maps")

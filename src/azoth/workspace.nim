@@ -161,8 +161,9 @@ proc putOnScreen(ws: Workspace, tab: Tab) =
 
 func findBookKey*(ws: Workspace, key: string): BookId =
   ## The book with the key, in any case, or `noBook`.
+  let wanted = key.folded
   for book in ws.books:
-    if cmpIgnoreCase(book.key, key) == 0: return book.id
+    if book.key.folded == wanted: return book.id
   noBook
 
 proc addBookFile*(ws: Workspace, book: BookFile): BookId =
@@ -174,8 +175,8 @@ proc addBookFile*(ws: Workspace, book: BookFile): BookId =
   ws.books.add listed
 
 proc takeLoose*(ws: Workspace, hash: string): BookData =
-  ## Takes the data that waits for the book with the hash out of `loose`.
-  ## Gives empty data when none waits.
+  ## Removes the data that waits for the book with the hash from `loose`,
+  ## and gives it. Gives empty data when none waits.
   let i = ws.loose.mapIt(it.hash).find(hash)
   if i < 0: return
   result = ws.loose[i]
@@ -202,8 +203,9 @@ proc matchData(ws: Workspace) =
 
 func findKey*(ws: Workspace, key: string): NoteId =
   ## The note with the key, in any case, or `noNote`.
+  let wanted = key.folded
   for note in ws.notes:
-    if cmpIgnoreCase(note.key, key) == 0: return note.id
+    if note.key.folded == wanted: return note.id
   noNote
 
 func depth(folder: string): int =
@@ -216,10 +218,11 @@ func findLink*(ws: Workspace, link: string, near = noNote): NoteId =
   if '/' in link: return ws.findKey(link)
   let at = ws.find(near)
   let folder = if at >= 0: ws.notes[at].folder else: ""
+  let wanted = link.folded
   result = noNote
   var best = (int.high, "")
   for note in ws.notes:
-    if cmpIgnoreCase(note.title, link) != 0: continue
+    if note.title.folded != wanted: continue
     if note.folder == folder: return note.id
     let rank = (note.folder.depth, note.folder)
     if rank < best:
@@ -347,7 +350,7 @@ proc saveTabs(ws: Workspace) =
 
 proc saveDue*(ws: Workspace, now = monoSeconds()) =
   ## Saves the notes whose last edit is `saveDelay` old, and the tabs. A
-  ## title in edit renames its file when its note goes off the screen.
+  ## title in edit renames its file when its note leaves the screen.
   ## Call it in each frame.
   if ws.titleEdit notin [noNote, ws.current]: ws.endTitleEdit(ws.titleEdit)
   # A save can add a note for a change outside Azoth. It needs no save.
@@ -398,7 +401,7 @@ proc focusOf*(ws: Workspace, id: NoteId, title: bool): FocusRequest =
   if f.note == id and f.title == title: f else: FocusRequest(caret: -1)
 
 proc setTitle*(ws: Workspace, id: NoteId, title: string) =
-  ## Starts or goes on with the edit of the title. The file takes the title
+  ## Starts or continues the edit of the title. The file takes the title
   ## when the edit ends.
   ws.note(id).title = title
   ws.titleEdit = id
@@ -411,6 +414,15 @@ proc setBody*(ws: Workspace, id: NoteId, body: string) =
   ws.note(id).body = body
   ws.note(id).loaded = true
   ws.touch(id)
+
+proc appendLines*(ws: Workspace, id: NoteId, lines: openArray[string]) =
+  ## Puts the lines at the end of the body of the note, each on a line of
+  ## its own.
+  var body = ws.note(id).body
+  for line in lines:
+    if body.len > 0 and not body.endsWith('\n'): body.add '\n'
+    body.add line
+  ws.setBody(id, body)
 
 proc open*(ws: Workspace, tab: Tab) =
   ## Shows the tab. A note or a book without a tab takes the place of the
@@ -465,16 +477,18 @@ proc cycle*(ws: Workspace, step: int) =
 
 func hasFolder*(ws: Workspace, folder: string, skip = ""): bool =
   ## Case does not count, because some file systems ignore it.
+  let wanted = folder.folded
   for path in ws.subfolders:
-    if path != skip and cmpIgnoreCase(path, folder) == 0: return true
+    if path != skip and path.folded == wanted: return true
 
 func uniqueFolder(ws: Workspace, parent, name: string,
                   skip = ""): string =
-  ## The key of a folder `name` in `parent` that no other folder has.
+  ## The key of a folder `name` in `parent` that no other folder has. A
+  ## hidden name, as "attachments" at the top, is taken too.
   let name = fileTitle(name)
   result = joinFolder(parent, name)
   var n = 2
-  while ws.hasFolder(result, skip):
+  while ws.hasFolder(result, skip) or result.isHiddenFolder:
     result = joinFolder(parent, name & " " & $n)
     inc n
 
@@ -511,7 +525,8 @@ proc newNote*(ws: Workspace, title = "Untitled", folder = "") =
 proc openLink*(ws: Workspace, link: string) =
   ## Opens the note that `[[link]]` names. Without one, it makes the note,
   ## in the folder of the note on screen. A link with a "/" names the
-  ## folder, and the folder comes into being when it is missing.
+  ## folder, and Azoth makes the folder when it is missing. A hidden name
+  ## is taken, thus such a link makes no note that the list would hide.
   let id = ws.findLink(link, near = ws.current)
   if id != noNote:
     ws.open(id)
@@ -521,6 +536,9 @@ proc openLink*(ws: Workspace, link: string) =
     folder = ""
     for name in link.parentFolder.split('/'):
       if name.strip.len > 0: folder = joinFolder(folder, fileTitle(name))
+    if folder.isHiddenFolder:
+      warn("no note for the link " & link & ": its folder is hidden")
+      return
     if folder.len > 0 and not ws.makeFolder(folder): return
   ws.newNote(link.folderLeaf, folder)
   if ws.current != noNote: ws.focusBody(ws.current)
@@ -632,7 +650,7 @@ proc moveNote*(ws: Workspace, id: NoteId, folder: string) =
   if ws.unsaved(i): ws.saveNow(i)
   if ws.notes[i].dirty: return
   let title = ws.notes.uniqueTitle(ws.notes[i].title, id, folder)
-  let path = ws.dir / folder / title & ".md"
+  let path = ws.dir / folder / ws.notes[i].noteFile(title)
   try:
     if fileExists(ws.notes[i].path): moveFile(ws.notes[i].path, path)
   except IOError, OSError:
@@ -687,7 +705,7 @@ proc deleteFolder*(ws: Workspace, folder: string) =
   ws.expanded = expanded
 
 proc forgetFolder*(ws: Workspace, dir: string) =
-  ## Takes `dir` out of the recent folders, unless it is open.
+  ## Removes `dir` from the recent folders, unless it is open.
   if dir == ws.dir: return
   let at = ws.folders.find(dir)
   if at >= 0: ws.folders.delete(at)
@@ -790,14 +808,14 @@ proc newWorkspace*(state: State): Workspace =
   if result.folders.len > 0: result.openFolder(result.folders[0])
 
 proc showCurrent*(ws: Workspace) =
-  ## Reads the text of the note on screen when it comes on screen. Call it
+  ## Reads the text of the note on screen when it starts to show. Call it
   ## in each frame. A note without changes reads again when its file
   ## changed outside Azoth.
   if ws.current == noNote:
     ws.shown = noNote
     return
   let i = ws.find(ws.current)
-  # A note that did not read waits until it comes on screen again.
+  # A note that did not read waits until it shows again.
   if ws.shown == ws.current and
       (ws.notes[i].loaded or ws.notes[i].error.len > 0): return
   ws.shown = ws.current
@@ -806,36 +824,22 @@ proc showCurrent*(ws: Workspace) =
   if not note.loaded or note.changedOutside: ws.read(i)
 
 func matches(note: Note, query: string): bool =
-  query.len == 0 or note.title.toLowerAscii.contains(query.strip.toLowerAscii)
-
-func newestFirst(a, b: Note): int =
-  result = cmp(b.created, a.created)
-  if result == 0: result = cmpIgnoreCase(a.title, b.title)
-
-proc listed*(ws: Workspace): seq[Note] =
-  ## The notes in all folders that match the search, the newest first by
-  ## their creation.
-  for note in ws.notes:
-    if note.matches(ws.query): result.add note
-  result.sort(newestFirst)
-
-proc notesIn*(ws: Workspace, folder: string): seq[Note] =
-  ## The notes in the folder, but not in the folders in it, the newest
-  ## first.
-  for note in ws.notes:
-    if note.folder == folder: result.add note
-  result.sort(newestFirst)
+  ## `query` is folded, as `folded` gives it.
+  query.len == 0 or query in note.title.folded
 
 func matches(book: BookFile, query: string): bool =
   ## The title of the file, the title of the book or its author matches.
-  let q = query.strip.toLowerAscii
-  q.len == 0 or q in book.title.toLowerAscii or
-    q in book.data.title.toLowerAscii or q in book.data.authors.toLowerAscii
+  ## `query` is folded, as `folded` gives it.
+  query.len == 0 or query in book.title.folded or
+    query in book.data.title.folded or query in book.data.authors.folded
 
 func byNewest(a, b: Entry): int = cmp(b.created, a.created)
 
 proc entries(ws: Workspace, keep: proc (folder: string): bool,
              query: string): seq[Entry] =
+  ## The notes and books in the folders that `keep` takes that match the
+  ## search, the newest first. Case does not count, also outside ASCII.
+  let query = query.strip.folded
   for note in ws.notes:
     if keep(note.folder) and note.matches(query):
       result.add Entry(created: note.created, kind: ekNote, note: note.id)

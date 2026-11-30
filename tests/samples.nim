@@ -125,6 +125,19 @@ proc seedNotes*(dir: string) =
     let age = initDuration(days = sample.daysAgo, minutes = i + 1)
     setLastModificationTime(path, now - age)
 
+proc useTrash*(dir: string) =
+  ## Gives the tests an empty trash of their own in `dir`, through
+  ## `XDG_DATA_HOME`. Thus a test does not fill the trash of the user.
+  removeDir(dir)
+  putEnv("XDG_DATA_HOME", dir)
+
+proc restoreTrash*(dir, dataHome: string) =
+  ## Removes the trash of the tests in `dir`, and gives `XDG_DATA_HOME` its
+  ## value `dataHome` again.
+  removeDir(dir)
+  if dataHome.len > 0: putEnv("XDG_DATA_HOME", dataHome)
+  else: delEnv("XDG_DATA_HOME")
+
 proc openNewest*(ws: Workspace, count = 3) =
   ## Opens the newest notes in tabs, with the newest on screen, as the tests
   ## of a note start. The first one takes the place of the Home tab.
