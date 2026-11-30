@@ -1,5 +1,6 @@
-# Builds Azoth for Linux, macOS and Windows. A tag such as v0.1.0 makes a
-# draft release with the files; a manual run only keeps them as artifacts.
+# Builds Azoth for Linux, macOS and Windows. A tag such as v0.2.4-alpha
+# makes a draft release with the files, a pre-release when the version has
+# a stage such as -alpha. A manual run only keeps them as artifacts.
 #
 # Limnen is a private repository. The secret LIMNEN_DEPLOY_KEY holds the
 # private half of a read-only deploy key of jordobaron/limnen. Nimble gets
@@ -246,5 +247,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
+          # A version with a stage, such as 0.2.4-alpha, is a pre-release.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           files: dist/*

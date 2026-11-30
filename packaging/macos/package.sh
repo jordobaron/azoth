@@ -19,7 +19,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" \
 cp "$build/azoth" "$app/Contents/MacOS/azoth"
 cp -R "$root/assets" "$app/Contents/Resources/assets"
 cp "$root/packaging/icon/Azoth.icns" "$app/Contents/Resources/"
-sed "s/@VERSION@/$version/g" "$root/packaging/macos/Info.plist" \
+# The versions of a bundle take only numbers, thus 0.2.4-alpha gives 0.2.4.
+sed "s/@VERSION@/${version%%-*}/g" "$root/packaging/macos/Info.plist" \
   > "$app/Contents/Info.plist"
 
 # Copy the libraries of Homebrew and wgpu-native into the app, and point

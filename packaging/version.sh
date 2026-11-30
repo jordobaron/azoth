@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prints VERSION=... for the build: the version of azoth.nimble, with "-dev"
-# without a tag such as v0.1.0. A tag of another version stops the build.
+# without a tag such as v0.2.4-alpha. A tag of another version stops the
+# build.
 set -euo pipefail
 
 nimble="$(dirname "$0")/../azoth.nimble"
