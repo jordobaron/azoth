@@ -767,20 +767,6 @@ proc NewButton(ws: Workspace): Widget =
       if bar.newOpen:
         NewMenu(ws)
 
-proc Notice(ws: Workspace): Widget =
-  ## What the last add of books did, with a button that hides it.
-  gui:
-    Row(padding = insets(0, 14, 10, 14)):
-      Row(key = "notice", grow = 1, align = Center, gap = 8,
-          padding = insets(7, 6, 7, 10), background = surface1,
-          borderWidth = 1, borderColor = lineRaised, radius = 8):
-        Text(text = ws.notice, grow = 1, size = 12.5, lineHeight = 1.4,
-             color = inkMuted)
-        Button(onClick = (proc () = ws.notice = ""), width = 22, height = 22,
-               shrink = 0, padding = 0, radius = 6, background = transparent,
-               hoverBackground = surface6, pressBackground = surface6):
-          Icon(IconName.Close, 12, inkMuted)
-
 proc Sidebar*(ws: Workspace): Widget =
   let bar = ws.view.sidebar
   let drag = currentDrag()
@@ -812,8 +798,6 @@ proc Sidebar*(ws: Workspace): Widget =
           Row(gap = 6, align = Center, padding = insets(0, 14, 10, 14)):
             SearchField(ws)
             NewButton(ws)
-          if ws.notice.len > 0:
-            Notice(ws)
           Notes(ws)
         Footer(ws)
         if ghost.len > 0:

@@ -18,6 +18,7 @@ const
   saveTries* = 3
     ## The failed saves of a note before it shows the error. Then it waits
     ## for the next edit or "Try again".
+  noticeTime* = 3.0 ## Seconds that a notice shows before it hides.
 
 type
   Tab* = object
@@ -46,6 +47,7 @@ type
       ## The data of the books that are not at the path of their data, as
       ## after a move outside Azoth. A book finds its data here by its hash.
     notice*: string ## What the last add of books did, or "".
+    noticeUntil: float64 ## The time from `monoSeconds` when the notice hides.
     subfolders*: seq[string]
       ## The folders in the folder of the notes, as `Note.folder` names
       ## them. Empty folders are in the list too.
@@ -355,6 +357,16 @@ proc saveTabs(ws: Workspace) =
   if tabs != ws.saved:
     ws.state.saveTabs(ws.dir, tabs)
     ws.saved = tabs
+
+proc showNotice*(ws: Workspace, text: string, now = monoSeconds()) =
+  ## Shows `text` in the corner of the window for `noticeTime`.
+  ws.notice = text
+  ws.noticeUntil = now + noticeTime
+  wakeAfter(noticeTime)
+
+proc hideOldNotice*(ws: Workspace, now = monoSeconds()) =
+  ## Hides the notice when it is `noticeTime` old. Call it in each frame.
+  if now >= ws.noticeUntil: ws.notice = ""
 
 proc saveDue*(ws: Workspace, now = monoSeconds()) =
   ## Saves the notes whose last edit is `saveDelay` old, and the tabs. A

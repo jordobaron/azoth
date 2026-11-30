@@ -11,6 +11,7 @@ const
   devBuild = defined(dev)
     ## `nimble run -d:dev` shows the frame times in a corner. Nimble builds
     ## with `-d:release` always, thus that define cannot tell a dev build.
+  noticeWidth = 360 ## The widest that a notice in the corner grows.
   mainBasis = 480
     ## The width of the column of the tabs and the page before it grows or
     ## shrinks. Below it, the panel of a book shrinks too.
@@ -73,8 +74,23 @@ proc MainColumn(ws: Workspace): Widget =
       else:
         HomePage(ws)
 
+proc Notice(ws: Workspace): Widget =
+  ## What the last add of books did, with a button that hides it.
+  gui:
+    Row(key = "notice", maxWidth = noticeWidth, align = Center, gap = 8,
+        padding = insets(8, 8, 8, 12), background = surface4,
+        borderWidth = 1, borderColor = linePopover, radius = 10,
+        shadows = popoverShadows):
+      Text(text = ws.notice, grow = 1, size = 12.5, lineHeight = 1.4,
+           color = inkMuted)
+      Button(onClick = (proc () = ws.notice = ""), width = 22, height = 22,
+             shrink = 0, padding = 0, radius = 6, background = transparent,
+             hoverBackground = surface6, pressBackground = surface6):
+        Icon(IconName.Close, 12, inkMuted)
+
 proc app*(ws: Workspace, commands: seq[Command]): Widget =
   ws.saveDue()
+  ws.hideOldNotice()
   ws.showCurrent()
   gui:
     Window(title = "Azoth", size = (1280, 820), minSize = (720, 480),
@@ -99,9 +115,12 @@ proc app*(ws: Workspace, commands: seq[Command]): Widget =
           MainColumn(ws)
           if ws.currentBook != noBook:
             BookTools(ws, ws.currentBook)
-        when devBuild:
-          # The monitor takes no input, so clicks go to the app below it.
-          Column(align = End, justify = End, padding = 16):
+        # The corner takes input only on its widgets, so other clicks go to
+        # the app below it.
+        Column(align = End, justify = End, gap = 8, padding = 16):
+          if ws.notice.len > 0:
+            Notice(ws)
+          when devBuild:
             PerfMonitor()
 
 when isMainModule:

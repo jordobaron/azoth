@@ -124,10 +124,11 @@ A book is an EPUB file in the notes folder, beside the notes. "Add
 books…" shows the file dialog of the system, and a drop of EPUB files on
 the window, on a folder of the tree or on a note adds them too. Azoth
 copies each one into the folder, under the title of the book, and the
-original stays where it was. A line under the search field tells what
-the add did: "Added Moby-Dick", "Moby-Dick is in your library" for a book
-whose bytes are in the folder already, or why a file did not add. Azoth
-reads EPUB books only.
+original stays where it was. A notice in the bottom right corner of the
+window tells what the add did: "Added Moby-Dick", "Moby-Dick is in your
+library" for a book whose bytes are in the folder already, or why a file
+did not add. It hides after 3 seconds, or at a click on its button.
+Azoth reads EPUB books only.
 
 A click on a book opens it in a tab, at its place. The arrows of the
 footer, the arrow keys and the wheel turn the pages. The footer shows the

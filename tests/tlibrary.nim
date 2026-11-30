@@ -75,6 +75,20 @@ suite "adding books":
     check ui.ws.notice == ""
     check ui.last.withKey("notice") == nil
 
+  test "the notice floats in the corner, and hides after its time":
+    ui.ws.addBooks([voyagePath()])
+    ui.frame()
+    let window = ui.last.frame
+    let notice = ui.last.withKey("notice").frame
+    check notice.x + notice.w > window.x + window.w - 40
+    check notice.y + notice.h > window.y + window.h - 40
+    ui.ws.hideOldNotice(monoSeconds() + noticeTime / 2)
+    check ui.ws.notice == "Added The Voyage"
+    ui.ws.hideOldNotice(monoSeconds() + noticeTime)
+    ui.frame()
+    check ui.ws.notice == ""
+    check ui.last.withKey("notice") == nil
+
   test "a drop on a folder adds the book to it, and other files go on":
     discard ui.ws.newFolder("", "Reading")
     ui.frame()

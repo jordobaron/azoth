@@ -120,12 +120,12 @@ proc addFile(ws: Workspace, path, folder: string, now: float64,
 proc addBooks*(ws: Workspace, paths: openArray[string], folder = "",
                now = epochTime()) =
   ## Copies the EPUB files of `paths` into `folder`, in the order of their
-  ## paths, and tells what it did in `notice`.
+  ## paths, and tells what it did in a notice.
   if ws.dir.len == 0: return
   var added: Added
   for path in paths.sorted:
     ws.addFile(path, folder, now, added)
-  ws.notice = added.notice(folder)
+  ws.showNotice(added.notice(folder))
   if added.books.len > 0: ws.reveal(folder)
 
 proc chooseBooks*(ws: Workspace, folder = "") =
