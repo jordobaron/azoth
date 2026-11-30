@@ -27,10 +27,23 @@ proc keep(line: string) {.gcsafe, raises: [].} =
     except CatchableError:
       discard
 
+proc keepError(message: string) {.gcsafe, raises: [],
+                                 tags: [WriteIOEffect].} =
+  ## Writes the message of an error that ends the app, such as a defect or
+  ## SIGSEGV, to stderr and to the log file.
+  {.cast(gcsafe), cast(tags: [WriteIOEffect]).}:
+    var line = message
+    while line.len > 0 and line[^1] in {'\r', '\n'}: line.setLen(line.len - 1)
+    logTo(stderr, line)
+    keep("[azoth] " & line)
+
 proc keepLog*(path: string) =
-  ## Writes the messages to the file at `path` too. "" stops it.
+  ## Writes the messages to the file at `path` too, with the message of an
+  ## error that ends the app. A Windows app has no console, thus only the
+  ## file keeps that message. "" stops it.
   logPath = path
   setLogSink(if path.len > 0: keep else: nil)
+  errorMessageWriter = if path.len > 0: keepError else: nil
 
 proc info*(message: string) =
   ## Tells what Azoth did. Only the log file gets it.

@@ -38,6 +38,14 @@ suite "log":
     logLine "[limnen] after"
     check readFile(path).splitLines.len == 3
 
+  test "the message of an error that ends the app goes to the file":
+    keepLog(path)
+    errorMessageWriter("Error: unhandled exception: no disk [IOError]\n")
+    check readFile(path).endsWith(" [azoth] Error: unhandled exception: " &
+                                  "no disk [IOError]\n")
+    keepLog("")
+    check errorMessageWriter.isNil
+
   test "an export copies the log, with the date in its name":
     let dest = getTempDir() / "azoth-tlog-export"
     expect IOError:

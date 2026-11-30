@@ -185,8 +185,9 @@ a new note puts the caret in its body, and the sidebar renames notes.
 
 About shows the version, and "Export logs" copies `azoth.log` to the
 Downloads folder, with the date in its name. Azoth writes the log in the
-folder of its state: what it opened and saved, and the errors that it
-lived with. Each notes folder keeps its own settings.
+folder of its state: what it opened and saved, the errors that it lived
+with, and the error that stopped it, if one did. Each notes folder keeps
+its own settings.
 
 ## Running
 
