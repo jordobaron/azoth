@@ -181,8 +181,8 @@ proc moveBook*(ws: Workspace, id: BookId, folder: string) =
   if ws.moveFileOf(id, folder, ws.book(id).title, "move"): ws.reveal(folder)
 
 proc deleteBook*(ws: Workspace, id: BookId) =
-  ## Moves the file of the book to the trash. Its data stays, thus the book
-  ## finds its place and its highlights again after a restore.
+  ## Moves the file of the book to the trash, and removes its data. Thus the
+  ## book starts with no place and no highlights when it comes back.
   if not ws.hasBook(id): return
   let book = ws.book(id)
   ws.dropReader(id)
@@ -192,5 +192,5 @@ proc deleteBook*(ws: Workspace, id: BookId) =
     fail("delete " & book.title)
     return
   ws.close(bookTab(id))
-  if book.data.hash.len > 0: ws.loose.add book.data
   ws.books.keepItIf(it.id != id)
+  ws.forgetData(book.data)

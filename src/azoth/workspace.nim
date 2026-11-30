@@ -189,6 +189,13 @@ proc saveData*(ws: Workspace, id: BookId) =
   ws.books[i].data.path = ws.books[i].key
   writeBookData(ws.dir, ws.books[i].data)
 
+proc forgetData*(ws: Workspace, data: BookData) =
+  ## Removes the data of a deleted book, thus the book starts again when it
+  ## comes back. A listed copy with the same bytes keeps the data.
+  if data.hash.len == 0 or ws.books.anyIt(it.data.hash == data.hash): return
+  ws.loose.keepItIf(it.hash != data.hash)
+  removeBookData(ws.dir, data.hash)
+
 proc matchData(ws: Workspace) =
   ## Gives each book the data whose path is its key. The other data waits
   ## in `loose` for its book.
@@ -708,12 +715,13 @@ proc deleteFolder*(ws: Workspace, folder: string) =
     ws.close(id)
     ws.notes.delete(ws.find(id))
   ws.keepCreated()
-  # The data of the books stays, thus they find it again after a restore.
+  var forgotten: seq[BookData]
   for book in ws.books:
     if not book.folder.isInside(folder): continue
     ws.close(bookTab(book.id))
-    if book.data.hash.len > 0: ws.loose.add book.data
+    forgotten.add book.data
   ws.books.keepItIf(not it.folder.isInside(folder))
+  for data in forgotten: ws.forgetData(data)
   ws.subfolders.keepItIf(not it.isInside(folder))
   var expanded: HashSet[string]
   for path in ws.expanded:

@@ -1,4 +1,4 @@
-import std/[os, sequtils, strutils, times, unittest]
+import std/[os, strutils, times, unittest]
 import limnen
 import azoth/[bookdata, folderdata, library, reading, state, store, theme,
               workspace]
@@ -129,16 +129,19 @@ suite "adding books":
     check again.loose.len == 1
     check again.loose[0].title == "The Voyage"
 
-  test "a deleted book goes to the trash, and its data comes back":
+  test "a deleted book goes to the trash with its data":
     ui.ws.addBooks([voyagePath()])
     let id = ui.ws.only.id
     ui.ws.book(id).data.highlights.add Highlight(words: "The sea was calm")
+    ui.ws.book(id).data.progress = 0.42
     ui.ws.saveData(id)
     ui.ws.deleteBook(id)
     check ui.ws.books.len == 0
     check not fileExists(dir / "The Voyage.epub")
+    check readBookData(dir).len == 0
     ui.ws.addBooks([voyagePath()])
-    check ui.ws.only.data.highlights.mapIt(it.words) == @["The sea was calm"]
+    check ui.ws.only.data.highlights.len == 0
+    check ui.ws.only.data.progress == 0
     check ui.ws.loose.len == 0
 
 suite "books in the tree":
@@ -242,3 +245,12 @@ suite "books in the tree":
       check ui.ws.findKey(title) == noNote
       check fileExists(trash / "Trash" / "files" / title & ".md")
     check ui.ws.findKey("Reading list") != noNote
+
+  test "a deleted folder takes the data of its books":
+    let id = ui.ws.books[0].id
+    ui.ws.book(id).data.progress = 0.42
+    ui.ws.saveData(id)
+    ui.ws.deleteFolder("Sea")
+    check readBookData(dir).len == 0
+    ui.ws.addBooks([voyagePath()])
+    check ui.ws.books[0].data.progress == 0

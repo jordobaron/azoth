@@ -102,7 +102,7 @@ so a sync tool copies it with the notes:
 * `.azoth/books/<hash>.json` has the data of a book: its place, its page
   count and its highlights, with the title and the author of the book. The
   hash is the FNV-1a of the bytes of the book, and the file keeps the path
-  of the book too. A book that moved outside Azoth finds its data again by
+  of the book too. A delete of the book removes the file. A book that moved outside Azoth finds its data again by
   its hash when it opens. A highlight keeps its words, thus it finds its
   place again when a later Limnen lays out the text in other bytes.
 
@@ -166,9 +166,9 @@ to it, under "Notes that mention this book". Above the title of a note,
 its path shows from "Home", as "Home / Data structures", and a click on
 "Home" shows the first Home tab, else opens one.
 
-A book renames, moves and goes to the trash as a note does. Its data
-stays in the folder after a delete, thus a book that comes back from the
-trash has its place and its highlights again. The last page marks a book
+A book renames, moves and goes to the trash as a note does. A delete
+removes its data too, thus a book that comes back from the trash, or
+that you add again, starts with no place and no highlights. The last page marks a book
 as finished. A book that does not open shows why in its tab.
 
 ## Settings

@@ -120,6 +120,16 @@ proc readBookData*(dir: string): seq[BookData] =
     if data.hash.isHash: result.add data.safe
     else: warn("cannot read " & path & ": it has no hash of a book")
 
+proc removeBookData*(dir, hash: string) =
+  ## Removes the file of the book with the hash. A file that is not there
+  ## changes nothing.
+  if not hash.isHash: return
+  let path = dir / dataDir / booksFolder / hash & ".json"
+  try:
+    removeFile(path)
+  except OSError:
+    fail("remove " & path)
+
 proc writeBookData*(dir: string, data: BookData) =
   ## Writes the file of the book. A book without a hash has no file.
   if data.hash.len == 0: return
