@@ -23,7 +23,8 @@ clone it. Never clone it without explicit permission.
   Limnen, and report memory errors and leaks, in about 6 minutes. After a
   change to the data of the notes folder or to the books, the tests of the
   change pass under ASan, as `nim r ../limnen/tools/asan.nim tstate` does
-  for `state.nim`. The full run is for a release.
+  for `state.nim`. The full `nimble asan` runs only when the developer asks
+  for it. Do not start it on your own, and not for a release.
 
 When a task is done and the tests and the lint pass, commit the change
 and push it.
