@@ -35,13 +35,26 @@ type
     kind*: string ## The `TabKind`.
     position*: int ## 0 is the tab at the left.
 
-  State* = ref object
-    db: Db
-    ready: bool ## False when the database did not open.
+  StateObj = object
+    db: Db ## Nil when the database did not open, and after `close`.
+    ready: bool ## True when the database is open with its tables.
+
+  State* = ref StateObj
 
   SavedTab* = tuple[kind: TabKind, key: string] ## Home has no key.
   SavedTabs* = tuple[tabs: seq[SavedTab], current, last: SavedTab]
     ## `last` is the note or the book that was on screen last, else Home.
+
+proc `=destroy`(s: StateObj) =
+  ## Closes a database that `close` did not close, as in a test.
+  if pointer(s.db) != nil:
+    try:
+      s.db.close()
+    except DbError:
+      # A database that does not close keeps its memory.
+      discard
+
+proc `=copy`(a: var StateObj, b: StateObj) {.error.}
 
 const
   oldName = "Wyrd" ## The earlier name of Azoth.
@@ -128,13 +141,15 @@ proc openState*(path: string): State =
     fail("open the state in " & path)
 
 proc close*(s: State) =
-  ## Closes the database. After it, the state does nothing.
-  if not s.ready: return
+  ## Closes the database, also one that opened without its tables. After it,
+  ## the state does nothing.
   s.ready = false
+  if pointer(s.db) == nil: return
   try:
     s.db.close()
   except DbError:
     fail("close the state")
+  s.db = Db(nil)
 
 proc folderOf(s: State, path: string): RecentFolder =
   let found = s.db.filter(RecentFolder, it.path == path)

@@ -109,6 +109,36 @@ suite "state":
     check s.savedTabs("/a").isNone
     removeFile(blocker)
 
+  test "a state whose tables lack columns does nothing, and closes":
+    let file = getTempDir() / "azoth-tstate-columns" / "state.db"
+    removeDir(file.parentDir)
+    createDir(file.parentDir)
+    let db = openDatabase(file)
+    db.query("CREATE TABLE recent_folder (id INTEGER PRIMARY KEY, path TEXT)")
+    db.query("PRAGMA user_version = 2")
+    db.close()
+    let s = openState(file)
+    s.touchFolder("/a")
+    check s.recentFolders.len == 0
+    # The database opened, and the check of its tables failed. The last
+    # close of a database in WAL mode deletes its WAL file.
+    s.close()
+    check not fileExists(file & "-wal")
+    removeDir(file.parentDir)
+
+  proc touchWithoutClose(file: string) =
+    ## Writes to the state at `file`, and lets the state go without `close`.
+    let s = openState(file)
+    s.touchFolder("/a")
+
+  test "a state that goes without close closes its database":
+    let file = getTempDir() / "azoth-tstate-drop" / "state.db"
+    removeDir(file.parentDir)
+    touchWithoutClose(file)
+    check fileExists(file)
+    check not fileExists(file & "-wal")
+    removeDir(file.parentDir)
+
   test "the state of Wyrd moves to the folder of Azoth, once":
     let root = getTempDir() / "azoth-tstate-move"
     removeDir(root)
