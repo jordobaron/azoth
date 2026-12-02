@@ -1,0 +1,36 @@
+[package]
+name = "azoth"
+version = "0.2.5"
+edition = "2024"
+description = "Markdown notes and EPUB reader, built on Rune"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a", default-features = true, features = ["native-file-dialog"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

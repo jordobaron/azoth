@@ -1,6 +1,7 @@
 # Build output
 nimcache/
 /azoth
+/target/
 /tests/bin/
 /tests/out/
 /build/
