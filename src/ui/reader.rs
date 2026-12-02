@@ -113,7 +113,6 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
         page_h,
         side_margin,
         pages_el,
-        selection,
         chapter_title,
         page_num,
         total_pages,
@@ -183,7 +182,6 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
             ));
         }
 
-        let selection = reader.selection.clone();
         let chapter_title = reader.chapter_title();
         let (page_num, total_pages, pages_known) = reader.page_info();
         let progress = reader.progress();
@@ -197,7 +195,6 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
             page_h,
             side_margin,
             pages_row,
-            selection,
             chapter_title,
             page_num,
             total_pages,
@@ -210,7 +207,7 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
 
     let _ = (sec, sec_href, page_w, page_h);
 
-    let mut stage = el()
+    let stage = el()
         .key(format!("reader-stage:{}", id.0))
         .grow(1.0)
         .shrink()
@@ -218,18 +215,19 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
         .min_h(0.0)
         .w_full()
         .clip_rounded(0.0)
-        .selection_group(true)
         .on_selection_change(move |ws: &mut Workspace, change: &SelectionChange, _tx| {
             handle_selection_change(ws, id, change);
         })
-        .on_wheel(move |ws: &mut Workspace, e: WheelEvent, _tx| {
+        .on_wheel(move |ws: &mut Workspace, e: WheelEvent, tx| {
             if e.momentum {
                 return false;
             }
             if e.dy <= -4.0 {
+                tx.clear_text_selection();
                 ws.turn_page(id, true);
                 true
             } else if e.dy >= 4.0 {
+                tx.clear_text_selection();
                 ws.turn_page(id, false);
                 true
             } else {
@@ -247,10 +245,6 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
                 .px(side_margin)
                 .child(pages_el),
         );
-
-    if let Some(sel) = selection {
-        stage = stage.child(selection_menu(id, sel));
-    }
 
     col()
         .key(format!("reader-main:{}", id.0))
@@ -290,7 +284,8 @@ fn render_book_page(
         .w(page_w)
         .h(page_h)
         .clip_rounded(0.0)
-        .items_stretch();
+        .items_stretch()
+        .selection_group(true);
 
     for slice in &page.slices {
         if let Some(block) = blocks.get(slice.block_idx) {
@@ -610,7 +605,40 @@ fn parse_slice_key(key: &str) -> Option<(usize, usize)> {
     Some((sec_str.parse().ok()?, off_str.parse().ok()?))
 }
 
-fn selection_menu(book_id: BookId, sel: BookSelection) -> El {
+/// Root-level floating toolbar positioned above the active EPUB text selection.
+pub fn selection_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
+    let book_id = ws.current_book()?;
+    let sel = ws.readers.get(&book_id)?.borrow().selection.clone()?;
+    let rects = cx.selection_rects();
+    if rects.is_empty() {
+        return None;
+    }
+
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for r in &rects {
+        min_x = min_x.min(r[0]);
+        min_y = min_y.min(r[1]);
+        max_x = max_x.max(r[0] + r[2]);
+        max_y = max_y.max(r[1] + r[3]);
+    }
+
+    let (win_w, win_h) = cx.window_size();
+    let win_w = if win_w > 0.0 { win_w } else { 1280.0 };
+    let win_h = if win_h > 0.0 { win_h } else { 820.0 };
+    let menu_w = 156.0_f32;
+    let menu_h = 38.0_f32;
+    let center_x = (min_x + max_x) * 0.5;
+    let x = (center_x - menu_w * 0.5).clamp(8.0, (win_w - menu_w - 8.0).max(8.0));
+    let above_y = min_y - menu_h - 8.0;
+    let y = if above_y >= TAB_BAR_HEIGHT + 4.0 {
+        above_y
+    } else {
+        (max_y + 8.0).min((win_h - menu_h - 8.0).max(8.0))
+    };
+
     let p = theme::palette();
     let copy_words = sel.words;
 
@@ -624,7 +652,7 @@ fn selection_menu(book_id: BookId, sel: BookSelection) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .label("Highlight")
-        .preserve_focus_on_press(true)
+        .keeps_text_selection()
         .fill(Color::TRANSPARENT)
         .hover_fill(p.surface_6)
         .press_fill(p.surface_7)
@@ -633,7 +661,11 @@ fn selection_menu(book_id: BookId, sel: BookSelection) -> El {
             tx.clear_text_selection();
         })
         .child(icons::glyph_stroke(&icons::PEN, 13.0, p.gilt, 1.8))
-        .child(text("Highlight").font(sans(12.5, 500.0, 1.2)).color(p.ink_strong));
+        .child(
+            text("Highlight")
+                .font(sans(12.5, 500.0, 1.2))
+                .color(p.ink_strong),
+        );
 
     let copy_btn = row()
         .key("selection-copy-btn")
@@ -644,7 +676,7 @@ fn selection_menu(book_id: BookId, sel: BookSelection) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .label("Copy")
-        .preserve_focus_on_press(true)
+        .keeps_text_selection()
         .fill(Color::TRANSPARENT)
         .hover_fill(p.surface_6)
         .press_fill(p.surface_7)
@@ -657,23 +689,22 @@ fn selection_menu(book_id: BookId, sel: BookSelection) -> El {
         })
         .child(text("Copy").font(sans(12.5, 500.0, 1.2)).color(p.ink));
 
-    row()
-        .pin(Some(14.0), Some(0.0), None, Some(0.0))
-        .justify_center()
-        .child(
-            row()
-                .key("selection-menu")
-                .padding(4.0)
-                .gap(2.0)
-                .items_center()
-                .radius(10.0)
-                .fill(p.surface_4)
-                .border(1.0, p.line_popover)
-                .box_shadow(theme::popover_shadow())
-                .child(hl_btn)
-                .child(el().w(1.0).h(18.0).mx(2.0).fill(p.line))
-                .child(copy_btn),
-        )
+    Some(
+        row()
+            .key("selection-menu")
+            .pin(Some(x), Some(y), None, None)
+            .keeps_text_selection()
+            .padding(4.0)
+            .gap(2.0)
+            .items_center()
+            .radius(10.0)
+            .fill(p.surface_4)
+            .border(1.0, p.line_popover)
+            .box_shadow(theme::popover_shadow())
+            .child(hl_btn)
+            .child(el().w(1.0).h(18.0).mx(2.0).fill(p.line))
+            .child(copy_btn),
+    )
 }
 
 fn reader_footer(
@@ -1350,7 +1381,7 @@ pub fn mark_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
             .child(
                 col()
                     .key("mark-menu")
-                    .pin(Some(y), None, None, Some(x))
+                    .pin(Some(x), Some(y), None, None)
                     .w(menu_w)
                     .padding(4.0)
                     .radius(10.0)

@@ -828,4 +828,190 @@ mod tests {
             let _ = std::fs::remove_dir_all(&scratch);
         }
     }
+
+    #[test]
+    fn reader_two_page_selection_toolbar_and_deselect() {
+        let dir = std::env::temp_dir().join(format!(
+            "azoth-reader-sel-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let container = r#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#;
+        let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Spread Selection Test</dc:title>
+    <dc:creator>Test Author</dc:creator>
+  </metadata>
+  <manifest>
+    <item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="c1"/></spine>
+</package>"#;
+
+        let mut body = String::from("<h1>Chapter One</h1>");
+        for i in 1..=24 {
+            body.push_str(&format!(
+                "<p>Paragraph {i:02} alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega.</p>"
+            ));
+        }
+        let ch1 = format!(r#"<html xmlns="http://www.w3.org/1999/xhtml"><body>{body}</body></html>"#);
+        let epub = book::zip::build_test_zip(&[
+            ("META-INF/container.xml", container.as_bytes()),
+            ("OEBPS/content.opf", opf.as_bytes()),
+            ("OEBPS/ch1.xhtml", ch1.as_bytes()),
+        ]);
+        std::fs::write(dir.join("Spread.epub"), &epub).unwrap();
+
+        let mut ws = Workspace::empty(data::state::StateDb::memory());
+        ws.open_folder(&dir.to_string_lossy());
+        ws.sidebar_open = false;
+        let book_id = ws.find_book_key("Spread.epub").expect("Spread.epub");
+        ws.open_book(book_id);
+
+        let mut rt = Runtime::new(ws, ui::view, (1800.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        let rect_of = |rt: &Runtime<Workspace>, key: &str| -> Option<[f32; 4]> {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .map(|e| e.rect)
+        };
+
+        let left_page = rect_of(&rt, "book-page:0:0").expect("left page");
+        let right_page = rect_of(&rt, "book-page:0:1").expect("right page");
+        assert!(
+            right_page[0] > left_page[0] + left_page[2],
+            "expected side-by-side 2-page spread: left={left_page:?} right={right_page:?}"
+        );
+
+        // Pick a paragraph in the lower half of the right page (not the top block).
+        let right_slice_keys: Vec<String> = {
+            let mut reader = rt.state.readers.get(&book_id).unwrap().borrow_mut();
+            let flow = reader.ensure_flow(0).clone();
+            let page1 = reader.page(0, 1).expect("page 1").clone();
+            page1
+                .slices
+                .iter()
+                .filter_map(|s| {
+                    let b = flow.blocks.get(s.block_idx)?;
+                    Some(format!("bk:0:{}", b.byte_start + s.text_start))
+                })
+                .collect()
+        };
+        let right_slices: Vec<(String, [f32; 4])> = right_slice_keys
+            .into_iter()
+            .filter_map(|key| Some((key.clone(), rect_of(&rt, &key)?)))
+            .collect();
+        assert!(
+            right_slices.len() >= 4,
+            "expected >=4 paragraphs on right page, got {}",
+            right_slices.len()
+        );
+        let (target_key, target_rect) = &right_slices[right_slices.len() / 2];
+
+        // Drag across ~90px on the first line of the target paragraph.
+        let y = target_rect[1] + 12.0;
+        let x0 = target_rect[0] + 20.0;
+        let x1 = target_rect[0] + 115.0;
+        rt.pointer_down(x0, y);
+        rt.pointer_move(x1, y);
+        rt.pointer_up(x1, y);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+
+        let selected = rt
+            .selected_text()
+            .unwrap_or_else(|| panic!("expected selection in {target_key}"));
+        assert!(
+            !selected.contains('\n') && selected.len() < 50,
+            "drag on right page should select only a short span, got ({} chars): {selected:?}",
+            selected.len()
+        );
+
+        let menu = rect_of(&rt, "selection-menu").expect("selection-menu should mount");
+        assert!(
+            menu[3] < 50.0,
+            "selection-menu should be compact height, not full-height: {menu:?}"
+        );
+        assert!(
+            menu[0] > left_page[0] + left_page[2],
+            "selection-menu should be positioned over the right page, not left margin: menu={menu:?} left={left_page:?}"
+        );
+        assert!(
+            menu[1] + menu[3] <= target_rect[1] + 2.0,
+            "selection-menu should sit above the selection: menu={menu:?} target={target_rect:?}"
+        );
+
+        // Single click on another paragraph (even with a 1px pointer jitter) must deselect cleanly.
+        let other_rect = right_slices[0].1;
+        let cx = other_rect[0] + 40.0;
+        let cy = other_rect[1] + 10.0;
+        rt.pointer_down(cx, cy);
+        rt.pointer_move(cx + 1.0, cy);
+        rt.pointer_up(cx + 1.0, cy);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+
+        assert!(
+            rt.selected_text().is_none(),
+            "single click should clear text selection, still got: {:?}",
+            rt.selected_text()
+        );
+        assert!(
+            rt.state.readers.get(&book_id).unwrap().borrow().selection.is_none(),
+            "reader.selection should clear after deselect click"
+        );
+        assert!(
+            rt.find("selection-menu").is_none(),
+            "selection-menu should hide after deselect click"
+        );
+
+        // Re-select across two adjacent paragraphs on the right page, then click empty margin to deselect.
+        let next_rect = &right_slices[right_slices.len() / 2 + 1].1;
+        rt.pointer_down(x0, y);
+        rt.pointer_move(next_rect[0] + 80.0, next_rect[1] + 12.0);
+        rt.pointer_up(next_rect[0] + 80.0, next_rect[1] + 12.0);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        let two_para = rt.selected_text().expect("expected 2-paragraph selection");
+        assert!(
+            two_para.contains('\n') && two_para.lines().count() == 2,
+            "expected exactly 2 selected paragraphs, got: {two_para:?}"
+        );
+        // Click in the blank gap between left and right pages to deselect.
+        let gap_x = (left_page[0] + left_page[2] + right_page[0]) * 0.5;
+        let gap_y = right_page[1] + 120.0;
+        rt.pointer_down(gap_x, gap_y);
+        rt.pointer_up(gap_x, gap_y);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.selected_text().is_none(), "clicking empty spread gap should deselect");
+        assert!(rt.find("selection-menu").is_none());
+
+        // Re-select and click Highlight button; highlight saves and selection clears.
+        rt.pointer_down(x0, y);
+        rt.pointer_move(x1, y);
+        rt.pointer_up(x1, y);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+
+        let (hx, hy) = rt.find("selection-highlight-btn").expect("highlight button");
+        rt.pointer_down(hx, hy);
+        rt.pointer_up(hx, hy);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(rt.state.book(book_id).unwrap().data.highlights.len(), 1);
+        assert!(rt.selected_text().is_none());
+        assert!(rt.find("selection-menu").is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -609,7 +609,7 @@ pub fn link_picker_popover(ws: &Workspace, cx: &mut Cx<Workspace>) -> Option<El>
 
     let mut list = col()
         .key("link-picker-popover")
-        .pin(Some(top), None, None, Some(left))
+        .pin(Some(left), Some(top), None, None)
         .w(PICKER_WIDTH)
         .padding(6.0)
         .gap(2.0)

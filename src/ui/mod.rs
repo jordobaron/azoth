@@ -142,6 +142,10 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
         root = root.child(menu);
     }
 
+    if let Some(menu) = reader::selection_menu_popover(ws, cx) {
+        root = root.child(menu);
+    }
+
     if let Some(menu) = reader::mark_menu_popover(ws, cx) {
         root = root.child(menu);
     }
@@ -165,7 +169,7 @@ fn notice_toast(ws: &Workspace) -> El {
     let p = theme::palette();
     row()
         .key("notice-toast")
-        .pin(None, Some(16.0), Some(16.0), None)
+        .pin(None, None, Some(16.0), Some(16.0))
         .max_w(360.0)
         .items_center()
         .gap(8.0)

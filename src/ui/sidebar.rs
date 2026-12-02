@@ -957,7 +957,7 @@ pub fn context_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
 
     let mut menu = col()
         .key("sidebar-context-menu")
-        .pin(Some(y), None, None, Some(x))
+        .pin(Some(x), Some(y), None, None)
         .w(menu_w)
         .padding(6.0)
         .fill(p.surface_4)
