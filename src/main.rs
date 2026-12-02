@@ -1662,4 +1662,33 @@ mod tests {
             Some(data::SidebarEdit::RenameBook(data::BookId(0)))
         );
     }
+
+    #[test]
+    fn sidebar_context_menu_expands_for_multi_delete_label() {
+        let mut rt = runtime_for(samples::apply_home_book);
+        let note0 = data::Entry::Note(data::NoteId(0));
+        let note1 = data::Entry::Note(data::NoteId(1));
+        let book0 = data::Entry::Book(data::BookId(0));
+        let book1 = data::Entry::Book(data::BookId(1));
+        rt.state.open_note(data::NoteId(0));
+        rt.state.sidebar_selection = vec![note0, note1, book0, book1];
+        rt.state.sidebar_menu = Some((
+            data::SidebarMenuTarget::Note(data::NoteId(0)),
+            [120.0, 220.0],
+        ));
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+
+        let menu_rect = elem_rect(&rt, "sidebar-context-menu");
+        let del_rect = elem_rect(&rt, "ctx-delete");
+        assert!(
+            menu_rect[2] > 215.0,
+            "context menu should expand to fit 'Delete 2 notes and 2 books', got width {}",
+            menu_rect[2]
+        );
+        assert!(
+            del_rect[0] + del_rect[2] <= menu_rect[0] + menu_rect[2] + 0.5,
+            "ctx-delete must fit inside sidebar-context-menu"
+        );
+    }
 }

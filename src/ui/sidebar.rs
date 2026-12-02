@@ -1069,7 +1069,14 @@ fn danger_menu_item(
         .press_fill(p.surface_active)
         .on_press_tx(on_press)
         .child(icons::glyph(ic, 15.0, p.madder))
-        .child(text(label).font(sans(13.0, 500.0, 1.3)).color(p.madder))
+        .child(
+            text(label)
+                .font(sans(13.0, 500.0, 1.3))
+                .color(p.madder)
+                .shrink()
+                .min_w(0.0)
+                .truncate(),
+        )
 }
 
 fn append_entry_menu_actions(
@@ -1126,14 +1133,22 @@ pub fn context_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
     };
 
     let (win_w, win_h) = cx.window_size();
-    let menu_w = 188.0_f32;
+    let multi_select = match &target {
+        SidebarMenuTarget::Note(id) => ws.taken_with(Entry::Note(*id)).len() > 1,
+        SidebarMenuTarget::Book(id) => ws.taken_with(Entry::Book(*id)).len() > 1,
+        _ => false,
+    };
+    let est_menu_w = if multi_select { 260.0_f32 } else { 188.0_f32 };
     let menu_h = if matches!(target, SidebarMenuTarget::Empty) {
         132.0
+    } else if multi_select {
+        180.0
     } else {
         220.0
     };
-    let x = raw_x.min((win_w - menu_w - 8.0).max(8.0)).max(8.0);
+    let x = raw_x.min((win_w - est_menu_w - 8.0).max(8.0)).max(8.0);
     let y = raw_y.min((win_h - menu_h - 8.0).max(8.0)).max(8.0);
+    let max_menu_w = (win_w - x - 8.0).clamp(188.0, 320.0);
 
     let note_folder = folder.clone();
     let new_folder_parent = folder.clone();
@@ -1142,7 +1157,8 @@ pub fn context_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
     let mut menu = col()
         .key("sidebar-context-menu")
         .pin(Some(x), Some(y), None, None)
-        .w(menu_w)
+        .min_w(188.0)
+        .max_w(max_menu_w)
         .padding(6.0)
         .fill(p.surface_4)
         .border(1.0, p.line_popover)
