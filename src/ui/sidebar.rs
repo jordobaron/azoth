@@ -5,15 +5,21 @@
 use std::f32::consts::PI;
 
 use rune::{
-    Align, Color, Cursor, El, FileDialogOptions, ScrollSpec, Side, SurfaceFit, col, el, row,
-    spacer, text, text_input,
+    Align, Color, Cursor, Cx, El, FileDialogOptions, Key, KeyEvent, PointerPress, ScrollSpec, Side,
+    SurfaceFit, Tx, col, el, row, spacer, text, text_input,
 };
 
 use crate::art;
 use crate::covers;
-use crate::data::{self, BookFile, Entry, Note, Workspace};
+use crate::data::{
+    self, BookFile, DeleteTarget, DropTarget, Entry, Note, SidebarEdit, SidebarMenuTarget,
+    Workspace,
+};
 use crate::icons;
-use crate::theme::{self, BOTTOM_ART_HEIGHT, SIDEBAR_ART_OPACITY, SIDEBAR_WIDTH, TOP_ART_HEIGHT, display, mono, sans};
+use crate::theme::{
+    self, BOTTOM_ART_HEIGHT, SIDEBAR_ART_OPACITY, SIDEBAR_WIDTH, TOP_ART_HEIGHT, display, mono,
+    sans,
+};
 
 const INDENT_STEP: f32 = 20.0;
 const CHEVRON_SIZE: f32 = 12.0;
@@ -24,7 +30,7 @@ fn indent(depth: usize) -> f32 {
     10.0 + depth as f32 * INDENT_STEP
 }
 
-pub fn trigger_open_folder(ws: &mut Workspace, tx: &mut rune::Tx) {
+pub fn trigger_open_folder(ws: &mut Workspace, tx: &mut Tx) {
     ws.close_popovers();
     let opts = FileDialogOptions {
         title: "Open folder".to_string(),
@@ -36,6 +42,80 @@ pub fn trigger_open_folder(ws: &mut Workspace, tx: &mut rune::Tx) {
             ws.open_folder(&path.to_string_lossy());
         }
     });
+}
+
+pub fn trigger_add_books(folder: String, ws: &mut Workspace, tx: &mut Tx) {
+    ws.close_popovers();
+    let opts = FileDialogOptions {
+        title: "Add books".to_string(),
+        directory: (!ws.dir.is_empty()).then(|| ws.dir.clone().into()),
+        ..Default::default()
+    }
+    .filter("EPUB books", &["epub"]);
+    tx.open_files(opts, move |ws: &mut Workspace, res, tx| {
+        if let Ok(Some(paths)) = res
+            && !paths.is_empty()
+        {
+            let ids = ws.add_books(&paths, &folder);
+            if ids.len() == 1 {
+                ws.open_book(ids[0]);
+            }
+            if let Some(wait) = ws.next_save_wait() {
+                tx.wake_after(wait);
+            }
+        }
+    });
+}
+
+fn sidebar_name_field(ws: &Workspace, placeholder: &str, left: f32) -> El {
+    let p = theme::palette();
+    row()
+        .key("sidebar-name-row")
+        .w_full()
+        .pl(left.max(4.0))
+        .pr(4.0)
+        .py(2.0)
+        .child(
+            row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .h(34.0)
+                .px(9.0)
+                .items_center()
+                .radius(8.0)
+                .fill(p.bg_field)
+                .border(1.0, p.line_strong)
+                .child(
+                    text_input(&ws.sidebar_draft, sans(13.5, 400.0, 1.35))
+                        .key("sidebar-name-input")
+                        .label(placeholder.to_string())
+                        .single_line()
+                        .autofocus()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .h(30.0)
+                        .align_y(Align::Center)
+                        .color(p.ink_strong)
+                        .placeholder(placeholder, p.ink_faint)
+                        .caret(p.gilt, p.gilt.alpha(0.25))
+                        .on_edit(|ws: &mut Workspace| &mut ws.sidebar_draft)
+                        .on_submit(|ws: &mut Workspace, _| ws.commit_sidebar_edit())
+                        .on_focus_change(|ws: &mut Workspace, focused, _| {
+                            if !focused {
+                                ws.commit_sidebar_edit();
+                            }
+                        })
+                        .on_input_key(|ws: &mut Workspace, ev: &KeyEvent, _| {
+                            if matches!(ev.key, Key::Escape) {
+                                ws.cancel_sidebar_edit();
+                                true
+                            } else {
+                                false
+                            }
+                        }),
+                ),
+        )
 }
 
 fn meta_badge(label: String) -> El {
@@ -79,6 +159,9 @@ fn item_label(title: &str, folder: &str, searching: bool, selected: bool) -> El 
 fn note_item(ws: &Workspace, note: &Note, depth: usize, searching: bool) -> El {
     let p = theme::palette();
     let id = note.id;
+    if ws.sidebar_edit == Some(SidebarEdit::RenameNote(id)) {
+        return sidebar_name_field(ws, "Title", indent(depth) + CHEVRON_SIZE + ROW_GAP);
+    }
     let selected = ws.current_note() == Some(id);
     row()
         .key(format!("sidebar-note:{}", id.0))
@@ -105,6 +188,10 @@ fn note_item(ws: &Workspace, note: &Note, depth: usize, searching: bool) -> El {
         })
         .press_fill(p.thread_selected)
         .on_press(move |ws: &mut Workspace| ws.open_note(id))
+        .on_secondary_press(move |ws: &mut Workspace, press: PointerPress, _| {
+            ws.close_popovers();
+            ws.sidebar_menu = Some((SidebarMenuTarget::Note(id), [press.x, press.y]));
+        })
         .child(el().w(CHEVRON_SIZE))
         .child(icons::glyph(
             &icons::FILE,
@@ -117,6 +204,9 @@ fn note_item(ws: &Workspace, note: &Note, depth: usize, searching: bool) -> El {
 fn book_item(ws: &Workspace, book: &BookFile, depth: usize, searching: bool) -> El {
     let p = theme::palette();
     let id = book.id;
+    if ws.sidebar_edit == Some(SidebarEdit::RenameBook(id)) {
+        return sidebar_name_field(ws, "Title", indent(depth) + CHEVRON_SIZE + ROW_GAP);
+    }
     let selected = ws.current_book() == Some(id);
     let mut row_el = row()
         .key(format!("sidebar-book:{}", id.0))
@@ -143,6 +233,10 @@ fn book_item(ws: &Workspace, book: &BookFile, depth: usize, searching: bool) -> 
         })
         .press_fill(p.thread_selected)
         .on_press(move |ws: &mut Workspace| ws.open_book(id))
+        .on_secondary_press(move |ws: &mut Workspace, press: PointerPress, _| {
+            ws.close_popovers();
+            ws.sidebar_menu = Some((SidebarMenuTarget::Book(id), [press.x, press.y]));
+        })
         .child(el().w(CHEVRON_SIZE))
         .child(covers::tree_cover(book))
         .child(item_label(&book.title, &book.folder, searching, selected));
@@ -157,48 +251,89 @@ fn folder_node(ws: &Workspace, folder: &str, depth: usize) -> El {
     let p = theme::palette();
     let open = ws.expanded.contains(folder);
     let folder_owned = folder.to_string();
+    let menu_folder = folder.to_string();
+    let drop_folder = folder.to_string();
+    let hover_folder = folder.to_string();
     let leaf = data::folder_leaf(folder);
+    let drop_hot = ws.drop_hover.as_ref() == Some(&DropTarget::Folder(folder.to_string()));
 
-    let mut header = row()
-        .key(format!("sidebar-folder:{folder}"))
+    let header = if ws.sidebar_edit.as_ref() == Some(&SidebarEdit::RenameFolder(folder.to_string()))
+    {
+        sidebar_name_field(ws, "Folder name", indent(depth))
+    } else {
+        let mut h = row()
+            .key(format!("sidebar-folder:{folder}"))
+            .w_full()
+            .items_center()
+            .gap(ROW_GAP)
+            .pt(7.0)
+            .pr(10.0)
+            .pb(7.0)
+            .pl(indent(depth))
+            .radius(8.0)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(leaf.to_string())
+            .fill(Color::TRANSPARENT)
+            .hover_fill(p.thread_hover)
+            .press_fill(p.thread_selected)
+            .on_press(move |ws: &mut Workspace| ws.toggle_folder(&folder_owned))
+            .on_secondary_press(move |ws: &mut Workspace, press: PointerPress, _| {
+                ws.close_popovers();
+                ws.sidebar_menu = Some((
+                    SidebarMenuTarget::Folder(menu_folder.clone()),
+                    [press.x, press.y],
+                ));
+            })
+            .child(icons::glyph(
+                if open {
+                    &icons::CHEVRON_DOWN
+                } else {
+                    &icons::CHEVRON_RIGHT
+                },
+                CHEVRON_SIZE,
+                p.ink_faint,
+            ))
+            .child(icons::glyph(&icons::FOLDER, KIND_SIZE, p.ink_muted))
+            .child(
+                text(leaf)
+                    .font(sans(13.5, 400.0, 1.35))
+                    .color(p.ink_muted)
+                    .grow(1.0)
+                    .truncate(),
+            );
+
+        if ws.settings.show_counts {
+            h = h.child(meta_badge(ws.count_inside(folder).to_string()));
+        }
+        h
+    };
+
+    let mut node = col()
+        .key(format!("sidebar-folder-node:{folder}"))
         .w_full()
-        .items_center()
-        .gap(ROW_GAP)
-        .pt(7.0)
-        .pr(10.0)
-        .pb(7.0)
-        .pl(indent(depth))
+        .gap(2.0)
         .radius(8.0)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(leaf.to_string())
-        .fill(Color::TRANSPARENT)
-        .hover_fill(p.thread_hover)
-        .press_fill(p.thread_selected)
-        .on_press(move |ws: &mut Workspace| ws.toggle_folder(&folder_owned))
-        .child(icons::glyph(
-            if open {
-                &icons::CHEVRON_DOWN
-            } else {
-                &icons::CHEVRON_RIGHT
-            },
-            CHEVRON_SIZE,
-            p.ink_faint,
-        ))
-        .child(icons::glyph(&icons::FOLDER, KIND_SIZE, p.ink_muted))
-        .child(
-            text(leaf)
-                .font(sans(13.5, 400.0, 1.35))
-                .color(p.ink_muted)
-                .grow(1.0)
-                .truncate(),
-        );
-
-    if ws.settings.show_counts {
-        header = header.child(meta_badge(ws.count_inside(folder).to_string()));
-    }
-
-    let mut node = col().w_full().gap(2.0).child(header);
+        .fill(if drop_hot {
+            p.gilt.alpha(0.12)
+        } else {
+            Color::TRANSPARENT
+        })
+        .on_drop_hover(move |ws: &mut Workspace, over, _| {
+            let target = DropTarget::Folder(hover_folder.clone());
+            if over {
+                ws.drop_hover = Some(target);
+            } else if ws.drop_hover.as_ref() == Some(&target) {
+                ws.drop_hover = None;
+            }
+        })
+        .on_drop_files(move |ws: &mut Workspace, files, tx| {
+            ws.drop_files(files, Some(&drop_folder));
+            if let Some(wait) = ws.next_save_wait() {
+                tx.wake_after(wait);
+            }
+        })
+        .child(header);
     if open {
         node = node.child(folder_contents(ws, folder, depth + 1));
     }
@@ -218,6 +353,11 @@ fn entry_item(ws: &Workspace, entry: Entry, depth: usize, searching: bool) -> El
 
 fn folder_contents(ws: &Workspace, folder: &str, depth: usize) -> El {
     let mut list = col().w_full().gap(2.0);
+    if let Some(SidebarEdit::NewFolder { parent }) = &ws.sidebar_edit
+        && parent == folder
+    {
+        list = list.child(sidebar_name_field(ws, "Folder name", indent(depth)));
+    }
     for inner in ws.folders_in(folder) {
         list = list.child(folder_node(ws, inner, depth));
     }
@@ -292,7 +432,13 @@ fn new_button(ws: &Workspace) -> El {
 }
 
 fn notes_tree(ws: &Workspace) -> El {
+    let p = theme::palette();
     let searching = ws.searching();
+    let creating_root = matches!(
+        &ws.sidebar_edit,
+        Some(SidebarEdit::NewFolder { parent }) if parent.is_empty()
+    );
+    let drop_hot = ws.drop_hover.as_ref() == Some(&DropTarget::Folder(String::new()));
     let mut content = col().w_full().pt(6.0).px(10.0).pb(12.0).gap(2.0);
     if searching {
         let found = ws.search_entries();
@@ -303,7 +449,11 @@ fn notes_tree(ws: &Workspace) -> El {
                 content = content.child(entry_item(ws, entry, 0, true));
             }
         }
-    } else if ws.notes.is_empty() && ws.books.is_empty() && ws.subfolders.is_empty() {
+    } else if ws.notes.is_empty()
+        && ws.books.is_empty()
+        && ws.subfolders.is_empty()
+        && !creating_root
+    {
         content = content.child(placeholder("No notes yet."));
     } else {
         content = content.child(folder_contents(ws, "", 0));
@@ -314,7 +464,30 @@ fn notes_tree(ws: &Workspace) -> El {
         .grow(1.0)
         .min_h(0.0)
         .w_full()
+        .fill(if drop_hot {
+            p.gilt.alpha(0.10)
+        } else {
+            Color::TRANSPARENT
+        })
         .scroll(ScrollSpec::default())
+        .on_secondary_press(|ws: &mut Workspace, press: PointerPress, _| {
+            ws.close_popovers();
+            ws.sidebar_menu = Some((SidebarMenuTarget::Empty, [press.x, press.y]));
+        })
+        .on_drop_hover(|ws: &mut Workspace, over, _| {
+            let target = DropTarget::Folder(String::new());
+            if over {
+                ws.drop_hover = Some(target);
+            } else if ws.drop_hover.as_ref() == Some(&target) {
+                ws.drop_hover = None;
+            }
+        })
+        .on_drop_files(|ws: &mut Workspace, files, tx| {
+            ws.drop_files(files, Some(""));
+            if let Some(wait) = ws.next_save_wait() {
+                tx.wake_after(wait);
+            }
+        })
         .child(content)
 }
 
@@ -710,7 +883,10 @@ pub fn new_menu_popover() -> El {
             &icons::FOLDER_PLUS,
             "New folder",
             None,
-            |ws, _| ws.close_popovers(),
+            |ws, tx| {
+                ws.start_new_folder("");
+                tx.focus("sidebar-name-input", false);
+            },
         ))
         .child(menu_divider())
         .child(menu_item(
@@ -718,6 +894,310 @@ pub fn new_menu_popover() -> El {
             &icons::BOOK,
             "Add books…",
             Some("EPUB"),
-            |ws, _| ws.close_popovers(),
+            |ws, tx| trigger_add_books(String::new(), ws, tx),
         ))
+}
+
+fn danger_menu_item(
+    key: &str,
+    ic: &'static rune::Icon,
+    label: &str,
+    on_press: impl Fn(&mut Workspace, &mut Tx) + 'static,
+) -> El {
+    let p = theme::palette();
+    row()
+        .key(key)
+        .w_full()
+        .items_center()
+        .gap(10.0)
+        .py(8.0)
+        .px(10.0)
+        .radius(6.0)
+        .cursor(Cursor::Pointer)
+        .role("menuitem")
+        .label(label.to_string())
+        .fill(Color::TRANSPARENT)
+        .hover_fill(p.surface_active)
+        .press_fill(p.surface_active)
+        .on_press_tx(on_press)
+        .child(icons::glyph(ic, 15.0, p.madder))
+        .child(text(label).font(sans(13.0, 500.0, 1.3)).color(p.madder))
+}
+
+/// Root-level context menu opened by right-clicking a folder, note, book, or empty sidebar area.
+pub fn context_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
+    let (target, [raw_x, raw_y]) = ws.sidebar_menu.as_ref()?;
+    let target = target.clone();
+    let p = theme::palette();
+
+    let folder = match &target {
+        SidebarMenuTarget::Empty => String::new(),
+        SidebarMenuTarget::Folder(f) => f.clone(),
+        SidebarMenuTarget::Note(id) => ws.note(*id)?.folder.clone(),
+        SidebarMenuTarget::Book(id) => ws.book(*id)?.folder.clone(),
+    };
+
+    let (win_w, win_h) = cx.window_size();
+    let menu_w = 188.0_f32;
+    let menu_h = if matches!(target, SidebarMenuTarget::Empty) {
+        132.0
+    } else {
+        220.0
+    };
+    let x = raw_x.min((win_w - menu_w - 8.0).max(8.0)).max(8.0);
+    let y = raw_y.min((win_h - menu_h - 8.0).max(8.0)).max(8.0);
+
+    let note_folder = folder.clone();
+    let new_folder_parent = folder.clone();
+    let books_folder = folder;
+
+    let mut menu = col()
+        .key("sidebar-context-menu")
+        .pin(Some(y), None, None, Some(x))
+        .w(menu_w)
+        .padding(6.0)
+        .fill(p.surface_4)
+        .border(1.0, p.line_popover)
+        .radius(12.0)
+        .box_shadow(theme::popover_shadow())
+        .child(menu_item(
+            "ctx-new-note",
+            &icons::FILE_PLUS,
+            "New note",
+            None,
+            move |ws, tx| {
+                ws.close_popovers();
+                ws.new_note("Untitled", &note_folder);
+                crate::ui::editor::apply_pending_focus(ws, tx);
+            },
+        ))
+        .child(menu_item(
+            "ctx-new-folder",
+            &icons::FOLDER_PLUS,
+            "New folder",
+            None,
+            move |ws, tx| {
+                ws.start_new_folder(&new_folder_parent);
+                tx.focus("sidebar-name-input", false);
+            },
+        ))
+        .child(menu_item(
+            "ctx-add-books",
+            &icons::BOOK,
+            "Add books…",
+            None,
+            move |ws, tx| trigger_add_books(books_folder.clone(), ws, tx),
+        ));
+
+    match target {
+        SidebarMenuTarget::Empty => {}
+        SidebarMenuTarget::Folder(f) => {
+            let ren = f.clone();
+            let del = f;
+            menu = menu
+                .child(menu_divider())
+                .child(menu_item(
+                    "ctx-rename",
+                    &icons::PENCIL,
+                    "Rename",
+                    None,
+                    move |ws, tx| {
+                        ws.start_rename_folder(&ren);
+                        tx.focus("sidebar-name-input", false);
+                    },
+                ))
+                .child(danger_menu_item(
+                    "ctx-delete",
+                    &icons::TRASH,
+                    "Delete",
+                    move |ws, _| {
+                        ws.close_popovers();
+                        ws.delete_confirm = Some(DeleteTarget::Folder(del.clone()));
+                    },
+                ));
+        }
+        SidebarMenuTarget::Note(id) => {
+            menu = menu
+                .child(menu_divider())
+                .child(menu_item(
+                    "ctx-rename",
+                    &icons::PENCIL,
+                    "Rename",
+                    None,
+                    move |ws, tx| {
+                        ws.start_rename_note(id);
+                        tx.focus("sidebar-name-input", false);
+                    },
+                ))
+                .child(danger_menu_item(
+                    "ctx-delete",
+                    &icons::TRASH,
+                    "Delete",
+                    move |ws, _| {
+                        ws.close_popovers();
+                        ws.delete_confirm = Some(DeleteTarget::Note(id));
+                    },
+                ));
+        }
+        SidebarMenuTarget::Book(id) => {
+            menu = menu
+                .child(menu_divider())
+                .child(menu_item(
+                    "ctx-rename",
+                    &icons::PENCIL,
+                    "Rename",
+                    None,
+                    move |ws, tx| {
+                        ws.start_rename_book(id);
+                        tx.focus("sidebar-name-input", false);
+                    },
+                ))
+                .child(danger_menu_item(
+                    "ctx-delete",
+                    &icons::TRASH,
+                    "Delete",
+                    move |ws, _| {
+                        ws.close_popovers();
+                        ws.delete_confirm = Some(DeleteTarget::Book(id));
+                    },
+                ));
+        }
+    }
+
+    Some(
+        el().key("sidebar-context-layer")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .child(
+                el().key("sidebar-context-scrim")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .fill(Color::TRANSPARENT)
+                    .on_background_press(|ws: &mut Workspace| ws.sidebar_menu = None),
+            )
+            .child(menu),
+    )
+}
+
+/// Root-level modal asking for confirmation before deleting a note, book, or folder.
+pub fn delete_confirm_modal(ws: &Workspace) -> Option<El> {
+    let target = ws.delete_confirm.as_ref()?;
+    let p = theme::palette();
+    let (title, body) = match target {
+        DeleteTarget::Note(id) => {
+            let note = ws.note(*id)?;
+            (
+                "Delete note?".to_string(),
+                format!("“{}” will be permanently deleted from disk.", note.title),
+            )
+        }
+        DeleteTarget::Book(id) => {
+            let book = ws.book(*id)?;
+            (
+                "Delete book?".to_string(),
+                format!(
+                    "“{}” and its reading place and highlights will be deleted from disk.",
+                    book.shown_title()
+                ),
+            )
+        }
+        DeleteTarget::Folder(folder) => {
+            let notes = ws.notes_inside(folder);
+            let books = ws.books_inside(folder);
+            let mut inside = Vec::new();
+            if notes > 0 {
+                inside.push(if notes == 1 {
+                    "1 note".to_string()
+                } else {
+                    format!("{notes} notes")
+                });
+            }
+            if books > 0 {
+                inside.push(if books == 1 {
+                    "1 book".to_string()
+                } else {
+                    format!("{books} books")
+                });
+            }
+            let detail = if inside.is_empty() {
+                format!("“{}” will be permanently deleted.", data::folder_leaf(folder))
+            } else {
+                format!(
+                    "“{}” and its {} will be permanently deleted from disk.",
+                    data::folder_leaf(folder),
+                    inside.join(" and ")
+                )
+            };
+            ("Delete folder?".to_string(), detail)
+        }
+    };
+
+    let cancel_btn = row()
+        .key("delete-cancel-btn")
+        .h(34.0)
+        .px(14.0)
+        .items_center()
+        .radius(7.0)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label("Cancel")
+        .focusable(true)
+        .fill(p.surface_5)
+        .hover_fill(p.surface_6)
+        .border(1.0, p.line_control)
+        .on_press(|ws: &mut Workspace| ws.delete_confirm = None)
+        .child(text("Cancel").font(sans(12.5, 500.0, 1.3)).color(p.ink));
+
+    let delete_btn = row()
+        .key("delete-confirm-btn")
+        .h(34.0)
+        .px(14.0)
+        .items_center()
+        .radius(7.0)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label("Delete")
+        .focusable(true)
+        .autofocus()
+        .fill(p.madder)
+        .hover_fill(p.madder.alpha(0.88))
+        .border(1.0, p.madder)
+        .on_press(|ws: &mut Workspace| ws.confirm_delete())
+        .child(text("Delete").font(sans(12.5, 500.0, 1.3)).color(p.on_accent));
+
+    Some(
+        el().key("delete-modal-layer")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .center()
+            .fill(Color::BLACK.alpha(0.55))
+            .on_background_press(|ws: &mut Workspace| ws.delete_confirm = None)
+            .child(
+                col()
+                    .key("delete-modal")
+                    .w(400.0)
+                    .padding(22.0)
+                    .gap(16.0)
+                    .radius(14.0)
+                    .fill(p.surface_4)
+                    .border(1.0, p.line_popover)
+                    .box_shadow(theme::popover_shadow())
+                    .child(
+                        text(title)
+                            .font(sans(18.0, 600.0, 1.2))
+                            .color(p.ink_strong),
+                    )
+                    .child(
+                        text(body)
+                            .font(sans(13.5, 400.0, 1.5))
+                            .color(p.ink_muted)
+                            .wrap(),
+                    )
+                    .child(
+                        row()
+                            .w_full()
+                            .justify_end()
+                            .gap(8.0)
+                            .child(cancel_btn)
+                            .child(delete_btn),
+                    ),
+            ),
+    )
 }

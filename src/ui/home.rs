@@ -383,7 +383,12 @@ fn empty_home() -> El {
                         crate::ui::editor::apply_pending_focus(ws, tx);
                     },
                 ))
-                .child(page_button("empty-add-books", &icons::BOOK, "Add books…", |_, _| {})),
+                .child(page_button(
+                    "empty-add-books",
+                    &icons::BOOK,
+                    "Add books…",
+                    |ws, tx| crate::ui::sidebar::trigger_add_books(String::new(), ws, tx),
+                )),
         )
 }
 

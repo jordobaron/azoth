@@ -103,7 +103,6 @@ impl EpubBook {
         Self::from_zip(zip)
     }
 
-    #[cfg(test)]
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, String> {
         let zip = ZipArchive::from_bytes(bytes)?;
         Self::from_zip(zip)

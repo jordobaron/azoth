@@ -1,7 +1,7 @@
 //! The tab bar: open Home pages, notes, and books. The active tab joins the
 //! page below it by covering the bottom hairline of the bar.
 
-use rune::{Color, Cursor, El, ScrollSpec, col, el, row, text};
+use rune::{Anim, Color, Cursor, El, ScrollSpec, col, el, row, text};
 
 use crate::data::{Tab, Workspace};
 use crate::icons;
@@ -36,7 +36,10 @@ fn tab_item(ws: &Workspace, tab: Tab) -> El {
         .role("tab")
         .label(title.clone())
         .focusable(true)
-        .on_press(move |ws: &mut Workspace| ws.select_tab(tab))
+        .on_press_tx(move |ws: &mut Workspace, tx| {
+            tx.instant();
+            ws.select_tab(tab);
+        })
         .child({
             let label = text(title)
                 .font(sans(13.0, if selected { 500.0 } else { 400.0 }, 1.3))
@@ -60,8 +63,13 @@ fn tab_item(ws: &Workspace, tab: Tab) -> El {
         .label("Close tab")
         .hover_fill(p.surface_6)
         .press_fill(p.surface_6)
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
+        .press_motion(Anim::INSTANT, Anim::INSTANT)
         .hover_alone()
-        .on_press(move |ws: &mut Workspace| ws.close_tab(tab))
+        .on_press_tx(move |ws: &mut Workspace, tx| {
+            tx.instant();
+            ws.close_tab(tab);
+        })
         .child(if selected {
             close_icon
         } else {
@@ -79,7 +87,13 @@ fn tab_item(ws: &Workspace, tab: Tab) -> El {
         .pr(6.0)
         .corners([8.0, 8.0, 0.0, 0.0])
         .hover_group()
-        .on_middle_press(move |ws: &mut Workspace, _| ws.close_tab(tab))
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
+        .press_motion(Anim::INSTANT, Anim::INSTANT)
+        .group_motion(Anim::INSTANT, Anim::INSTANT)
+        .on_middle_press(move |ws: &mut Workspace, tx| {
+            tx.instant();
+            ws.close_tab(tab);
+        })
         .child(title_btn)
         .child(close_btn);
 
@@ -117,7 +131,12 @@ pub fn tab_bar(ws: &Workspace) -> El {
                 .fill(Color::TRANSPARENT)
                 .hover_fill(p.surface_6)
                 .press_fill(p.surface_6)
-                .on_press(|ws: &mut Workspace| ws.open_home_tab())
+                .hover_motion(Anim::INSTANT, Anim::INSTANT)
+                .press_motion(Anim::INSTANT, Anim::INSTANT)
+                .on_press_tx(|ws: &mut Workspace, tx| {
+                    tx.instant();
+                    ws.open_home_tab();
+                })
                 .child(icons::glyph(&icons::PLUS, 14.0, p.ink_muted)),
         );
         strip = strip.child(new_tab);

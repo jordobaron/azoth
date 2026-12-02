@@ -25,6 +25,7 @@ use self::state::{SavedTab, SavedTabs, StateDb};
 
 pub const RECENT_ROWS: usize = 4;
 pub const SAVE_DELAY: Duration = Duration::from_secs(1);
+pub const NOTICE_DURATION: Duration = Duration::from_secs(3);
 pub const SAVE_TRIES: usize = 3;
 pub const READING_WIDTH: f32 = 900.0;
 pub const WIDE_READING_WIDTH: f32 = 1300.0;
@@ -357,6 +358,35 @@ pub enum FocusTarget {
     Body(NoteId, usize),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SidebarEdit {
+    NewFolder { parent: String },
+    RenameFolder(String),
+    RenameNote(NoteId),
+    RenameBook(BookId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SidebarMenuTarget {
+    Empty,
+    Folder(String),
+    Note(NoteId),
+    Book(BookId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeleteTarget {
+    Note(NoteId),
+    Book(BookId),
+    Folder(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DropTarget {
+    Window,
+    Folder(String),
+}
+
 pub struct Workspace {
     pub dir: String,
     pub folders: Vec<String>,
@@ -378,6 +408,13 @@ pub struct Workspace {
     pub search: TextEdit,
     pub recents_open: bool,
     pub new_menu_open: bool,
+    pub sidebar_edit: Option<SidebarEdit>,
+    pub sidebar_draft: TextEdit,
+    pub sidebar_menu: Option<(SidebarMenuTarget, [f32; 2])>,
+    pub delete_confirm: Option<DeleteTarget>,
+    pub drop_hover: Option<DropTarget>,
+    pub notice: String,
+    pub notice_until: Option<Instant>,
     pub title_editing: Option<NoteId>,
     pub link_picker: LinkList,
     pub pending_focus: Option<FocusTarget>,
@@ -391,6 +428,7 @@ pub struct Workspace {
     pub fixed_hour: Option<u32>,
     next_home: usize,
     next_note_id: usize,
+    next_book_id: usize,
     shown_note: Option<NoteId>,
     created_map: BTreeMap<String, i64>,
     saved_tabs: Option<SavedTabs>,
@@ -437,6 +475,13 @@ impl Workspace {
             search: TextEdit::default(),
             recents_open: false,
             new_menu_open: false,
+            sidebar_edit: None,
+            sidebar_draft: TextEdit::default(),
+            sidebar_menu: None,
+            delete_confirm: None,
+            drop_hover: None,
+            notice: String::new(),
+            notice_until: None,
             title_editing: None,
             link_picker: LinkList::default(),
             pending_focus: None,
@@ -447,6 +492,7 @@ impl Workspace {
             fixed_hour: None,
             next_home: 1,
             next_note_id: 0,
+            next_book_id: 0,
             shown_note: None,
             created_map: BTreeMap::new(),
             saved_tabs: None,
@@ -495,6 +541,7 @@ impl Workspace {
         self.notes = listing.notes;
         self.next_note_id = self.notes.len();
         self.books = listing.books;
+        self.next_book_id = self.books.len();
         self.readers.clear();
         self.book_failures.clear();
         self.loose_books = listing.loose_books;
@@ -508,6 +555,13 @@ impl Workspace {
         self.search = TextEdit::default();
         self.recents_open = false;
         self.new_menu_open = false;
+        self.sidebar_edit = None;
+        self.sidebar_draft = TextEdit::default();
+        self.sidebar_menu = None;
+        self.delete_confirm = None;
+        self.drop_hover = None;
+        self.notice.clear();
+        self.notice_until = None;
         self.title_editing = None;
         self.shown_note = None;
         self.link_picker = LinkList::default();
@@ -942,8 +996,33 @@ impl Workspace {
         self.save_due_at(Instant::now())
     }
 
+    pub fn show_notice(&mut self, msg: impl Into<String>) {
+        let text = msg.into();
+        if text.is_empty() {
+            return;
+        }
+        self.notice = text;
+        self.notice_until = Some(Instant::now() + NOTICE_DURATION);
+    }
+
+    pub fn clear_notice(&mut self) {
+        self.notice.clear();
+        self.notice_until = None;
+    }
+
+    pub fn hide_old_notice(&mut self, now: Instant) -> bool {
+        if let Some(until) = self.notice_until
+            && now >= until
+        {
+            self.notice.clear();
+            self.notice_until = None;
+            return true;
+        }
+        false
+    }
+
     pub fn save_due_at(&mut self, now: Instant) -> bool {
-        let mut changed = false;
+        let mut changed = self.hide_old_notice(now);
         if let Some(editing) = self.title_editing
             && self.current_note() != Some(editing)
         {
@@ -968,23 +1047,24 @@ impl Workspace {
         changed
     }
 
-    /// How soon the next dirty note will become due for saving, if any.
+    /// How soon the next dirty note or expiring notice needs a wake-up, if any.
     pub fn next_save_wait(&self) -> Option<Duration> {
-        if self.dir.is_empty() {
-            return None;
-        }
         let now = Instant::now();
-        let mut soonest: Option<Duration> = None;
-        for note in &self.notes {
-            if note.dirty && note.failures < SAVE_TRIES {
-                let rem = match note.edited_at {
-                    Some(at) => SAVE_DELAY.saturating_sub(now.saturating_duration_since(at)),
-                    None => Duration::ZERO,
-                };
-                soonest = Some(match soonest {
-                    Some(cur) => cur.min(rem),
-                    None => rem,
-                });
+        let mut soonest: Option<Duration> = self
+            .notice_until
+            .map(|until| until.saturating_duration_since(now));
+        if !self.dir.is_empty() {
+            for note in &self.notes {
+                if note.dirty && note.failures < SAVE_TRIES {
+                    let rem = match note.edited_at {
+                        Some(at) => SAVE_DELAY.saturating_sub(now.saturating_duration_since(at)),
+                        None => Duration::ZERO,
+                    };
+                    soonest = Some(match soonest {
+                        Some(cur) => cur.min(rem),
+                        None => rem,
+                    });
+                }
             }
         }
         soonest
@@ -1276,6 +1356,7 @@ impl Workspace {
         self.recents_open = false;
         self.new_menu_open = false;
         self.mark_menu = None;
+        self.sidebar_menu = None;
         self.close_link_picker();
     }
 
@@ -1883,17 +1964,829 @@ impl Workspace {
     }
 
     pub fn count_inside(&self, folder: &str) -> usize {
-        let notes = self
-            .notes
+        self.notes_inside(folder) + self.books_inside(folder)
+    }
+
+    pub fn notes_inside(&self, folder: &str) -> usize {
+        self.notes
             .iter()
             .filter(|n| is_inside(&n.folder, folder))
-            .count();
-        let books = self
+            .count()
+    }
+
+    pub fn books_inside(&self, folder: &str) -> usize {
+        self.books
+            .iter()
+            .filter(|b| is_inside(&b.folder, folder))
+            .count()
+    }
+
+    fn unique_folder(&self, parent: &str, name: &str, skip: Option<&str>) -> String {
+        let mut base = store::file_title(name);
+        if parent.is_empty() && store::is_hidden_folder(&base) {
+            base = format!("{base} 2");
+        }
+        let mut candidate = store::join_folder(parent, &base);
+        let mut n = 2usize;
+        while (self.has_folder(&candidate)
+            || (!self.dir.is_empty() && Path::new(&self.dir).join(&candidate).exists()))
+            && skip.is_none_or(|s| !s.eq_ignore_ascii_case(&candidate))
+        {
+            candidate = store::join_folder(parent, &format!("{base} {n}"));
+            n += 1;
+        }
+        candidate
+    }
+
+    pub fn new_folder(&mut self, parent: &str, name: &str) -> Option<String> {
+        if self.dir.is_empty() || name.trim().is_empty() {
+            return None;
+        }
+        let folder = self.unique_folder(parent, name, None);
+        if !self.make_folder(&folder) {
+            self.show_notice(format!("Could not create folder {}", folder_leaf(&folder)));
+            return None;
+        }
+        self.reveal(parent);
+        Some(folder)
+    }
+
+    fn drop_readers_in(&mut self, folder: &str) {
+        let ids: Vec<BookId> = self
             .books
             .iter()
             .filter(|b| is_inside(&b.folder, folder))
-            .count();
-        notes + books
+            .map(|b| b.id)
+            .collect();
+        for id in ids {
+            self.save_book_place(id);
+            self.readers.remove(&id);
+        }
+    }
+
+    fn relocate_folder(&mut self, before: &str, after: &str) {
+        let moved = |path: &str| -> String {
+            let suffix = &path[before.len()..];
+            format!("{after}{suffix}")
+        };
+        for f in &mut self.subfolders {
+            if is_inside(f, before) {
+                *f = moved(f);
+            }
+        }
+        let expanded: HashSet<String> = self
+            .expanded
+            .iter()
+            .map(|f| if is_inside(f, before) { moved(f) } else { f.clone() })
+            .collect();
+        self.expanded = expanded;
+
+        let dir = PathBuf::from(&self.dir);
+        for note in &mut self.notes {
+            if is_inside(&note.folder, before) {
+                note.folder = moved(&note.folder);
+                note.key = store::join_folder(&note.folder, &note.title);
+                if let Some(name) = note.path.file_name().map(|n| n.to_string_lossy().into_owned()) {
+                    note.path = store::note_disk_path(&dir, &note.folder, &name);
+                }
+            }
+        }
+        self.keep_created();
+
+        for book in &mut self.books {
+            if is_inside(&book.folder, before) {
+                book.folder = moved(&book.folder);
+                if let Some(name) = book.path.file_name().map(|n| n.to_string_lossy().into_owned()) {
+                    book.key = store::join_folder(&book.folder, &name);
+                    book.path = store::note_disk_path(&dir, &book.folder, &name);
+                }
+                book.data.path = book.key.clone();
+                store::write_book_data(&dir, &book.data);
+            }
+        }
+        self.save_tabs();
+    }
+
+    fn move_folder_to(&mut self, folder: &str, target: &str) {
+        if self.dir.is_empty() || folder == target {
+            return;
+        }
+        self.drop_readers_in(folder);
+        let from = Path::new(&self.dir).join(folder);
+        let to = Path::new(&self.dir).join(target);
+        if let Some(parent) = to.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if fs::rename(&from, &to).is_err() {
+            self.show_notice(format!("Could not move folder {}", folder_leaf(folder)));
+            return;
+        }
+        self.relocate_folder(folder, target);
+    }
+
+    pub fn rename_folder(&mut self, folder: &str, name: &str) {
+        if name.trim().is_empty() || !self.has_folder(folder) {
+            return;
+        }
+        let target = self.unique_folder(parent_folder(folder), name, Some(folder));
+        if target != folder {
+            self.move_folder_to(folder, &target);
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn can_move_folder(&self, folder: &str, parent: &str) -> bool {
+        self.has_folder(folder)
+            && parent_folder(folder) != parent
+            && !is_inside(parent, folder)
+            && (parent.is_empty() || self.has_folder(parent))
+    }
+
+    #[allow(dead_code)]
+    pub fn move_folder(&mut self, folder: &str, parent: &str) {
+        if !self.can_move_folder(folder, parent) {
+            return;
+        }
+        let target = self.unique_folder(parent, folder_leaf(folder), None);
+        self.move_folder_to(folder, &target);
+        self.reveal(parent);
+    }
+
+    pub fn delete_folder(&mut self, folder: &str) {
+        if self.dir.is_empty() || !self.has_folder(folder) {
+            return;
+        }
+        for pos in 0..self.notes.len() {
+            if is_inside(&self.notes[pos].folder, folder) && self.is_unsaved(pos) {
+                self.save_now(pos, false);
+            }
+        }
+        self.drop_readers_in(folder);
+        let disk = Path::new(&self.dir).join(folder);
+        if disk.exists() && fs::remove_dir_all(&disk).is_err() {
+            self.show_notice(format!("Could not delete folder {}", folder_leaf(folder)));
+            return;
+        }
+        let gone_notes: Vec<NoteId> = self
+            .notes
+            .iter()
+            .filter(|n| is_inside(&n.folder, folder))
+            .map(|n| n.id)
+            .collect();
+        for id in gone_notes {
+            self.close_tab(Tab::Note(id));
+            self.notes.retain(|n| n.id != id);
+        }
+        self.keep_created();
+
+        let dir = PathBuf::from(&self.dir);
+        let gone_books: Vec<(BookId, String)> = self
+            .books
+            .iter()
+            .filter(|b| is_inside(&b.folder, folder))
+            .map(|b| (b.id, b.data.hash.clone()))
+            .collect();
+        for (id, hash) in gone_books {
+            self.close_tab(Tab::Book(id));
+            self.books.retain(|b| b.id != id);
+            store::remove_book_data(&dir, &hash);
+        }
+        self.subfolders.retain(|f| !is_inside(f, folder));
+        self.expanded.retain(|f| !is_inside(f, folder));
+        self.save_tabs();
+    }
+
+    pub fn rename_note(&mut self, id: NoteId, title: &str) {
+        let Some(pos) = self.find_note_index(id) else {
+            return;
+        };
+        if title.trim().is_empty() {
+            return;
+        }
+        let folder = self.notes[pos].folder.clone();
+        let unique = store::unique_title(&self.notes, &store::file_title(title), id, &folder);
+        if unique == self.notes[pos].title {
+            return;
+        }
+        self.notes[pos].title = unique.clone();
+        self.notes[pos].key = store::join_folder(&folder, &unique);
+        self.notes[pos].title_edit.replace_text(unique);
+        if self.dir.is_empty() {
+            return;
+        }
+        if self.is_unsaved(pos) {
+            self.save_now(pos, false);
+        } else {
+            let dir = PathBuf::from(&self.dir);
+            let file_name = store::note_file(&self.notes[pos], &self.notes[pos].title);
+            let target = store::note_disk_path(&dir, &folder, &file_name);
+            if !self.notes[pos].path.as_os_str().is_empty()
+                && self.notes[pos].path != target
+                && self.notes[pos].path.exists()
+                && fs::rename(&self.notes[pos].path, &target).is_ok()
+            {
+                self.notes[pos].path = target;
+                self.keep_created();
+            }
+        }
+        self.save_tabs();
+    }
+
+    pub fn delete_note(&mut self, id: NoteId) {
+        let Some(pos) = self.find_note_index(id) else {
+            return;
+        };
+        if self.is_unsaved(pos) {
+            self.save_now(pos, false);
+        }
+        let path = self.notes[pos].path.clone();
+        if !path.as_os_str().is_empty() && path.exists() && fs::remove_file(&path).is_err() {
+            self.show_notice(format!("Could not delete {}", self.notes[pos].title));
+            return;
+        }
+        self.close_tab(Tab::Note(id));
+        self.notes.retain(|n| n.id != id);
+        self.keep_created();
+        self.save_tabs();
+    }
+
+    pub fn rename_book(&mut self, id: BookId, title: &str) {
+        if self.dir.is_empty() || title.trim().is_empty() {
+            return;
+        }
+        let Some((folder, old_path, old_title)) = self
+            .book(id)
+            .map(|b| (b.folder.clone(), b.path.clone(), b.title.clone()))
+        else {
+            return;
+        };
+        if store::file_title(title) == old_title {
+            return;
+        }
+        let dir = PathBuf::from(&self.dir);
+        let target = store::free_file_path(&dir, &folder, title, ".epub");
+        self.save_book_place(id);
+        self.readers.remove(&id);
+        if !old_path.as_os_str().is_empty()
+            && old_path.exists()
+            && fs::rename(&old_path, &target).is_err()
+        {
+            self.show_notice(format!("Could not rename {old_title}"));
+            return;
+        }
+        let new_name = target
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let new_title = target
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| store::file_title(title));
+        let data_to_write = if let Some(book) = self.book_mut(id) {
+            book.title = new_title;
+            book.key = store::join_folder(&folder, &new_name);
+            book.path = target;
+            book.data.path = book.key.clone();
+            Some(book.data.clone())
+        } else {
+            None
+        };
+        if let Some(data) = data_to_write {
+            store::write_book_data(&dir, &data);
+        }
+        if self.current_book() == Some(id) {
+            self.ensure_reader(id);
+        }
+        self.save_tabs();
+    }
+
+    pub fn delete_book(&mut self, id: BookId) {
+        let Some((path, hash, title)) = self
+            .book(id)
+            .map(|b| (b.path.clone(), b.data.hash.clone(), b.title.clone()))
+        else {
+            return;
+        };
+        self.readers.remove(&id);
+        self.book_failures.remove(&id);
+        if !path.as_os_str().is_empty() && path.exists() && fs::remove_file(&path).is_err() {
+            self.show_notice(format!("Could not delete {title}"));
+            return;
+        }
+        self.close_tab(Tab::Book(id));
+        self.books.retain(|b| b.id != id);
+        if !self.dir.is_empty() {
+            store::remove_book_data(Path::new(&self.dir), &hash);
+        }
+        self.save_tabs();
+    }
+
+    pub fn start_new_folder(&mut self, parent: &str) {
+        self.close_popovers();
+        self.sidebar_open = true;
+        self.reveal(parent);
+        self.sidebar_draft = TextEdit::default();
+        self.sidebar_edit = Some(SidebarEdit::NewFolder {
+            parent: parent.to_string(),
+        });
+    }
+
+    pub fn start_rename_folder(&mut self, folder: &str) {
+        self.close_popovers();
+        let mut draft = TextEdit::new(folder_leaf(folder).to_string());
+        let end = draft.text.len();
+        draft.set_selection(0, end);
+        self.sidebar_draft = draft;
+        self.sidebar_edit = Some(SidebarEdit::RenameFolder(folder.to_string()));
+    }
+
+    pub fn start_rename_note(&mut self, id: NoteId) {
+        self.close_popovers();
+        let Some(title) = self.note(id).map(|n| n.title.clone()) else {
+            return;
+        };
+        let mut draft = TextEdit::new(title);
+        let end = draft.text.len();
+        draft.set_selection(0, end);
+        self.sidebar_draft = draft;
+        self.sidebar_edit = Some(SidebarEdit::RenameNote(id));
+    }
+
+    pub fn start_rename_book(&mut self, id: BookId) {
+        self.close_popovers();
+        let Some(title) = self.book(id).map(|b| b.title.clone()) else {
+            return;
+        };
+        let mut draft = TextEdit::new(title);
+        let end = draft.text.len();
+        draft.set_selection(0, end);
+        self.sidebar_draft = draft;
+        self.sidebar_edit = Some(SidebarEdit::RenameBook(id));
+    }
+
+    pub fn cancel_sidebar_edit(&mut self) {
+        self.sidebar_edit = None;
+        self.sidebar_draft = TextEdit::default();
+    }
+
+    pub fn commit_sidebar_edit(&mut self) {
+        let Some(edit) = self.sidebar_edit.take() else {
+            return;
+        };
+        let draft = self.sidebar_draft.text.trim().to_string();
+        self.sidebar_draft = TextEdit::default();
+        if draft.is_empty() {
+            return;
+        }
+        match edit {
+            SidebarEdit::NewFolder { parent } => {
+                self.new_folder(&parent, &draft);
+            }
+            SidebarEdit::RenameFolder(folder) => {
+                self.rename_folder(&folder, &draft);
+            }
+            SidebarEdit::RenameNote(id) => {
+                self.rename_note(id, &draft);
+            }
+            SidebarEdit::RenameBook(id) => {
+                self.rename_book(id, &draft);
+            }
+        }
+    }
+
+    pub fn confirm_delete(&mut self) {
+        let Some(target) = self.delete_confirm.take() else {
+            return;
+        };
+        match target {
+            DeleteTarget::Note(id) => self.delete_note(id),
+            DeleteTarget::Book(id) => self.delete_book(id),
+            DeleteTarget::Folder(folder) => self.delete_folder(&folder),
+        }
+    }
+
+    fn book_hash_at(&self, idx: usize) -> String {
+        if !self.books[idx].data.hash.is_empty() {
+            return self.books[idx].data.hash.clone();
+        }
+        store::read_book_hash(&self.books[idx].path)
+            .map(|(h, _)| h)
+            .unwrap_or_default()
+    }
+
+    fn book_file_size(&self, idx: usize) -> i64 {
+        if !self.books[idx].data.hash.is_empty() {
+            return self.books[idx].data.size;
+        }
+        fs::metadata(&self.books[idx].path)
+            .map(|m| m.len() as i64)
+            .unwrap_or(-1)
+    }
+
+    fn find_duplicate_book(&self, size: i64, hash: &str) -> Option<usize> {
+        (0..self.books.len())
+            .find(|&idx| self.book_file_size(idx) == size && self.book_hash_at(idx) == hash)
+    }
+
+    /// Validates, deduplicates, and copies EPUB files into `folder`, returning
+    /// the newly added `BookId`s and showing a notice toast.
+    pub fn add_books(&mut self, paths: &[PathBuf], folder: &str) -> Vec<BookId> {
+        let (added_ids, added_titles, known_titles, problems) =
+            self.add_books_quiet(paths, folder);
+        let notice = format_add_notice(&added_titles, &known_titles, &problems, folder, "book");
+        if !notice.is_empty() {
+            self.show_notice(notice);
+        }
+        if !added_ids.is_empty() {
+            self.reveal(folder);
+        }
+        added_ids
+    }
+
+    fn add_books_quiet(
+        &mut self,
+        paths: &[PathBuf],
+        folder: &str,
+    ) -> (Vec<BookId>, Vec<String>, Vec<String>, Vec<String>) {
+        let mut added_ids = Vec::new();
+        let mut added_titles = Vec::new();
+        let mut known_titles = Vec::new();
+        let mut problems = Vec::new();
+        if self.dir.is_empty() {
+            return (added_ids, added_titles, known_titles, problems);
+        }
+        let dir = PathBuf::from(&self.dir);
+        let now = self.now_unix();
+        let mut sorted: Vec<&PathBuf> = paths.iter().collect();
+        sorted.sort();
+
+        for path in sorted {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if !store::is_book_path(path) {
+                problems.push(format!("{name} is not an EPUB book"));
+                continue;
+            }
+            let bytes = match fs::read(path) {
+                Ok(b) => b,
+                Err(_) => {
+                    problems.push(format!("cannot read {name}"));
+                    continue;
+                }
+            };
+            let size = bytes.len() as i64;
+            let hash = store::hash_bytes(&bytes);
+            if let Some(existing_idx) = self.find_duplicate_book(size, &hash) {
+                known_titles.push(self.books[existing_idx].shown_title().to_string());
+                continue;
+            }
+            if !bytes.starts_with(b"PK") {
+                problems.push(format!("{name} is not an EPUB book"));
+                continue;
+            }
+            let epub = match EpubBook::from_bytes(bytes) {
+                Ok(b) => b,
+                Err(err) => {
+                    problems.push(format!("{name}: {err}"));
+                    continue;
+                }
+            };
+            let title = if !epub.title.trim().is_empty() {
+                epub.title.trim().to_string()
+            } else {
+                path.file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "Untitled".to_string())
+            };
+            let target = store::free_file_path(&dir, folder, &title, ".epub");
+            if let Some(parent) = target.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if fs::copy(path, &target).is_err() {
+                problems.push(format!("cannot copy {name}"));
+                continue;
+            }
+            let file_name = target
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let file_stem = target
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| title.clone());
+            let key = store::join_folder(folder, &file_name);
+
+            let mut data = self
+                .loose_books
+                .iter()
+                .position(|d| d.hash == hash)
+                .map(|i| self.loose_books.remove(i))
+                .unwrap_or_default();
+            data.hash = hash;
+            data.size = size;
+            data.path = key.clone();
+            data.title = title.clone();
+            data.authors = epub.authors.join(", ");
+            if data.added_at <= 0.0 {
+                data.added_at = now;
+            }
+            store::write_book_data(&dir, &data);
+
+            let id = BookId(self.next_book_id);
+            self.next_book_id += 1;
+            self.books.push(BookFile {
+                id,
+                title: file_stem,
+                folder: folder.to_string(),
+                key,
+                path: target,
+                created: data.added_at,
+                data,
+            });
+            added_ids.push(id);
+            added_titles.push(title);
+        }
+
+        (added_ids, added_titles, known_titles, problems)
+    }
+
+    fn import_note_file(&mut self, path: &Path, folder: &str) -> Result<(NoteId, String), String> {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Untitled.md".to_string());
+        let raw_title = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Untitled".to_string());
+
+        // If the dropped file is already inside the open workspace, open it directly.
+        if let Ok(canon) = path.canonicalize().map(strip_windows_verbatim)
+            && let Some(existing) = self.notes.iter().find(|n| {
+                n.path
+                    .canonicalize()
+                    .map(strip_windows_verbatim)
+                    .is_ok_and(|p| p == canon)
+            })
+        {
+            return Ok((existing.id, existing.title.clone()));
+        }
+
+        let contents = fs::read_to_string(path).map_err(|_| format!("cannot read {name}"))?;
+        let id = NoteId(self.next_note_id);
+        self.next_note_id += 1;
+        let safe = store::file_title(&raw_title);
+        let unique = store::unique_title(&self.notes, &safe, id, folder);
+        let now = self.now_unix();
+        let mut note = Note::new_loaded(
+            id,
+            unique.clone(),
+            folder.to_string(),
+            contents.trim_end().to_string(),
+            now,
+            now,
+        );
+        note.dirty = true;
+        self.notes.push(note);
+        let pos = self.notes.len() - 1;
+        self.save_now(pos, false);
+        self.keep_created();
+        Ok((id, unique))
+    }
+
+    fn attach_picture_file(&self, path: &Path) -> Result<String, String> {
+        let dir = Path::new(&self.dir);
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "image.png".to_string());
+        if let Ok(canon) = path.canonicalize().map(strip_windows_verbatim)
+            && let Ok(root_canon) = dir.canonicalize().map(strip_windows_verbatim)
+            && let Ok(rel) = canon.strip_prefix(&root_canon)
+        {
+            return Ok(links::link_target(&rel.to_string_lossy()));
+        }
+        let att_dir = dir.join(store::ATTACHMENTS_DIR);
+        fs::create_dir_all(&att_dir).map_err(|_| format!("cannot create attachments for {name}"))?;
+        let free = store::free_attachment_name(&att_dir, &name);
+        fs::copy(path, att_dir.join(&free)).map_err(|_| format!("cannot copy {name}"))?;
+        Ok(links::link_target(&format!(
+            "{}/{free}",
+            store::ATTACHMENTS_DIR
+        )))
+    }
+
+    fn import_dropped_dir(
+        &mut self,
+        src_dir: &Path,
+        parent: &str,
+        added_notes: &mut Vec<NoteId>,
+        added_books: &mut Vec<BookId>,
+        problems: &mut Vec<String>,
+    ) {
+        let dir_name = src_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Imported".to_string());
+        let Some(target_folder) = self.new_folder(parent, &dir_name) else {
+            problems.push(format!("cannot create folder {dir_name}"));
+            return;
+        };
+        let Ok(entries) = fs::read_dir(src_dir) else {
+            return;
+        };
+        let mut child_paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        child_paths.sort();
+        let mut child_books = Vec::new();
+        for child in child_paths {
+            let Some(name) = child.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+                continue;
+            };
+            if name.starts_with('.') {
+                continue;
+            }
+            if child.is_dir() {
+                self.import_dropped_dir(&child, &target_folder, added_notes, added_books, problems);
+            } else if store::is_book_path(&child) {
+                child_books.push(child);
+            } else if store::is_note_path(&child) {
+                match self.import_note_file(&child, &target_folder) {
+                    Ok((id, _)) => added_notes.push(id),
+                    Err(err) => problems.push(err),
+                }
+            }
+        }
+        if !child_books.is_empty() {
+            let (ids, _, _, probs) = self.add_books_quiet(&child_books, &target_folder);
+            added_books.extend(ids);
+            problems.extend(probs);
+        }
+    }
+
+    /// Handles OS files/folders dropped onto the window or a specific sidebar folder.
+    pub fn drop_files(&mut self, paths: &[PathBuf], explicit_folder: Option<&str>) {
+        self.drop_hover = None;
+        if paths.is_empty() {
+            return;
+        }
+        if self.dir.is_empty() {
+            if let Some(dir) = paths.iter().find(|p| p.is_dir()) {
+                self.open_folder(&dir.to_string_lossy());
+            } else {
+                self.show_notice("Open a folder first to drop notes or books");
+            }
+            return;
+        }
+
+        let target_folder = match explicit_folder {
+            Some(f) => f.to_string(),
+            None => self
+                .current_note()
+                .and_then(|id| self.note(id))
+                .map(|n| n.folder.clone())
+                .unwrap_or_default(),
+        };
+
+        let mut book_paths = Vec::new();
+        let mut note_paths = Vec::new();
+        let mut pic_paths = Vec::new();
+        let mut dir_paths = Vec::new();
+        let mut problems = Vec::new();
+
+        for path in paths {
+            if path.is_dir() {
+                dir_paths.push(path.clone());
+            } else if store::is_book_path(path) {
+                book_paths.push(path.clone());
+            } else if store::is_note_path(path) {
+                note_paths.push(path.clone());
+            } else if store::is_picture_path(path) {
+                pic_paths.push(path.clone());
+            } else if let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) {
+                problems.push(format!("{name} is not supported"));
+            }
+        }
+
+        let mut added_book_ids = Vec::new();
+        let mut added_book_titles = Vec::new();
+        let mut known_book_titles = Vec::new();
+        if !book_paths.is_empty() {
+            let (ids, titles, known, probs) = self.add_books_quiet(&book_paths, &target_folder);
+            added_book_ids.extend(ids);
+            added_book_titles.extend(titles);
+            known_book_titles.extend(known);
+            problems.extend(probs);
+        }
+
+        let mut added_note_ids = Vec::new();
+        let mut added_note_titles = Vec::new();
+        for path in &note_paths {
+            match self.import_note_file(path, &target_folder) {
+                Ok((id, title)) => {
+                    added_note_ids.push(id);
+                    added_note_titles.push(title);
+                }
+                Err(err) => problems.push(err),
+            }
+        }
+
+        let mut attached_lines = Vec::new();
+        for path in &pic_paths {
+            match self.attach_picture_file(path) {
+                Ok(target) => attached_lines.push(format!("![]({target})")),
+                Err(err) => problems.push(err),
+            }
+        }
+        if !attached_lines.is_empty()
+            && let Some(note_id) = self.current_note()
+        {
+            let addition = attached_lines.join("\n");
+            if let Some(note) = self.note_mut(note_id) {
+                let mut text = note.body_edit.text.clone();
+                if !text.is_empty() && !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                if !text.is_empty() && !text.ends_with("\n\n") {
+                    text.push('\n');
+                }
+                text.push_str(&addition);
+                let end = text.len();
+                note.body_edit.replace_text(text);
+                note.body_edit.set_caret(end);
+            }
+            self.mark_body_dirty(note_id);
+        }
+
+        let mut dir_notes = Vec::new();
+        let mut dir_books = Vec::new();
+        for dir in &dir_paths {
+            self.import_dropped_dir(
+                dir,
+                &target_folder,
+                &mut dir_notes,
+                &mut dir_books,
+                &mut problems,
+            );
+        }
+
+        if !added_book_ids.is_empty()
+            || !added_note_ids.is_empty()
+            || !dir_paths.is_empty()
+        {
+            self.reveal(&target_folder);
+        }
+
+        // Open a single dropped note or book right away when dropped directly on the window.
+        if explicit_folder.is_none() && dir_paths.is_empty() {
+            if added_note_ids.len() == 1 && added_book_ids.is_empty() && attached_lines.is_empty() {
+                self.open_note(added_note_ids[0]);
+            } else if added_book_ids.len() == 1
+                && added_note_ids.is_empty()
+                && attached_lines.is_empty()
+                && self.current_note().is_none()
+            {
+                self.open_book(added_book_ids[0]);
+            }
+        }
+
+        let mut parts = Vec::new();
+        let into = if target_folder.is_empty() {
+            String::new()
+        } else {
+            format!(" to {}", folder_leaf(&target_folder))
+        };
+        let total_books = added_book_titles.len() + dir_books.len();
+        let total_notes = added_note_titles.len() + dir_notes.len();
+        if total_books == 1 && added_book_titles.len() == 1 {
+            parts.push(format!("Added {}{into}", added_book_titles[0]));
+        } else if total_books > 0 {
+            parts.push(format!("Added {}{into}", plural(total_books as i64, "book")));
+        }
+        if total_notes == 1 && added_note_titles.len() == 1 {
+            parts.push(format!("Added {}{into}", added_note_titles[0]));
+        } else if total_notes > 0 {
+            parts.push(format!("Added {}{into}", plural(total_notes as i64, "note")));
+        }
+        if !attached_lines.is_empty() {
+            parts.push(format!(
+                "Attached {}",
+                plural(attached_lines.len() as i64, "image")
+            ));
+        }
+        if known_book_titles.len() == 1 {
+            parts.push(format!("{} is already in your library", known_book_titles[0]));
+        } else if known_book_titles.len() > 1 {
+            parts.push(format!(
+                "{} are already in your library",
+                plural(known_book_titles.len() as i64, "book")
+            ));
+        }
+        parts.extend(problems);
+        if !parts.is_empty() {
+            self.show_notice(parts.join(" · "));
+        }
     }
 }
 
@@ -1966,6 +2859,33 @@ fn plural(count: i64, noun: &str) -> String {
     } else {
         format!("{count} {noun}s")
     }
+}
+
+fn format_add_notice(
+    added: &[String],
+    known: &[String],
+    problems: &[String],
+    folder: &str,
+    noun: &str,
+) -> String {
+    let mut parts = Vec::new();
+    let into = if folder.is_empty() {
+        String::new()
+    } else {
+        format!(" to {}", folder_leaf(folder))
+    };
+    match added.len() {
+        0 => {}
+        1 => parts.push(format!("Added {}{into}", added[0])),
+        n => parts.push(format!("Added {}{into}", plural(n as i64, noun))),
+    }
+    match known.len() {
+        0 => {}
+        1 => parts.push(format!("{} is already in your library", known[0])),
+        n => parts.push(format!("{} are already in your library", plural(n as i64, noun))),
+    }
+    parts.extend(problems.iter().cloned());
+    parts.join(" · ")
 }
 
 fn local_datetime(unix: f64) -> DateTime<Local> {

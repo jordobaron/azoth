@@ -180,6 +180,7 @@ fn sample_workspace(hour: u32, last: Option<Tab>) -> Workspace {
         },
     ];
 
+    ws.next_book_id = ws.books.len();
     attach_sample_moby_dick(&mut ws);
 
     let home = ws.new_home_tab();

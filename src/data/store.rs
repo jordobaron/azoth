@@ -16,8 +16,10 @@ use super::{
 };
 
 const DATA_DIR: &str = ".azoth";
-const ATTACHMENTS_DIR: &str = "attachments";
+pub const ATTACHMENTS_DIR: &str = "attachments";
 const NOTE_EXT: &str = ".md";
+const BOOK_EXT: &str = ".epub";
+const PICTURE_EXTS: [&str; 7] = ["png", "jpg", "jpeg", "gif", "bmp", "svg", "webp"];
 const CREATED_MIN_MS: i64 = -62_135_596_800_000;
 const CREATED_MAX_MS: i64 = 253_402_300_799_999;
 const LATEST_TIME_SECS: f64 = 253_402_300_800.0;
@@ -88,7 +90,62 @@ fn is_note_file(name: &str) -> bool {
 }
 
 fn is_book_file(name: &str) -> bool {
-    name.len() > 5 && name[name.len() - 5..].eq_ignore_ascii_case(".epub")
+    name.len() > 5 && name[name.len() - 5..].eq_ignore_ascii_case(BOOK_EXT)
+}
+
+pub fn is_note_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+}
+
+pub fn is_book_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("epub"))
+}
+
+pub fn is_picture_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| PICTURE_EXTS.iter().any(|p| e.eq_ignore_ascii_case(p)))
+}
+
+/// Finds a non-colliding file path `<title><ext>`, `<title> 2<ext>`, … inside `root / folder`.
+pub fn free_file_path(root: &Path, folder: &str, title: &str, ext: &str) -> PathBuf {
+    let base = file_title(title);
+    let dir = if folder.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(folder)
+    };
+    let mut candidate = dir.join(format!("{base}{ext}"));
+    let mut n = 2usize;
+    while candidate.exists() {
+        candidate = dir.join(format!("{base} {n}{ext}"));
+        n += 1;
+    }
+    candidate
+}
+
+/// Finds a non-colliding filename `name`, `stem-2.ext`, … inside `dir`.
+pub fn free_attachment_name(dir: &Path, name: &str) -> String {
+    let p = Path::new(name);
+    let stem = p
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "image".to_string());
+    let ext = p
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let mut candidate = format!("{stem}{ext}");
+    let mut n = 2usize;
+    while dir.join(&candidate).exists() {
+        candidate = format!("{stem}-{n}{ext}");
+        n += 1;
+    }
+    candidate
 }
 
 pub fn join_folder(parent: &str, name: &str) -> String {
@@ -555,6 +612,17 @@ fn safe_time(t: f64) -> f64 {
     }
 }
 
+/// 64-bit FNV-1a hash of a byte slice (matches `read_book_hash` byte-for-byte).
+pub fn hash_bytes(bytes: &[u8]) -> String {
+    const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut hash = FNV_BASIS;
+    for &b in bytes {
+        hash = (hash ^ u64::from(b)).wrapping_mul(FNV_PRIME);
+    }
+    format!("{hash:016x}")
+}
+
 /// 64-bit FNV-1a streaming file hash (matches Nim Azoth's `readHash` byte-for-byte).
 pub fn read_book_hash(path: &Path) -> Result<(String, i64), String> {
     const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
@@ -574,6 +642,14 @@ pub fn read_book_hash(path: &Path) -> Result<(String, i64), String> {
         size += n as i64;
     }
     Ok((format!("{hash:016x}"), size))
+}
+
+pub fn remove_book_data(dir: &Path, hash: &str) {
+    if !is_valid_hash(hash) {
+        return;
+    }
+    let path = dir.join(DATA_DIR).join("books").join(format!("{hash}.json"));
+    let _ = fs::remove_file(path);
 }
 
 pub fn write_book_data(dir: &Path, data: &BookData) {

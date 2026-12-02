@@ -25,7 +25,6 @@ struct ZipEntry {
 #[derive(Clone, Debug)]
 enum Source {
     File(PathBuf),
-    #[cfg(test)]
     Memory(Vec<u8>),
 }
 
@@ -78,7 +77,6 @@ impl ZipArchive {
         })
     }
 
-    #[cfg(test)]
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, String> {
         if bytes.len() < 22 {
             return Err("the EPUB is truncated".to_string());
@@ -128,7 +126,6 @@ impl ZipArchive {
             return Err(format!("EPUB entry too large: {name}"));
         }
         let compressed = match &self.source {
-            #[cfg(test)]
             Source::Memory(buf) => read_local_from_slice(buf, entry)?,
             Source::File(path) => read_local_from_file(path, entry)?,
         };
@@ -218,7 +215,6 @@ fn parse_central_dir(cd: &[u8]) -> Result<CentralDir, String> {
     Ok((entries, lower))
 }
 
-#[cfg(test)]
 fn read_local_from_slice(buf: &[u8], entry: &ZipEntry) -> Result<Vec<u8>, String> {
     let off = entry.local_header_offset as usize;
     if off + 30 > buf.len() || le32(buf, off) != LOCAL_SIG {

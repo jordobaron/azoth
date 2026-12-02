@@ -7,9 +7,9 @@ pub mod reader;
 pub mod sidebar;
 pub mod tabbar;
 
-use rune::{Color, Cx, El, Key, KeyEvent, Spring, Tx, col, el, row, text};
+use rune::{Anim, Color, Cursor, Cx, El, Key, KeyEvent, Spring, Tx, col, el, row, text};
 
-use crate::data::{Tab, Workspace};
+use crate::data::{DropTarget, Tab, Workspace};
 use crate::icons;
 use crate::theme::{self, sans};
 
@@ -74,7 +74,54 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .h_full()
         .fill(p.bg_base)
         .motion(Spring::NONE)
+        .instant_changes()
+        .instant_entrances()
+        .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
+        .on_drop_hover(|ws: &mut Workspace, over, _| {
+            if over {
+                ws.drop_hover = Some(DropTarget::Window);
+            } else if ws.drop_hover == Some(DropTarget::Window) {
+                ws.drop_hover = None;
+            }
+        })
+        .on_drop_files(|ws: &mut Workspace, files, tx| {
+            ws.drop_files(files, None);
+            if let Some(wait) = ws.next_save_wait() {
+                tx.wake_after(wait);
+            }
+        })
         .child(shell);
+
+    if ws.drop_hover == Some(DropTarget::Window) {
+        let hint = if ws.dir.is_empty() {
+            "Drop a folder to open it"
+        } else {
+            "Drop Markdown, EPUB, images, or folders to add"
+        };
+        root = root.child(
+            el().key("window-drop-overlay")
+                .pin(Some(12.0), Some(12.0), Some(12.0), Some(12.0))
+                .radius(12.0)
+                .fill(p.gilt.alpha(0.06))
+                .border(2.0, p.gilt.alpha(0.55))
+                .center()
+                .a11y_hidden()
+                .child(
+                    row()
+                        .px(18.0)
+                        .py(10.0)
+                        .radius(10.0)
+                        .fill(p.surface_4)
+                        .border(1.0, p.line_popover)
+                        .box_shadow(theme::popover_shadow())
+                        .child(
+                            text(hint)
+                                .font(sans(13.5, 500.0, 1.35))
+                                .color(p.ink_strong),
+                        ),
+                ),
+        );
+    }
 
     if ws.recents_open || ws.new_menu_open {
         root = root.child(
@@ -91,6 +138,10 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
         }
     }
 
+    if let Some(menu) = sidebar::context_menu_popover(ws, cx) {
+        root = root.child(menu);
+    }
+
     if let Some(menu) = reader::mark_menu_popover(ws, cx) {
         root = root.child(menu);
     }
@@ -99,15 +150,80 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
         root = root.child(picker);
     }
 
+    if let Some(modal) = sidebar::delete_confirm_modal(ws) {
+        root = root.child(modal);
+    }
+
+    if !ws.notice.is_empty() {
+        root = root.child(notice_toast(ws));
+    }
+
     root
+}
+
+fn notice_toast(ws: &Workspace) -> El {
+    let p = theme::palette();
+    row()
+        .key("notice-toast")
+        .pin(None, Some(16.0), Some(16.0), None)
+        .max_w(360.0)
+        .items_center()
+        .gap(8.0)
+        .pt(8.0)
+        .pr(8.0)
+        .pb(8.0)
+        .pl(12.0)
+        .radius(10.0)
+        .fill(p.surface_4)
+        .border(1.0, p.line_popover)
+        .box_shadow(theme::popover_shadow())
+        .child(
+            text(ws.notice.as_str())
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .wrap()
+                .font(sans(12.5, 400.0, 1.4))
+                .color(p.ink_muted),
+        )
+        .child(
+            el().key("notice-close")
+                .size(22.0, 22.0)
+                .center()
+                .radius(6.0)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label("Dismiss notice")
+                .fill(Color::TRANSPARENT)
+                .hover_fill(p.surface_6)
+                .press_fill(p.surface_6)
+                .on_press(|ws: &mut Workspace| ws.clear_notice())
+                .child(icons::glyph(&icons::CLOSE, 12.0, p.ink_muted)),
+        )
 }
 
 pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     let mods = event.mods;
+    if ws.delete_confirm.is_some() {
+        if matches!(event.key, Key::Escape) {
+            ws.delete_confirm = None;
+            return true;
+        }
+        if matches!(event.key, Key::Enter) {
+            ws.confirm_delete();
+            return true;
+        }
+        return false;
+    }
     if matches!(event.key, Key::Escape) {
+        if ws.sidebar_edit.is_some() {
+            ws.cancel_sidebar_edit();
+            return true;
+        }
         if ws.recents_open
             || ws.new_menu_open
             || ws.mark_menu.is_some()
+            || ws.sidebar_menu.is_some()
             || !ws.link_picker.notes.is_empty()
         {
             ws.close_popovers();
@@ -123,6 +239,7 @@ pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
     if matches!(event.key, Key::Tab) && mods.ctrl && !mods.alt {
+        tx.instant();
         ws.cycle_tab(if mods.shift { -1 } else { 1 });
         return true;
     }
@@ -131,6 +248,7 @@ pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         && !mods.cmd
         && !mods.logo
         && !ws.search.focused
+        && ws.sidebar_edit.is_none()
         && let Some(book_id) = ws.current_book()
     {
         match &event.key {
@@ -175,10 +293,12 @@ pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         if event.is_command('t') && !mods.shift {
+            tx.instant();
             ws.open_home_tab();
             return true;
         }
         if event.is_command('w') && !mods.shift {
+            tx.instant();
             ws.close_tab(ws.on_screen);
             return true;
         }

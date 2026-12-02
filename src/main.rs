@@ -484,4 +484,218 @@ mod tests {
                 .contains(".md)")
         );
     }
+
+    #[test]
+    fn tab_add_and_switch_have_zero_animations() {
+        let mut rt = runtime_for(samples::apply_home_book);
+        let click_and_check_settled = |rt: &mut Runtime<Workspace>, key: &str| -> bool {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            // Frame 1 commits the click (and snaps layout/hover); frame 2 must be at rest
+            // (any fade-in/fade-out or spring would still be running at 33 ms).
+            rt.frame(1.0 / 60.0);
+            rt.frame(1.0 / 60.0)
+        };
+
+        assert!(
+            !click_and_check_settled(&mut rt, "new-tab"),
+            "adding a new tab should not animate"
+        );
+        assert!(
+            !click_and_check_settled(&mut rt, "recent-note:0"),
+            "opening a note tab should not animate"
+        );
+        assert!(
+            !click_and_check_settled(&mut rt, "sidebar-book:0"),
+            "opening a book tab should not animate"
+        );
+        let note_tab_key = format!("tab:{}", data::Tab::Note(data::NoteId(0)).key());
+        assert!(
+            !click_and_check_settled(&mut rt, &note_tab_key),
+            "switching back to note tab should not animate"
+        );
+        let close_key = format!("close:{}", data::Tab::Book(data::BookId(0)).key());
+        assert!(
+            !click_and_check_settled(&mut rt, &close_key),
+            "closing a tab should not animate"
+        );
+    }
+
+    #[test]
+    fn folder_create_rename_and_delete_on_disk() {
+        let dir = std::env::temp_dir().join(format!(
+            "azoth-folder-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut ws = Workspace::empty(data::state::StateDb::memory());
+        ws.open_folder(&dir.to_string_lossy());
+        let mut rt = Runtime::new(ws, ui::view, theme::WINDOW_SIZE, Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        // Create a folder via the "+" menu -> "New folder" inline input.
+        let (nx, ny) = rt.find("sidebar-new-btn").expect("sidebar-new-btn");
+        rt.pointer_down(nx, ny);
+        rt.pointer_up(nx, ny);
+        rt.frame(1.0 / 60.0);
+        let (fx, fy) = rt.find("new-menu-folder").expect("new-menu-folder");
+        rt.pointer_down(fx, fy);
+        rt.pointer_up(fx, fy);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("sidebar-name-input").is_some());
+
+        let plain = |key| rune::KeyEvent {
+            key,
+            mods: rune::Mods::default(),
+        };
+        for ch in ["D", "r", "a", "f", "t", "s"] {
+            rt.key(plain(rune::Key::Text(ch.into())));
+            rt.frame(1.0 / 60.0);
+        }
+        rt.key(plain(rune::Key::Enter));
+        rt.frame(1.0 / 60.0);
+        assert!(dir.join("Drafts").is_dir());
+        assert!(rt.state.subfolders.iter().any(|f| f == "Drafts"));
+
+        // Create a note inside Drafts, then rename Drafts -> Essays and verify relocation.
+        let note_id = rt.state.new_note("Outline", "Drafts").expect("new note");
+        rt.state.rename_folder("Drafts", "Essays");
+        assert!(!dir.join("Drafts").exists());
+        assert!(dir.join("Essays").join("Outline.md").is_file());
+        assert_eq!(rt.state.note(note_id).unwrap().folder, "Essays");
+
+        // Open delete modal for Essays and confirm deletion.
+        rt.state.delete_confirm = Some(data::DeleteTarget::Folder("Essays".to_string()));
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        let (dx, dy) = rt.find("delete-confirm-btn").expect("delete-confirm-btn");
+        rt.pointer_down(dx, dy);
+        rt.pointer_up(dx, dy);
+        rt.frame(1.0 / 60.0);
+        assert!(!dir.join("Essays").exists());
+        assert!(rt.state.subfolders.is_empty());
+        assert!(rt.state.notes.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn drag_and_drop_imports_epub_markdown_images_and_folders() {
+        let base = std::env::temp_dir().join(format!(
+            "azoth-drop-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let ws_dir = base.join("vault");
+        let ext_dir = base.join("external");
+        let bundle_dir = ext_dir.join("ReadingPack");
+        std::fs::create_dir_all(&ws_dir).unwrap();
+        std::fs::create_dir_all(&bundle_dir).unwrap();
+
+        let container = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Dropped Book</dc:title><dc:creator>J. Author</dc:creator></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>"#;
+        let ch1 = r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>One</h1><p>Hello from dropped EPUB.</p></body></html>"#;
+        let epub_bytes = book::zip::build_test_zip(&[
+            ("META-INF/container.xml", container.as_bytes()),
+            ("OEBPS/content.opf", opf.as_bytes()),
+            ("OEBPS/ch1.xhtml", ch1.as_bytes()),
+        ]);
+        let epub_path = ext_dir.join("sample.epub");
+        std::fs::write(&epub_path, &epub_bytes).unwrap();
+
+        let md_path = ext_dir.join("Field Notes.md");
+        std::fs::write(&md_path, "# Field Notes\n\nObserved on the coast.").unwrap();
+
+        let png_path = ext_dir.join("sketch.png");
+        std::fs::write(&png_path, b"\x89PNG\r\n\x1a\n").unwrap();
+
+        std::fs::write(bundle_dir.join("Packed.md"), "Inside dropped folder.").unwrap();
+
+        // 1. Dropping a folder when no folder is open opens it as the workspace.
+        let mut rt = Runtime::new(
+            Workspace::empty(data::state::StateDb::memory()),
+            ui::view,
+            theme::WINDOW_SIZE,
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.drop_files(vec![ws_dir.clone()], Some((640.0, 400.0)));
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.dir.is_empty(), "dropping a folder on empty app should open it");
+
+        // Create a target folder "Shelf" in the sidebar.
+        rt.state.new_folder("", "Shelf");
+        rt.frame(1.0 / 60.0);
+
+        // 2. Drop an EPUB onto the main window -> imports, opens it, and shows notice.
+        rt.drag_files(vec![epub_path.clone()], Some((760.0, 400.0)));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.drop_hover, Some(data::DropTarget::Window));
+        assert!(rt.find("window-drop-overlay").is_some());
+
+        rt.drop_files(vec![epub_path.clone()], Some((760.0, 400.0)));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.books.len(), 1);
+        assert_eq!(rt.state.books[0].shown_title(), "Dropped Book");
+        assert!(rt.state.current_book().is_some());
+        assert!(rt.state.notice.contains("Added Dropped Book"));
+
+        // Dropping the same EPUB again deduplicates cleanly.
+        rt.drop_files(vec![epub_path], Some((760.0, 400.0)));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.books.len(), 1);
+        assert!(rt.state.notice.contains("already in your library"));
+
+        // 3. Drop a Markdown file directly onto the "Shelf" folder in the sidebar.
+        let (sx, sy) = rt
+            .find("sidebar-folder-node:Shelf")
+            .expect("sidebar-folder-node:Shelf");
+        rt.drop_files(vec![md_path], Some((sx, sy)));
+        rt.frame(1.0 / 60.0);
+        let note = rt
+            .state
+            .notes
+            .iter()
+            .find(|n| n.title == "Field Notes")
+            .expect("dropped markdown note");
+        assert_eq!(note.folder, "Shelf");
+        assert!(ws_dir.join("Shelf").join("Field Notes.md").is_file());
+
+        // 4. Open that note and drop a PNG image onto the window -> attaches into attachments/ and appends.
+        let note_id = note.id;
+        rt.state.open_note(note_id);
+        rt.frame(1.0 / 60.0);
+        rt.drop_files(vec![png_path], Some((760.0, 400.0)));
+        rt.frame(1.0 / 60.0);
+        assert!(ws_dir.join("attachments").join("sketch.png").is_file());
+        assert!(
+            rt.state
+                .note(note_id)
+                .unwrap()
+                .body_edit
+                .text
+                .contains("![](attachments/sketch.png)")
+        );
+
+        // 5. Drop an external directory onto the window -> imports subfolder & nested note.
+        rt.drop_files(vec![bundle_dir], Some((760.0, 400.0)));
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.state
+                .notes
+                .iter()
+                .any(|n| n.title == "Packed" && n.folder.ends_with("ReadingPack"))
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
