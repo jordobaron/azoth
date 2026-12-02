@@ -6,7 +6,7 @@ pub mod home;
 pub mod sidebar;
 pub mod tabbar;
 
-use rune::{Color, Cx, El, Key, KeyEvent, Tx, col, el, row, text};
+use rune::{Color, Cx, El, Key, KeyEvent, Spring, Tx, col, el, row, text};
 
 use crate::data::{Tab, Workspace};
 use crate::icons;
@@ -71,6 +71,7 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .w_full()
         .h_full()
         .fill(p.bg_base)
+        .motion(Spring::NONE)
         .child(shell);
 
     if ws.recents_open || ws.new_menu_open {
