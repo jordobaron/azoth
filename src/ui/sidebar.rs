@@ -45,8 +45,10 @@ fn meta_badge(label: String) -> El {
         .color(p.ink_faint)
 }
 
-fn item_label(title: &str, folder: &str, searching: bool) -> El {
+fn item_label(title: &str, folder: &str, searching: bool, selected: bool) -> El {
     let p = theme::palette();
+    let title_weight = if selected { 500.0 } else { 400.0 };
+    let title_color = if selected { p.ink_strong } else { p.ink_muted };
     if searching && !folder.is_empty() {
         col()
             .grow(1.0)
@@ -55,8 +57,8 @@ fn item_label(title: &str, folder: &str, searching: bool) -> El {
             .gap(2.0)
             .child(
                 text(title)
-                    .font(sans(13.5, 400.0, 1.35))
-                    .color(p.ink_muted)
+                    .font(sans(13.5, title_weight, 1.35))
+                    .color(title_color)
                     .truncate(),
             )
             .child(
@@ -67,17 +69,19 @@ fn item_label(title: &str, folder: &str, searching: bool) -> El {
             )
     } else {
         text(title)
-            .font(sans(13.5, 400.0, 1.35))
-            .color(p.ink_muted)
+            .font(sans(13.5, title_weight, 1.35))
+            .color(title_color)
             .grow(1.0)
             .truncate()
     }
 }
 
-fn note_item(note: &Note, depth: usize, searching: bool) -> El {
+fn note_item(ws: &Workspace, note: &Note, depth: usize, searching: bool) -> El {
     let p = theme::palette();
+    let id = note.id;
+    let selected = ws.current_note() == Some(id);
     row()
-        .key(format!("sidebar-note:{}", note.id.0))
+        .key(format!("sidebar-note:{}", id.0))
         .w_full()
         .items_center()
         .gap(ROW_GAP)
@@ -89,14 +93,25 @@ fn note_item(note: &Note, depth: usize, searching: bool) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .label(note.title.clone())
-        .fill(Color::TRANSPARENT)
-        .hover_fill(p.thread_hover)
+        .fill(if selected {
+            p.thread_selected
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover_fill(if selected {
+            p.thread_selected_hover
+        } else {
+            p.thread_hover
+        })
         .press_fill(p.thread_selected)
-        // Clicking a note intentionally does nothing for now.
-        .on_press(|_: &mut Workspace| {})
+        .on_press(move |ws: &mut Workspace| ws.open_note(id))
         .child(el().w(CHEVRON_SIZE))
-        .child(icons::glyph(&icons::FILE, KIND_SIZE, p.ink_faint))
-        .child(item_label(&note.title, &note.folder, searching))
+        .child(icons::glyph(
+            &icons::FILE,
+            KIND_SIZE,
+            if selected { p.ink_subtle } else { p.ink_faint },
+        ))
+        .child(item_label(&note.title, &note.folder, searching, selected))
 }
 
 fn book_item(ws: &Workspace, book: &BookFile, depth: usize, searching: bool) -> El {
@@ -117,11 +132,11 @@ fn book_item(ws: &Workspace, book: &BookFile, depth: usize, searching: bool) -> 
         .fill(Color::TRANSPARENT)
         .hover_fill(p.thread_hover)
         .press_fill(p.thread_selected)
-        // Clicking a book intentionally does nothing for now.
+        // Clicking a book intentionally does nothing until the reader piece is migrated.
         .on_press(|_: &mut Workspace| {})
         .child(el().w(CHEVRON_SIZE))
         .child(covers::tree_cover(book))
-        .child(item_label(&book.title, &book.folder, searching));
+        .child(item_label(&book.title, &book.folder, searching, false));
 
     if book.data.reading() && ws.settings.show_progress {
         row_el = row_el.child(meta_badge(data::percent_text(book.data.progress)));
@@ -185,7 +200,7 @@ fn entry_item(ws: &Workspace, entry: Entry, depth: usize, searching: bool) -> El
     match entry {
         Entry::Note(id) => ws
             .note(id)
-            .map_or_else(el, |n| note_item(n, depth, searching)),
+            .map_or_else(el, |n| note_item(ws, n, depth, searching)),
         Entry::Book(id) => ws
             .book(id)
             .map_or_else(el, |b| book_item(ws, b, depth, searching)),
@@ -489,7 +504,7 @@ fn menu_item(
     ic: &'static rune::Icon,
     label: &str,
     detail: Option<&str>,
-    on_press: impl Fn(&mut Workspace) + 'static,
+    on_press: impl Fn(&mut Workspace, &mut rune::Tx) + 'static,
 ) -> El {
     let p = theme::palette();
     let mut text_col = col().grow(1.0).gap(2.0).child(
@@ -519,7 +534,7 @@ fn menu_item(
         .fill(Color::TRANSPARENT)
         .hover_fill(p.surface_active)
         .press_fill(p.surface_active)
-        .on_press(on_press)
+        .on_press_tx(on_press)
         .child(icons::glyph(ic, 15.0, p.ink_muted))
         .child(text_col)
 }
@@ -670,14 +685,23 @@ pub fn new_menu_popover() -> El {
             &icons::FILE_PLUS,
             "New note",
             None,
-            |ws| ws.close_popovers(),
+            |ws, tx| {
+                ws.close_popovers();
+                let folder = ws
+                    .current_note()
+                    .and_then(|id| ws.note(id))
+                    .map(|n| n.folder.clone())
+                    .unwrap_or_default();
+                ws.new_note("Untitled", &folder);
+                crate::ui::editor::apply_pending_focus(ws, tx);
+            },
         ))
         .child(menu_item(
             "new-menu-folder",
             &icons::FOLDER_PLUS,
             "New folder",
             None,
-            |ws| ws.close_popovers(),
+            |ws, _| ws.close_popovers(),
         ))
         .child(menu_divider())
         .child(menu_item(
@@ -685,6 +709,6 @@ pub fn new_menu_popover() -> El {
             &icons::BOOK,
             "Add books…",
             Some("EPUB"),
-            |ws| ws.close_popovers(),
+            |ws, _| ws.close_popovers(),
         ))
 }

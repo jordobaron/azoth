@@ -26,69 +26,52 @@ fn sample_workspace(hour: u32, last: Option<Tab>) -> Workspace {
     ws.fixed_hour = Some(hour);
 
     ws.notes = vec![
-        Note {
-            id: NoteId(0),
-            title: "On Illuminated Manuscripts".to_string(),
-            folder: "Essays".to_string(),
-            key: "Essays/On Illuminated Manuscripts".to_string(),
-            path: PathBuf::new(),
-            modified: SAMPLE_NOW - 2.0 * 3600.0,
-            created: SAMPLE_NOW - 10.0 * 86400.0,
-            excerpt: Some(
-                "# On Illuminated Manuscripts\n\nThe Limbourg brothers painted **February** with an economy of white snow and dark woodsmoke that still reads cleanly when reduced to halftone dots on dark vellum. Marginalia were never decoration; they were a reader's conversation across centuries."
-                    .to_string(),
-            ),
-        },
-        Note {
-            id: NoteId(1),
-            title: "Whiteness of the Whale".to_string(),
-            folder: "Reading".to_string(),
-            key: "Reading/Whiteness of the Whale".to_string(),
-            path: PathBuf::new(),
-            modified: SAMPLE_NOW - 5.0 * 3600.0,
-            created: SAMPLE_NOW - 3.0 * 86400.0,
-            excerpt: Some(
-                "Melville turns absence of colour into a catalogue of dread, piling up albatrosses, polar bears, and marble tombs until the blank page itself feels haunted."
-                    .to_string(),
-            ),
-        },
-        Note {
-            id: NoteId(2),
-            title: "Typography & Optical Size".to_string(),
-            folder: String::new(),
-            key: "Typography & Optical Size".to_string(),
-            path: PathBuf::new(),
-            modified: SAMPLE_NOW - 86400.0,
-            created: SAMPLE_NOW - 5.0 * 86400.0,
-            excerpt: Some(
-                "Variable fonts allow a single typeface to breathe at 30 px display sizes while tightening subtly for dense marginalia."
-                    .to_string(),
-            ),
-        },
-        Note {
-            id: NoteId(3),
-            title: "B-Trees and Cache Lines".to_string(),
-            folder: "Uni/Algorithms".to_string(),
-            key: "Uni/Algorithms/B-Trees and Cache Lines".to_string(),
-            path: PathBuf::new(),
-            modified: SAMPLE_NOW - 4.0 * 86400.0,
-            created: SAMPLE_NOW - 14.0 * 86400.0,
-            excerpt: Some(
-                "Branching factor should match the memory hierarchy rather than pointer-chasing binary nodes."
-                    .to_string(),
-            ),
-        },
-        Note {
-            id: NoteId(4),
-            title: "Commonplace Index".to_string(),
-            folder: String::new(),
-            key: "Commonplace Index".to_string(),
-            path: PathBuf::new(),
-            modified: SAMPLE_NOW - 10.0 * 86400.0,
-            created: SAMPLE_NOW - 20.0 * 86400.0,
-            excerpt: Some("Index of active notebooks and reading threads.".to_string()),
-        },
+        Note::new_loaded(
+            NoteId(0),
+            "On Illuminated Manuscripts".to_string(),
+            "Essays".to_string(),
+            "# Marginalia & Halftones\n\nThe Limbourg brothers painted **February** with an economy of white snow and dark woodsmoke that still reads cleanly when reduced to halftone dots on dark vellum. Marginalia were never decoration; they were a reader's conversation across centuries.\n\n## Craft & Materials\n\n- [x] Prepare vellum and oak-gall ink\n- [ ] Compare *Tres Riches Heures* with [[Whiteness of the Whale]]\n- [ ] Check ~~lead white~~ chalk ground notes in [Typography & Optical Size](../Typography%20%26%20Optical%20Size.md)\n\n> A margin is an invitation to answer the text, not merely an empty border.\n\nSee also <u>rubricated initials</u>, inline `halftone(luma)`, and [[Missing Note]].\n\n```rust\nfn dither(luma: f32, threshold: f32) -> bool {\n    // Classic ordered halftone dot\n    luma > threshold\n}\n```"
+                .to_string(),
+            SAMPLE_NOW - 2.0 * 3600.0,
+            SAMPLE_NOW - 10.0 * 86400.0,
+        ),
+        Note::new_loaded(
+            NoteId(1),
+            "Whiteness of the Whale".to_string(),
+            "Reading".to_string(),
+            "Melville turns absence of colour into a catalogue of dread, piling up albatrosses, polar bears, and marble tombs until the blank page itself feels haunted.\n\n## Passages\n\n> Is it that by its indefiniteness it shadows forth the heartless voids and immensities of the universe?\n\nLinked from [[On Illuminated Manuscripts]]."
+                .to_string(),
+            SAMPLE_NOW - 5.0 * 3600.0,
+            SAMPLE_NOW - 3.0 * 86400.0,
+        ),
+        Note::new_loaded(
+            NoteId(2),
+            "Typography & Optical Size".to_string(),
+            String::new(),
+            "Variable fonts allow a single typeface to breathe at 30 px display sizes while tightening subtly for dense marginalia."
+                .to_string(),
+            SAMPLE_NOW - 86400.0,
+            SAMPLE_NOW - 5.0 * 86400.0,
+        ),
+        Note::new_loaded(
+            NoteId(3),
+            "B-Trees and Cache Lines".to_string(),
+            "Uni/Algorithms".to_string(),
+            "Branching factor should match the memory hierarchy rather than pointer-chasing binary nodes."
+                .to_string(),
+            SAMPLE_NOW - 4.0 * 86400.0,
+            SAMPLE_NOW - 14.0 * 86400.0,
+        ),
+        Note::new_loaded(
+            NoteId(4),
+            "Commonplace Index".to_string(),
+            String::new(),
+            "Index of active notebooks and reading threads.".to_string(),
+            SAMPLE_NOW - 10.0 * 86400.0,
+            SAMPLE_NOW - 20.0 * 86400.0,
+        ),
     ];
+    ws.next_note_id = ws.notes.len();
 
     ws.books = vec![
         BookFile {
@@ -214,4 +197,42 @@ pub fn apply_no_folder(ws: &mut Workspace) {
 pub fn apply_recents_popover(ws: &mut Workspace) {
     *ws = sample_workspace(14, Some(Tab::Book(BookId(0))));
     ws.recents_open = true;
+}
+
+pub fn apply_editor(ws: &mut Workspace) {
+    *ws = sample_workspace(14, Some(Tab::Note(NoteId(0))));
+    ws.open_note(NoteId(0));
+}
+
+pub fn apply_editor_picker(ws: &mut Workspace) {
+    *ws = sample_workspace(14, Some(Tab::Note(NoteId(0))));
+    ws.open_note(NoteId(0));
+    if let Some(note) = ws.note_mut(NoteId(0)) {
+        let mut text = note.body_edit.text.clone();
+        text.push_str("\n\nSee also [](/");
+        let end = text.len();
+        note.body_edit.replace_text(text);
+        note.body_edit.set_caret(end);
+        note.body_edit.focused = true;
+    }
+    let notes = ws.suggest_notes("", NoteId(0), 8);
+    let slash = ws
+        .note(NoteId(0))
+        .map(|n| n.body_edit.text.len().saturating_sub(1));
+    ws.link_picker = super::LinkList {
+        slash,
+        query: String::new(),
+        notes,
+        chosen: 0,
+        closed: None,
+    };
+}
+
+pub fn apply_editor_error(ws: &mut Workspace) {
+    *ws = sample_workspace(14, Some(Tab::Note(NoteId(0))));
+    ws.open_note(NoteId(0));
+    if let Some(note) = ws.note_mut(NoteId(0)) {
+        note.error = "Permission denied while writing Essays/On Illuminated Manuscripts.md"
+            .to_string();
+    }
 }

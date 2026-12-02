@@ -188,6 +188,7 @@ fn writing_card(note: &Note, now: f64) -> El {
             .child(accent_label("Keep writing")),
     );
 
+    let id = note.id;
     row()
         .key("continue-card")
         .w_full()
@@ -205,8 +206,7 @@ fn writing_card(note: &Note, now: f64) -> El {
         .fill(p.surface_1)
         .border(1.0, p.line_raised)
         .hover_border(p.line_strong)
-        // Clicking intentionally does nothing for now.
-        .on_press(|_: &mut Workspace| {})
+        .on_press(move |ws: &mut Workspace| ws.open_note(id))
         .child(body)
 }
 
@@ -235,8 +235,9 @@ fn continue_section(ws: &Workspace, tab: Tab, now: f64) -> Option<El> {
 
 fn note_row(note: &Note, now: f64) -> El {
     let p = theme::palette();
+    let id = note.id;
     row()
-        .key(format!("recent-note:{}", note.id.0))
+        .key(format!("recent-note:{}", id.0))
         .w_full()
         .min_h(56.0)
         .items_center()
@@ -251,8 +252,7 @@ fn note_row(note: &Note, now: f64) -> El {
         .fill(Color::TRANSPARENT)
         .hover_fill(p.surface_3)
         .press_fill(p.surface_3)
-        // Clicking a recent note intentionally does nothing for now.
-        .on_press(|_: &mut Workspace| {})
+        .on_press(move |ws: &mut Workspace| ws.open_note(id))
         .child(
             row()
                 .w(24.0)
@@ -374,7 +374,15 @@ fn empty_home() -> El {
         .child(
             row()
                 .gap(8.0)
-                .child(page_button("empty-new-note", &icons::PLUS, "New note", |_, _| {}))
+                .child(page_button(
+                    "empty-new-note",
+                    &icons::PLUS,
+                    "New note",
+                    |ws, tx| {
+                        ws.new_note("Untitled", "");
+                        crate::ui::editor::apply_pending_focus(ws, tx);
+                    },
+                ))
                 .child(page_button("empty-add-books", &icons::BOOK, "Add books…", |_, _| {})),
         )
 }

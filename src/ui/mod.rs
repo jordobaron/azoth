@@ -1,13 +1,14 @@
 //! Top-level Azoth application view: sidebar, divider, tab bar, main page,
 //! and root-level popover overlays.
 
+pub mod editor;
 pub mod home;
 pub mod sidebar;
 pub mod tabbar;
 
 use rune::{Color, Cx, El, Key, KeyEvent, Tx, col, el, row, text};
 
-use crate::data::Workspace;
+use crate::data::{Tab, Workspace};
 use crate::icons;
 use crate::theme::{self, sans};
 
@@ -37,7 +38,10 @@ fn main_column(ws: &Workspace) -> El {
     let page = if ws.dir.is_empty() {
         no_folder_page()
     } else {
-        home::home_page(ws)
+        match ws.on_screen {
+            Tab::Note(id) => editor::note_page(ws, id),
+            Tab::Home(_) | Tab::Book(_) => home::home_page(ws),
+        }
     };
 
     col()
@@ -51,7 +55,7 @@ fn main_column(ws: &Workspace) -> El {
         .child(page)
 }
 
-pub fn view(ws: &Workspace, _cx: &mut Cx<Workspace>) -> El {
+pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
     let p = theme::palette();
 
     let mut shell = row().w_full().h_full().items_stretch();
@@ -84,35 +88,55 @@ pub fn view(ws: &Workspace, _cx: &mut Cx<Workspace>) -> El {
         }
     }
 
+    if let Some(picker) = editor::link_picker_popover(ws, cx) {
+        root = root.child(picker);
+    }
+
     root
 }
 
-pub fn on_key(ws: &mut Workspace, event: &KeyEvent, _tx: &mut Tx) -> bool {
+pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     let mods = event.mods;
-    match &event.key {
-        Key::Escape if ws.recents_open || ws.new_menu_open => {
-            ws.close_popovers();
-            true
-        }
-        Key::Tab if mods.ctrl && !mods.alt => {
-            ws.cycle_tab(if mods.shift { -1 } else { 1 });
-            true
-        }
-        Key::Text(s) if mods.primary() && !mods.alt => {
-            if s.eq_ignore_ascii_case("b") && mods.shift {
-                ws.sidebar_open = !ws.sidebar_open;
-                return true;
-            }
-            if s.eq_ignore_ascii_case("t") && !mods.shift {
-                ws.open_home_tab();
-                return true;
-            }
-            if s.eq_ignore_ascii_case("w") && !mods.shift {
-                ws.close_tab(ws.on_screen);
-                return true;
-            }
-            false
-        }
-        _ => false,
+    if matches!(event.key, Key::Escape)
+        && (ws.recents_open || ws.new_menu_open || !ws.link_picker.notes.is_empty())
+    {
+        ws.close_popovers();
+        return true;
     }
+    if matches!(event.key, Key::Tab) && mods.ctrl && !mods.alt {
+        ws.cycle_tab(if mods.shift { -1 } else { 1 });
+        return true;
+    }
+    if !mods.alt {
+        if event.is_command('b') && mods.shift {
+            ws.sidebar_open = !ws.sidebar_open;
+            return true;
+        }
+        if event.is_command('n') && !mods.shift {
+            let folder = ws
+                .current_note()
+                .and_then(|id| ws.note(id))
+                .map(|n| n.folder.clone())
+                .unwrap_or_default();
+            ws.new_note("Untitled", &folder);
+            editor::apply_pending_focus(ws, tx);
+            return true;
+        }
+        if event.is_command('l')
+            && !mods.shift
+            && let Some(id) = ws.current_note()
+        {
+            editor::insert_link(ws, id, tx);
+            return true;
+        }
+        if event.is_command('t') && !mods.shift {
+            ws.open_home_tab();
+            return true;
+        }
+        if event.is_command('w') && !mods.shift {
+            ws.close_tab(ws.on_screen);
+            return true;
+        }
+    }
+    false
 }

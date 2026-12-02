@@ -1,54 +1,85 @@
-//! Reads notes (`.md`), books (`.epub`), subfolders, and `.azoth/*.json`
-//! metadata from a notes folder on disk.
+//! Reads and writes notes (`.md`), books (`.epub`), subfolders, and `.azoth/*.json`
+//! metadata in a notes folder on disk.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rune::TextEdit;
 use serde::Deserialize;
 
-use super::{BookData, BookFile, BookId, Note, NoteId, Settings};
+use super::{BookData, BookFile, BookId, EditorWidth, Note, NoteId, Settings};
 
 const DATA_DIR: &str = ".azoth";
 const ATTACHMENTS_DIR: &str = "attachments";
+const NOTE_EXT: &str = ".md";
 const CREATED_MIN_MS: i64 = -62_135_596_800_000;
 const CREATED_MAX_MS: i64 = 253_402_300_799_999;
 const LATEST_TIME_SECS: f64 = 253_402_300_800.0;
+
+pub const MIN_FONT_SIZE: f32 = 14.0;
+pub const MAX_FONT_SIZE: f32 = 24.0;
+pub const MIN_LINE_HEIGHT: f32 = 1.0;
+pub const MAX_LINE_HEIGHT: f32 = 3.0;
 
 pub struct FolderListing {
     pub notes: Vec<Note>,
     pub books: Vec<BookFile>,
     pub folders: Vec<String>,
     pub settings: Settings,
+    pub created_ms: BTreeMap<String, i64>,
 }
 
-fn system_time_to_unix(t: SystemTime) -> f64 {
+pub fn system_time_to_unix(t: SystemTime) -> f64 {
     match t.duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -(e.duration().as_secs_f64()),
     }
 }
 
-fn file_times(path: &Path) -> (f64, f64) {
+pub fn unix_to_ms(secs: f64) -> i64 {
+    (secs * 1000.0).round() as i64
+}
+
+pub fn ms_to_unix(ms: i64) -> f64 {
+    ms as f64 / 1000.0
+}
+
+fn file_times(path: &Path) -> (f64, Option<SystemTime>, f64) {
     let Ok(meta) = fs::metadata(path) else {
-        return (0.0, 0.0);
+        return (0.0, None, 0.0);
     };
-    let modified = meta.modified().map(system_time_to_unix).unwrap_or(0.0);
+    let mod_time = meta.modified().ok();
+    let modified = mod_time.map(system_time_to_unix).unwrap_or(0.0);
     let created = meta
         .created()
         .map(system_time_to_unix)
         .map(|b| if b < modified { b } else { modified })
         .unwrap_or(modified);
-    (modified, created)
+    (modified, mod_time, created)
 }
 
 fn is_hidden(name: &str, folder: &str) -> bool {
     name.starts_with('.') || (folder.is_empty() && name.eq_ignore_ascii_case(ATTACHMENTS_DIR))
 }
 
+pub fn is_hidden_folder(folder: &str) -> bool {
+    if folder.is_empty() {
+        return false;
+    }
+    let mut parent = String::new();
+    for name in folder.split('/') {
+        if is_hidden(&name.to_lowercase(), &parent) {
+            return true;
+        }
+        parent = join_folder(&parent, name);
+    }
+    false
+}
+
 fn is_note_file(name: &str) -> bool {
-    name.len() > 3 && name[name.len() - 3..].eq_ignore_ascii_case(".md")
+    name.len() > 3 && name[name.len() - 3..].eq_ignore_ascii_case(NOTE_EXT)
 }
 
 fn is_book_file(name: &str) -> bool {
@@ -60,6 +91,175 @@ pub fn join_folder(parent: &str, name: &str) -> String {
         name.to_string()
     } else {
         format!("{parent}/{name}")
+    }
+}
+
+pub fn file_title(title: &str) -> String {
+    let mut out = String::with_capacity(title.len());
+    for ch in title.trim().chars() {
+        if matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+            out.push('-');
+        } else {
+            out.push(ch);
+        }
+    }
+    let trimmed = out.trim_start_matches('.');
+    if trimmed.is_empty() {
+        "Untitled".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn has_title(notes: &[Note], title: &str, folder: &str, id: NoteId) -> bool {
+    let wanted = title.to_lowercase();
+    notes
+        .iter()
+        .any(|n| n.id != id && n.folder == folder && n.title.to_lowercase() == wanted)
+}
+
+pub fn unique_title(notes: &[Note], title: &str, id: NoteId, folder: &str) -> String {
+    let mut candidate = title.to_string();
+    let mut n = 2usize;
+    while has_title(notes, &candidate, folder, id) {
+        candidate = format!("{title} {n}");
+        n += 1;
+    }
+    candidate
+}
+
+pub fn note_file(note: &Note, title: &str) -> String {
+    let ext = note
+        .path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!(".{e}"))
+        .unwrap_or_else(|| NOTE_EXT.to_string());
+    format!("{title}{ext}")
+}
+
+pub fn note_disk_path(root: &Path, folder: &str, file_name: &str) -> PathBuf {
+    if folder.is_empty() {
+        root.join(file_name)
+    } else {
+        root.join(folder).join(file_name)
+    }
+}
+
+pub fn temp_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| format!(".{}.tmp", n.to_string_lossy()))
+        .unwrap_or_else(|| ".azoth.tmp".to_string());
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(name),
+        _ => PathBuf::from(name),
+    }
+}
+
+fn write_atomic(path: &Path, contents: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let tmp = temp_path(path);
+    fs::write(&tmp, contents).map_err(|e| e.to_string())?;
+    if let Err(err) = fs::rename(&tmp, path) {
+        // On Windows `fs::rename` can fail if target exists on some filesystems;
+        // fallback cleanly by removing target after temp is synced.
+        if path.exists() {
+            let _ = fs::remove_file(path);
+            fs::rename(&tmp, path).map_err(|_| err.to_string())?;
+        } else {
+            return Err(err.to_string());
+        }
+    }
+    Ok(())
+}
+
+pub fn load_note(note: &mut Note) -> Result<(), String> {
+    let meta = fs::metadata(&note.path).map_err(|e| e.to_string())?;
+    let mod_time = meta.modified().ok();
+    let raw = fs::read_to_string(&note.path).map_err(|e| e.to_string())?;
+    let body = raw.trim_end().to_string();
+    note.modified_time = mod_time;
+    note.modified = mod_time.map(system_time_to_unix).unwrap_or(note.modified);
+    note.body_edit.replace_text(body);
+    note.body_edit.set_caret(0);
+    note.title_edit.replace_text(note.title.clone());
+    note.excerpt = None;
+    note.loaded = true;
+    note.error.clear();
+    Ok(())
+}
+
+pub fn unload_note(note: &mut Note) {
+    if note.dirty || note.path.as_os_str().is_empty() {
+        return;
+    }
+    note.body_edit = TextEdit::default();
+    note.loaded = false;
+}
+
+pub fn changed_outside(note: &Note) -> bool {
+    if note.path.as_os_str().is_empty() || !note.path.exists() {
+        return false;
+    }
+    let Ok(meta) = fs::metadata(&note.path) else {
+        return false;
+    };
+    let Ok(on_disk) = meta.modified() else {
+        return false;
+    };
+    match note.modified_time {
+        Some(recorded) => on_disk != recorded,
+        None => (system_time_to_unix(on_disk) - note.modified).abs() > 0.001,
+    }
+}
+
+fn write_note_body(note: &mut Note, path: PathBuf) -> Result<(), String> {
+    let mut out = note.body_edit.text.trim_end().to_string();
+    out.push('\n');
+    write_atomic(&path, &out)?;
+    let mod_time = fs::metadata(&path).and_then(|m| m.modified()).ok();
+    note.path = path;
+    note.key = join_folder(&note.folder, &note.title);
+    note.modified_time = mod_time;
+    if let Some(t) = mod_time {
+        note.modified = system_time_to_unix(t);
+    }
+    note.dirty = false;
+    Ok(())
+}
+
+pub fn save_note(note: &mut Note, dir: &Path) -> Result<(), String> {
+    let file_name = note_file(note, &note.title);
+    let target = note_disk_path(dir, &note.folder, &file_name);
+    if !note.path.as_os_str().is_empty() && note.path != target && note.path.exists() {
+        if let Some(parent) = target.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        fs::rename(&note.path, &target).map_err(|e| e.to_string())?;
+    }
+    write_note_body(note, target)
+}
+
+pub fn save_note_text(note: &mut Note) -> Result<(), String> {
+    let path = note.path.clone();
+    write_note_body(note, path)
+}
+
+pub fn write_created(dir: &Path, created: &BTreeMap<String, i64>) {
+    let path = dir.join(DATA_DIR).join("notes.json");
+    let mut map = serde_json::Map::new();
+    for (k, &v) in created {
+        map.insert(k.clone(), serde_json::Value::from(v));
+    }
+    let doc = serde_json::json!({ "created": map });
+    if let Ok(mut json) = serde_json::to_string_pretty(&doc) {
+        json.push('\n');
+        let _ = write_atomic(&path, &json);
     }
 }
 
@@ -97,22 +297,22 @@ fn walk_dir(
             if is_note_file(&name) {
                 let title = name[..name.len() - 3].to_string();
                 let key = join_folder(folder, &title);
-                let (modified, created) = file_times(&path);
+                let (modified, modified_time, created) = file_times(&path);
                 let id = NoteId(notes.len());
-                notes.push(Note {
+                notes.push(Note::new_unloaded(
                     id,
                     title,
-                    folder: folder.to_string(),
+                    folder.to_string(),
                     key,
                     path,
                     modified,
+                    modified_time,
                     created,
-                    excerpt: None,
-                });
+                ));
             } else if is_book_file(&name) {
                 let title = name[..name.len() - 5].to_string();
                 let key = join_folder(folder, &name);
-                let (_, created) = file_times(&path);
+                let (_, _, created) = file_times(&path);
                 let id = BookId(books.len());
                 books.push(BookFile {
                     id,
@@ -134,20 +334,20 @@ struct NotesJson {
     created: HashMap<String, serde_json::Value>,
 }
 
-fn read_created(root: &Path) -> HashMap<String, f64> {
+fn read_created(root: &Path) -> BTreeMap<String, i64> {
     let path = root.join(DATA_DIR).join("notes.json");
     let Ok(text) = fs::read_to_string(path) else {
-        return HashMap::new();
+        return BTreeMap::new();
     };
     let Ok(parsed) = serde_json::from_str::<NotesJson>(&text) else {
-        return HashMap::new();
+        return BTreeMap::new();
     };
-    let mut out = HashMap::new();
+    let mut out = BTreeMap::new();
     for (k, v) in parsed.created {
         if let Some(ms) = v.as_i64()
             && (CREATED_MIN_MS..=CREATED_MAX_MS).contains(&ms)
         {
-            out.insert(k, ms as f64 / 1000.0);
+            out.insert(k, ms);
         }
     }
     out
@@ -156,6 +356,11 @@ fn read_created(root: &Path) -> HashMap<String, f64> {
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct RawSettings {
+    font_size: Option<f32>,
+    line_height: Option<f32>,
+    typeface: Option<String>,
+    show_title: Option<bool>,
+    width: Option<String>,
     show_progress: Option<bool>,
     show_counts: Option<bool>,
 }
@@ -167,6 +372,31 @@ fn read_settings(root: &Path) -> Settings {
         return settings;
     };
     if let Ok(raw) = serde_json::from_str::<RawSettings>(&text) {
+        if let Some(v) = raw.font_size
+            && v.is_finite()
+            && (MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&v)
+        {
+            settings.font_size = v;
+        }
+        if let Some(v) = raw.line_height
+            && v.is_finite()
+            && (MIN_LINE_HEIGHT..=MAX_LINE_HEIGHT).contains(&v)
+        {
+            settings.line_height = v;
+        }
+        if let Some(v) = raw.typeface {
+            settings.typeface = v;
+        }
+        if let Some(v) = raw.show_title {
+            settings.show_title = v;
+        }
+        if let Some(w) = raw.width {
+            settings.width = match w.as_str() {
+                "Wide" => EditorWidth::Wide,
+                "Full" => EditorWidth::Full,
+                _ => EditorWidth::Normal,
+            };
+        }
         if let Some(v) = raw.show_progress {
             settings.show_progress = v;
         }
@@ -264,10 +494,10 @@ pub fn read_folder(root: &Path) -> FolderListing {
     let mut folders = Vec::new();
     walk_dir(root, "", &mut notes, &mut books, &mut folders);
 
-    let created_map = read_created(root);
+    let created_ms = read_created(root);
     for note in &mut notes {
-        if let Some(&ts) = created_map.get(&note.key) {
-            note.created = ts;
+        if let Some(&ms) = created_ms.get(&note.key) {
+            note.created = ms_to_unix(ms);
         }
     }
 
@@ -292,11 +522,12 @@ pub fn read_folder(root: &Path) -> FolderListing {
         books,
         folders,
         settings,
+        created_ms,
     }
 }
 
 /// Reads a note's text from disk when needed for the Home Continue card excerpt.
-pub fn read_note_text(path: &PathBuf) -> String {
+pub fn read_note_text(path: &Path) -> String {
     if path.as_os_str().is_empty() {
         return String::new();
     }

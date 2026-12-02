@@ -146,6 +146,46 @@ impl StateDb {
             last: parse_saved_tab(&last_kind, &last_note),
         })
     }
+
+    pub fn save_tabs(&self, path: &str, tabs: &SavedTabs) {
+        let Some(conn) = &self.conn else {
+            return;
+        };
+        let existing: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM recent_folder WHERE path = ?1",
+                params![path],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap_or(None);
+        let Some(folder_id) = existing else {
+            return;
+        };
+        let Ok(tx) = conn.unchecked_transaction() else {
+            return;
+        };
+        let _ = tx.execute("DELETE FROM open_tab WHERE folder_id = ?1", params![folder_id]);
+        for (pos, tab) in tabs.tabs.iter().enumerate() {
+            let _ = tx.execute(
+                "INSERT INTO open_tab (folder_id, note, kind, position) VALUES (?1, ?2, ?3, ?4)",
+                params![folder_id, tab.key, tab.kind.as_str(), pos as i64],
+            );
+        }
+        let _ = tx.execute(
+            "UPDATE recent_folder
+             SET current_note = ?1, current_kind = ?2, last_note = ?3, last_kind = ?4
+             WHERE id = ?5",
+            params![
+                tabs.current.key,
+                tabs.current.kind.as_str(),
+                tabs.last.key,
+                tabs.last.kind.as_str(),
+                folder_id,
+            ],
+        );
+        let _ = tx.commit();
+    }
 }
 
 fn parse_saved_tab(kind: &str, key: &str) -> SavedTab {
