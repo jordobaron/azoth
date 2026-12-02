@@ -1,10 +1,13 @@
 //! Embedded artwork for the sidebar (halftoned February plates from the
 //! Très Riches Heures) and the Home page (morning, day, and evening).
 
+use std::collections::HashMap;
 use std::f64::consts::PI;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
-use rune::Pixels;
+use rune::{ImageCache, Pixels};
+
+use crate::theme::{BOTTOM_ART_HEIGHT, SIDEBAR_WIDTH, TOP_ART_HEIGHT};
 
 const TOP_ART_BYTES: &[u8] = include_bytes!("../assets/limbourg-february-top.jpg");
 const BOTTOM_ART_BYTES: &[u8] = include_bytes!("../assets/limbourg-february-bottom.jpg");
@@ -83,14 +86,30 @@ impl TimeOfDay {
     }
 }
 
-pub fn top_sidebar_art() -> &'static Pixels {
-    static ART: OnceLock<Pixels> = OnceLock::new();
-    ART.get_or_init(|| decode_halftone(TOP_ART_BYTES, TOP_ART_HALFTONE))
+pub fn top_sidebar_art(scale: f32) -> Pixels {
+    static CHAIN: OnceLock<MipChain> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<u32, Pixels>>> = OnceLock::new();
+    let chain = CHAIN.get_or_init(|| decode_halftone_chain(TOP_ART_BYTES, TOP_ART_HALFTONE));
+    sampled_for_box(
+        chain,
+        CACHE.get_or_init(Default::default),
+        SIDEBAR_WIDTH - 1.0,
+        TOP_ART_HEIGHT,
+        scale,
+    )
 }
 
-pub fn bottom_sidebar_art() -> &'static Pixels {
-    static ART: OnceLock<Pixels> = OnceLock::new();
-    ART.get_or_init(|| decode_halftone(BOTTOM_ART_BYTES, BOTTOM_ART_HALFTONE))
+pub fn bottom_sidebar_art(scale: f32) -> Pixels {
+    static CHAIN: OnceLock<MipChain> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<u32, Pixels>>> = OnceLock::new();
+    let chain = CHAIN.get_or_init(|| decode_halftone_chain(BOTTOM_ART_BYTES, BOTTOM_ART_HALFTONE));
+    sampled_for_box(
+        chain,
+        CACHE.get_or_init(Default::default),
+        SIDEBAR_WIDTH - 1.0,
+        BOTTOM_ART_HEIGHT,
+        scale,
+    )
 }
 
 pub fn morning_art() -> &'static Pixels {
@@ -193,28 +212,206 @@ fn render_checkbox(checked: bool) -> Pixels {
         }
     }
 
-    let pixels = Pixels::new();
-    pixels.set(w as u32, h as u32, rgba);
-    pixels
+    mipmapped_pixels(w as u32, h as u32, rgba)
+}
+
+fn image_cache() -> &'static ImageCache {
+    static CACHE: OnceLock<ImageCache> = OnceLock::new();
+    CACHE.get_or_init(|| ImageCache::new(Arc::new(|| {})))
+}
+
+fn mipmapped_pixels(width: u32, height: u32, rgba: Vec<u8>) -> Pixels {
+    let img = image_cache().rgba(width, height, rgba);
+    let _ = img.wait();
+    img.pixels().clone()
 }
 
 fn decode_plain(bytes: &[u8]) -> Pixels {
-    let pixels = Pixels::new();
     if let Ok(img) = image::load_from_memory(bytes) {
         let rgba = img.to_rgba8();
         let (w, h) = rgba.dimensions();
-        pixels.set(w, h, rgba.into_raw());
+        return mipmapped_pixels(w, h, rgba.into_raw());
     }
-    pixels
+    Pixels::new()
 }
 
-fn decode_halftone(bytes: &[u8], settings: Halftone) -> Pixels {
-    let pixels = Pixels::new();
-    if let Ok(img) = image::load_from_memory(bytes) {
-        let rgba = img.to_rgba8();
-        let (w, h) = rgba.dimensions();
-        let dotted = halftoned(w as usize, h as usize, rgba.as_raw(), settings);
-        pixels.set(w, h, dotted);
+struct LinearMip {
+    width: usize,
+    height: usize,
+    /// Linear-premultiplied RGBA (`[r*a, g*a, b*a, a]`).
+    data: Vec<[f32; 4]>,
+}
+
+struct MipChain {
+    mips: Vec<LinearMip>,
+}
+
+fn decode_halftone_chain(bytes: &[u8], settings: Halftone) -> MipChain {
+    let Ok(img) = image::load_from_memory(bytes) else {
+        return MipChain { mips: Vec::new() };
+    };
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let dotted = halftoned(w as usize, h as usize, rgba.as_raw(), settings);
+    build_mip_chain(w as usize, h as usize, &dotted)
+}
+
+fn srgb_to_linear(v: u8) -> f32 {
+    let c = v as f32 / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn linear_to_srgb(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+fn build_mip_chain(width: usize, height: usize, rgba: &[u8]) -> MipChain {
+    let mut level0 = Vec::with_capacity(width * height);
+    for px in rgba.as_chunks::<4>().0 {
+        let a = px[3] as f32 / 255.0;
+        level0.push([
+            srgb_to_linear(px[0]) * a,
+            srgb_to_linear(px[1]) * a,
+            srgb_to_linear(px[2]) * a,
+            a,
+        ]);
+    }
+    let mut mips = vec![LinearMip {
+        width,
+        height,
+        data: level0,
+    }];
+    while let Some(prev) = mips.last()
+        && (prev.width > 1 || prev.height > 1)
+    {
+        let nw = (prev.width / 2).max(1);
+        let nh = (prev.height / 2).max(1);
+        let mut next = Vec::with_capacity(nw * nh);
+        for y in 0..nh {
+            let y0 = (y * 2).min(prev.height - 1);
+            let y1 = (y * 2 + 1).min(prev.height - 1);
+            for x in 0..nw {
+                let x0 = (x * 2).min(prev.width - 1);
+                let x1 = (x * 2 + 1).min(prev.width - 1);
+                let p00 = prev.data[y0 * prev.width + x0];
+                let p10 = prev.data[y0 * prev.width + x1];
+                let p01 = prev.data[y1 * prev.width + x0];
+                let p11 = prev.data[y1 * prev.width + x1];
+                next.push([
+                    (p00[0] + p10[0] + p01[0] + p11[0]) * 0.25,
+                    (p00[1] + p10[1] + p01[1] + p11[1]) * 0.25,
+                    (p00[2] + p10[2] + p01[2] + p11[2]) * 0.25,
+                    (p00[3] + p10[3] + p01[3] + p11[3]) * 0.25,
+                ]);
+            }
+        }
+        mips.push(LinearMip {
+            width: nw,
+            height: nh,
+            data: next,
+        });
+    }
+    MipChain { mips }
+}
+
+fn sample_bilinear(mip: &LinearMip, u: f32, v: f32) -> [f32; 4] {
+    let fx = (u * mip.width as f32 - 0.5).clamp(0.0, (mip.width - 1) as f32);
+    let fy = (v * mip.height as f32 - 0.5).clamp(0.0, (mip.height - 1) as f32);
+    let x0 = fx.floor() as usize;
+    let y0 = fy.floor() as usize;
+    let x1 = (x0 + 1).min(mip.width - 1);
+    let y1 = (y0 + 1).min(mip.height - 1);
+    let tx = fx - x0 as f32;
+    let ty = fy - y0 as f32;
+    let p00 = mip.data[y0 * mip.width + x0];
+    let p10 = mip.data[y0 * mip.width + x1];
+    let p01 = mip.data[y1 * mip.width + x0];
+    let p11 = mip.data[y1 * mip.width + x1];
+    let mut out = [0.0_f32; 4];
+    for c in 0..4 {
+        let top = p00[c] + (p10[c] - p00[c]) * tx;
+        let bot = p01[c] + (p11[c] - p01[c]) * tx;
+        out[c] = top + (bot - top) * ty;
+    }
+    out
+}
+
+/// Samples a halftoned mip chain with GPU-equivalent trilinear filtering at the
+/// exact physical resolution the sidebar cover-fit rect will draw at for `scale`.
+fn sampled_for_box(
+    chain: &MipChain,
+    cache: &Mutex<HashMap<u32, Pixels>>,
+    box_w: f32,
+    box_h: f32,
+    scale: f32,
+) -> Pixels {
+    let Some(base) = chain.mips.first() else {
+        return Pixels::new();
+    };
+    let clamped_scale = if scale.is_finite() && scale > 0.0 {
+        scale.clamp(0.5, 4.0)
+    } else {
+        1.0
+    };
+    let key = (clamped_scale * 100.0).round() as u32;
+    if let Ok(guard) = cache.lock()
+        && let Some(px) = guard.get(&key)
+    {
+        return px.clone();
+    }
+
+    let phys_w = box_w * clamped_scale;
+    let phys_h = box_h * clamped_scale;
+    let fit = (phys_w / base.width as f32).max(phys_h / base.height as f32);
+    let dst_w = (base.width as f32 * fit).round().max(1.0) as usize;
+    let dst_h = (base.height as f32 * fit).round().max(1.0) as usize;
+
+    let lod = (1.0 / fit).max(1.0).log2();
+    let lo = (lod.floor() as usize).min(chain.mips.len() - 1);
+    let hi = (lo + 1).min(chain.mips.len() - 1);
+    let frac = lod - lo as f32;
+
+    let mut rgba = vec![0u8; dst_w * dst_h * 4];
+    for y in 0..dst_h {
+        let v = (y as f32 + 0.5) / dst_h as f32;
+        for x in 0..dst_w {
+            let u = (x as f32 + 0.5) / dst_w as f32;
+            let s0 = sample_bilinear(&chain.mips[lo], u, v);
+            let s = if hi == lo || frac <= 0.0 {
+                s0
+            } else {
+                let s1 = sample_bilinear(&chain.mips[hi], u, v);
+                [
+                    s0[0] + (s1[0] - s0[0]) * frac,
+                    s0[1] + (s1[1] - s0[1]) * frac,
+                    s0[2] + (s1[2] - s0[2]) * frac,
+                    s0[3] + (s1[3] - s0[3]) * frac,
+                ]
+            };
+            let di = (y * dst_w + x) * 4;
+            if s[3] > 0.0 {
+                let inv_a = 1.0 / s[3];
+                rgba[di] = linear_to_srgb(s[0] * inv_a);
+                rgba[di + 1] = linear_to_srgb(s[1] * inv_a);
+                rgba[di + 2] = linear_to_srgb(s[2] * inv_a);
+                rgba[di + 3] = (s[3].clamp(0.0, 1.0) * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+
+    let pixels = mipmapped_pixels(dst_w as u32, dst_h as u32, rgba);
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, pixels.clone());
     }
     pixels
 }
@@ -346,4 +543,38 @@ pub fn halftoned(width: usize, height: usize, src: &[u8], settings: Halftone) ->
         }
     }
     dst
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trilinear_sidebar_art_matches_display_scale() {
+        assert_eq!(top_sidebar_art(1.0).size(), (310, 80));
+        assert_eq!(top_sidebar_art(2.0).size(), (619, 160));
+        assert_eq!(bottom_sidebar_art(1.0).size(), (300, 160));
+        assert_eq!(bottom_sidebar_art(2.0).size(), (600, 320));
+    }
+
+    #[test]
+    fn trilinear_mip_chain_preserves_mean_and_softens_peaks() {
+        let (w, h) = (96, 32);
+        let uniform_bright = vec![230u8; w * h * 4];
+        let dotted = halftoned(w, h, &uniform_bright, TOP_ART_HALFTONE);
+        let chain = build_mip_chain(w, h, &dotted);
+        assert!(chain.mips.len() >= 3);
+
+        let mean_alpha = |mip: &LinearMip| -> f32 {
+            mip.data.iter().map(|p| p[3]).sum::<f32>() / mip.data.len() as f32
+        };
+        let max_alpha = |mip: &LinearMip| -> f32 {
+            mip.data.iter().map(|p| p[3]).fold(0.0_f32, f32::max)
+        };
+
+        let m0 = &chain.mips[0];
+        let m2 = &chain.mips[2];
+        assert!((mean_alpha(m0) - mean_alpha(m2)).abs() < 0.02);
+        assert!(max_alpha(m2) < max_alpha(m0) * 0.75);
+    }
 }

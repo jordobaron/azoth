@@ -702,9 +702,11 @@ fn footer(ws: &Workspace) -> El {
         .child(settings_btn)
 }
 
-fn background_art() -> El {
+fn background_art(scale: f32) -> El {
     let p = theme::palette();
     let clear = p.bg_sunken.alpha(0.0);
+    let top_art = art::top_sidebar_art(scale);
+    let bottom_art = art::bottom_sidebar_art(scale);
 
     let top = el()
         .w_full()
@@ -712,7 +714,7 @@ fn background_art() -> El {
         .child(
             el().w_full()
                 .h_full()
-                .pixels_fit(art::top_sidebar_art(), SurfaceFit::Fill)
+                .pixels_fit(&top_art, SurfaceFit::Fill)
                 .surface_anchor(Align::Center, Align::Start)
                 .opacity(SIDEBAR_ART_OPACITY),
         )
@@ -727,7 +729,7 @@ fn background_art() -> El {
         .child(
             el().w_full()
                 .h_full()
-                .pixels_fit(art::bottom_sidebar_art(), SurfaceFit::Fill)
+                .pixels_fit(&bottom_art, SurfaceFit::Fill)
                 .surface_anchor(Align::Center, Align::End)
                 .opacity(SIDEBAR_ART_OPACITY),
         )
@@ -816,7 +818,7 @@ pub fn sidebar(ws: &Workspace, cx: &Cx<Workspace>) -> El {
         .w(SIDEBAR_WIDTH - 1.0)
         .h_full()
         .fill(p.bg_sunken)
-        .child(background_art())
+        .child(background_art(cx.env().scale))
         .child(foreground)
 }
 
