@@ -1718,6 +1718,9 @@ impl Workspace {
                 section: sel.section,
                 offset: sel.first,
             };
+            // Anchor reading position to the new highlight so any reflow when
+            // opening the Notes panel lands on the page holding the highlight.
+            reader.position = pos;
             let chapter = reader.title_at(pos);
             let page = reader.known_page_of(pos);
             let section_order: HashMap<String, usize> = reader
@@ -1732,6 +1735,8 @@ impl Workspace {
         let (sec_href, first, stop, words, chapter, page, section_order) = info;
         let now = self.now_unix();
         let data_to_write = if let Some(book) = self.book_mut(id) {
+            book.data.section = sec_href.clone();
+            book.data.offset = first;
             book.data.highlights.push(Highlight {
                 section: sec_href,
                 first,
@@ -3125,19 +3130,13 @@ pub fn chapter_line(chapter: &str) -> String {
     }
 }
 
-/// `"Ch. 1 · pg. 12"` for highlight cards in the Notes panel.
-pub fn highlight_place_label(chapter: &str, page: usize) -> String {
+/// Chapter label (`"Ch. 1"` or chapter title) for highlight cards in the Notes panel.
+pub fn highlight_place_label(chapter: &str) -> String {
     let (num, _) = numbered(chapter);
-    let head = if !num.is_empty() {
+    if !num.is_empty() {
         format!("Ch. {num}")
     } else {
         chapter.trim().to_string()
-    };
-    match (head.is_empty(), page > 0) {
-        (false, true) => format!("{head} · pg. {page}"),
-        (false, false) => head,
-        (true, true) => format!("pg. {page}"),
-        (true, false) => String::new(),
     }
 }
 

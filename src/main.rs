@@ -1014,4 +1014,177 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn reader_highlight_reflow_keeps_highlight_on_screen_and_hides_pg() {
+        assert_eq!(data::highlight_place_label("1. Overview"), "Ch. 1");
+        assert_eq!(data::highlight_place_label("Preface"), "Preface");
+        assert_eq!(data::highlight_place_label(""), "");
+
+        let dir = std::env::temp_dir().join(format!(
+            "azoth-reflow-hl-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let container = r#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#;
+        let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Reflow Test</dc:title>
+    <dc:creator>Test Author</dc:creator>
+  </metadata>
+  <manifest>
+    <item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="c1"/></spine>
+</package>"#;
+
+        let mut body = String::from("<h1>1. Reflow Chapter</h1>");
+        for i in 1..=28 {
+            body.push_str(&format!(
+                "<p>Paragraph {i:02} alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega.</p>"
+            ));
+        }
+        let ch1 = format!(r#"<html xmlns="http://www.w3.org/1999/xhtml"><body>{body}</body></html>"#);
+        let epub = book::zip::build_test_zip(&[
+            ("META-INF/container.xml", container.as_bytes()),
+            ("OEBPS/content.opf", opf.as_bytes()),
+            ("OEBPS/ch1.xhtml", ch1.as_bytes()),
+        ]);
+        std::fs::write(dir.join("Reflow.epub"), &epub).unwrap();
+
+        let rect_of = |rt: &Runtime<Workspace>, key: &str| -> Option<[f32; 4]> {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .map(|e| e.rect)
+        };
+
+        let highlight_is_visible = |rt: &Runtime<Workspace>, book_id: data::BookId, first: usize, stop: usize| -> bool {
+            let mut reader = rt.state.readers.get(&book_id).unwrap().borrow_mut();
+            let sec = reader.position.section;
+            let flow = reader.ensure_flow(sec).clone();
+            let shown = reader.shown_page_indices();
+            shown.into_iter().any(|pi| {
+                reader.page(sec, pi).is_some_and(|page| {
+                    page.slices.iter().any(|slice| {
+                        flow.blocks.get(slice.block_idx).is_some_and(|b| {
+                            let gs = b.byte_start + slice.text_start;
+                            let ge = b.byte_start + slice.text_end;
+                            first.max(gs) < stop.min(ge)
+                        })
+                    })
+                })
+            })
+        };
+
+        // Case 1: Small window with sidebar hidden; opening Notes panel narrows page width and reflows.
+        {
+            let mut ws = Workspace::empty(data::state::StateDb::memory());
+            ws.open_folder(&dir.to_string_lossy());
+            ws.sidebar_open = false;
+            let book_id = ws.find_book_key("Reflow.epub").expect("Reflow.epub");
+            ws.open_book(book_id);
+
+            let mut rt = Runtime::new(ws, ui::view, (960.0, 720.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            let width_before = rt.state.readers.get(&book_id).unwrap().borrow().page_w;
+
+            // Select text in the last slice on page 0.
+            let last_key = {
+                let mut reader = rt.state.readers.get(&book_id).unwrap().borrow_mut();
+                let flow = reader.ensure_flow(0).clone();
+                let page0 = reader.page(0, 0).expect("page 0").clone();
+                let last = page0.slices.last().expect("last slice");
+                let b = &flow.blocks[last.block_idx];
+                format!("bk:0:{}", b.byte_start + last.text_start)
+            };
+            let r = rect_of(&rt, &last_key).expect("last slice rect");
+            rt.pointer_down(r[0] + 18.0, r[1] + 10.0);
+            rt.pointer_move(r[0] + 110.0, r[1] + 10.0);
+            rt.pointer_up(r[0] + 110.0, r[1] + 10.0);
+            rt.frame(1.0 / 60.0);
+            rt.frame(1.0 / 60.0);
+
+            let (hx, hy) = rt.find("selection-highlight-btn").expect("highlight btn");
+            rt.pointer_down(hx, hy);
+            rt.pointer_up(hx, hy);
+            rt.frame(1.0 / 60.0);
+            rt.frame(1.0 / 60.0);
+
+            let width_after = rt.state.readers.get(&book_id).unwrap().borrow().page_w;
+            assert!(
+                width_after < width_before,
+                "opening Notes panel in small window should reflow narrower: before={width_before} after={width_after}"
+            );
+            assert_eq!(rt.state.reader_panel, data::ReaderPanel::Notes);
+            let hl = &rt.state.book(book_id).unwrap().data.highlights[0];
+            assert!(
+                highlight_is_visible(&rt, book_id, hl.first, hl.stop),
+                "highlight [{}, {}) must remain visible on screen after reflow",
+                hl.first,
+                hl.stop
+            );
+            let has_pg_text = rt.elements().into_iter().any(|e| {
+                e.text.as_deref().is_some_and(|t| t.contains("pg."))
+            });
+            assert!(!has_pg_text, "highlight card must not display 'pg.'");
+        }
+
+        // Case 2: 2-page spread collapses to 1-page when Notes panel opens after highlighting right page.
+        {
+            let mut ws = Workspace::empty(data::state::StateDb::memory());
+            ws.open_folder(&dir.to_string_lossy());
+            ws.sidebar_open = false;
+            let book_id = ws.find_book_key("Reflow.epub").expect("Reflow.epub");
+            ws.open_book(book_id);
+
+            let mut rt = Runtime::new(ws, ui::view, (1680.0, 820.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            assert_eq!(rt.state.readers.get(&book_id).unwrap().borrow().spread, 2);
+
+            let right_key = {
+                let mut reader = rt.state.readers.get(&book_id).unwrap().borrow_mut();
+                let flow = reader.ensure_flow(0).clone();
+                let page1 = reader.page(0, 1).expect("right page").clone();
+                let mid = &page1.slices[page1.slices.len() / 2];
+                let b = &flow.blocks[mid.block_idx];
+                format!("bk:0:{}", b.byte_start + mid.text_start)
+            };
+            let r = rect_of(&rt, &right_key).expect("right slice rect");
+            rt.pointer_down(r[0] + 18.0, r[1] + 10.0);
+            rt.pointer_move(r[0] + 110.0, r[1] + 10.0);
+            rt.pointer_up(r[0] + 110.0, r[1] + 10.0);
+            rt.frame(1.0 / 60.0);
+            rt.frame(1.0 / 60.0);
+
+            let (hx, hy) = rt.find("selection-highlight-btn").expect("highlight btn");
+            rt.pointer_down(hx, hy);
+            rt.pointer_up(hx, hy);
+            rt.frame(1.0 / 60.0);
+            rt.frame(1.0 / 60.0);
+
+            assert_eq!(
+                rt.state.readers.get(&book_id).unwrap().borrow().spread,
+                1,
+                "opening Notes panel should collapse 2-page spread to 1-page"
+            );
+            let hls = &rt.state.book(book_id).unwrap().data.highlights;
+            assert_eq!(hls.len(), 2, "second highlight should be added");
+            let hl = hls.last().expect("new right-page highlight");
+            assert!(
+                highlight_is_visible(&rt, book_id, hl.first, hl.stop),
+                "right-page highlight [{}, {}) must remain visible after spread collapse",
+                hl.first,
+                hl.stop
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

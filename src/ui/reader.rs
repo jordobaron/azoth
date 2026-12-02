@@ -659,6 +659,7 @@ pub fn selection_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> 
         .on_press_tx(move |ws: &mut Workspace, tx: &mut Tx| {
             ws.add_highlight(book_id);
             tx.clear_text_selection();
+            tx.wake_after(std::time::Duration::from_millis(16));
         })
         .child(icons::glyph_stroke(&icons::PEN, 13.0, p.gilt, 1.8))
         .child(
@@ -875,7 +876,10 @@ fn rail_button(
         })
         .hover_fill(if active { p.surface_6 } else { p.surface_3 })
         .press_fill(p.surface_6)
-        .on_press(move |ws: &mut Workspace| ws.toggle_reader_panel(panel))
+        .on_press_tx(move |ws: &mut Workspace, tx| {
+            ws.toggle_reader_panel(panel);
+            tx.wake_after(std::time::Duration::from_millis(16));
+        })
         .child(icons::glyph_stroke(ic, 16.0, fg, 1.7))
         .child(
             text(label)
@@ -1134,7 +1138,7 @@ fn notes_panel(ws: &Workspace, id: BookId) -> El {
 
 fn highlight_card(book_id: BookId, idx: usize, mark: &Highlight) -> El {
     let p = theme::palette();
-    let place = data::highlight_place_label(&mark.chapter, mark.page);
+    let place = data::highlight_place_label(&mark.chapter);
 
     let create_note_btn = row()
         .key(format!("highlight-note:{idx}"))
