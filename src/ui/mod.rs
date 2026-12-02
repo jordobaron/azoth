@@ -4,6 +4,7 @@
 pub mod editor;
 pub mod home;
 pub mod reader;
+pub mod settings;
 pub mod sidebar;
 pub mod tabbar;
 
@@ -63,7 +64,7 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
     let mut shell = row().w_full().h_full().items_stretch();
     if ws.sidebar_open {
         shell = shell
-            .child(sidebar::sidebar(ws))
+            .child(sidebar::sidebar(ws, cx))
             .child(el().w(1.0).h_full().fill(p.line_edge));
     }
     shell = shell.child(main_column(ws, cx));
@@ -158,6 +159,14 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
         root = root.child(modal);
     }
 
+    if let Some(modal) = settings::settings_modal(ws, cx) {
+        root = root.child(modal);
+    }
+
+    if let Some(ghost) = sidebar::drag_ghost_overlay(ws) {
+        root = root.child(ghost);
+    }
+
     if !ws.notice.is_empty() {
         root = root.child(notice_toast(ws));
     }
@@ -219,6 +228,13 @@ pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return false;
     }
+    if ws.settings_ui.open {
+        if matches!(event.key, Key::Escape) {
+            ws.close_settings();
+            return true;
+        }
+        return false;
+    }
     if matches!(event.key, Key::Escape) {
         if ws.sidebar_edit.is_some() {
             ws.cancel_sidebar_edit();
@@ -231,6 +247,10 @@ pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
             || !ws.link_picker.notes.is_empty()
         {
             ws.close_popovers();
+            return true;
+        }
+        if !ws.sidebar_selection.is_empty() {
+            ws.sidebar_selection.clear();
             return true;
         }
         if let Some(book_id) = ws.current_book()
@@ -277,6 +297,10 @@ pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     if !mods.alt {
         if event.is_command('b') && mods.shift {
             ws.sidebar_open = !ws.sidebar_open;
+            return true;
+        }
+        if event.is_command(',') && !mods.shift {
+            ws.open_settings();
             return true;
         }
         if event.is_command('n') && !mods.shift {

@@ -9,10 +9,11 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Timelike};
-use rune::TextEdit;
+use rune::{Family, TextEdit};
 
 use crate::book::epub::EpubBook;
 use crate::book::reader::{BookReader, Position, ReaderLayoutSettings};
@@ -335,12 +336,83 @@ impl Settings {
             EditorWidth::Full => None,
         }
     }
+
+    /// Resolves the configured editor typeface to a Rune font family,
+    /// falling back to the bundled sans slot when blank.
+    pub fn body_family(&self) -> Family {
+        let trimmed = self.typeface.trim();
+        if trimmed.is_empty() {
+            return Family::Sans;
+        }
+        static INTERNED: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+        let map = INTERNED.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(mut guard) = map.lock() {
+            if let Some(&s) = guard.get(trimmed) {
+                return Family::Named(s);
+            }
+            if guard.len() < 64 {
+                let leaked: &'static str = Box::leak(trimmed.to_string().into_boxed_str());
+                guard.insert(trimmed.to_string(), leaked);
+                return Family::Named(leaked);
+            }
+        }
+        Family::Sans
+    }
+
+    pub fn parse_line_height(text: &str) -> Option<f32> {
+        let v = text.trim().parse::<f32>().ok()?;
+        (v.is_finite() && (store::MIN_LINE_HEIGHT..=store::MAX_LINE_HEIGHT).contains(&v)).then_some(v)
+    }
+
+    pub fn format_line_height(value: f32) -> String {
+        let rounded = (value * 100.0).round() / 100.0;
+        let s = format!("{rounded:.2}");
+        let trimmed = s.trim_end_matches('0').trim_end_matches('.');
+        if trimmed.is_empty() {
+            "1.7".to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Entry {
     Note(NoteId),
     Book(BookId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SidebarItem {
+    Note(NoteId),
+    Book(BookId),
+    Folder(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct SidebarDrag {
+    pub item: SidebarItem,
+    pub pos: [f32; 2],
+    pub active: bool,
+    pub target: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsSection {
+    #[default]
+    General,
+    Editor,
+    About,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SettingsUiState {
+    pub open: bool,
+    pub section: SettingsSection,
+    pub line_height_edit: TextEdit,
+    pub typeface_edit: TextEdit,
+    pub exported_path: String,
+    pub export_error: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -379,6 +451,7 @@ pub enum DeleteTarget {
     Note(NoteId),
     Book(BookId),
     Folder(String),
+    Items(Vec<Entry>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -411,6 +484,10 @@ pub struct Workspace {
     pub sidebar_edit: Option<SidebarEdit>,
     pub sidebar_draft: TextEdit,
     pub sidebar_menu: Option<(SidebarMenuTarget, [f32; 2])>,
+    pub sidebar_selection: Vec<Entry>,
+    pub sidebar_drag: Option<SidebarDrag>,
+    pub sidebar_drop_rects: RefCell<Vec<(String, [f32; 4])>>,
+    pub settings_ui: SettingsUiState,
     pub delete_confirm: Option<DeleteTarget>,
     pub drop_hover: Option<DropTarget>,
     pub notice: String,
@@ -478,6 +555,10 @@ impl Workspace {
             sidebar_edit: None,
             sidebar_draft: TextEdit::default(),
             sidebar_menu: None,
+            sidebar_selection: Vec::new(),
+            sidebar_drag: None,
+            sidebar_drop_rects: RefCell::new(Vec::new()),
+            settings_ui: SettingsUiState::default(),
             delete_confirm: None,
             drop_hover: None,
             notice: String::new(),
@@ -558,6 +639,10 @@ impl Workspace {
         self.sidebar_edit = None;
         self.sidebar_draft = TextEdit::default();
         self.sidebar_menu = None;
+        self.sidebar_selection.clear();
+        self.sidebar_drag = None;
+        self.sidebar_drop_rects.borrow_mut().clear();
+        self.sync_settings_fields();
         self.delete_confirm = None;
         self.drop_hover = None;
         self.notice.clear();
@@ -1179,7 +1264,7 @@ impl Workspace {
         self.pending_focus = Some(FocusTarget::Body(id, caret));
     }
 
-    fn has_folder(&self, folder: &str) -> bool {
+    pub fn has_folder(&self, folder: &str) -> bool {
         let wanted = folder.to_lowercase();
         self.subfolders.iter().any(|f| f.to_lowercase() == wanted)
     }
@@ -2122,6 +2207,11 @@ impl Workspace {
             return;
         }
         self.relocate_folder(folder, target);
+        if let Some(id) = self.current_book()
+            && !self.readers.contains_key(&id)
+        {
+            self.ensure_reader(id);
+        }
     }
 
     pub fn rename_folder(&mut self, folder: &str, name: &str) {
@@ -2134,7 +2224,6 @@ impl Workspace {
         }
     }
 
-    #[allow(dead_code)]
     pub fn can_move_folder(&self, folder: &str, parent: &str) -> bool {
         self.has_folder(folder)
             && parent_folder(folder) != parent
@@ -2142,14 +2231,419 @@ impl Workspace {
             && (parent.is_empty() || self.has_folder(parent))
     }
 
-    #[allow(dead_code)]
-    pub fn move_folder(&mut self, folder: &str, parent: &str) {
+    pub fn move_folder(&mut self, folder: &str, parent: &str) -> bool {
         if !self.can_move_folder(folder, parent) {
-            return;
+            return false;
         }
         let target = self.unique_folder(parent, folder_leaf(folder), None);
         self.move_folder_to(folder, &target);
         self.reveal(parent);
+        true
+    }
+
+    pub fn move_note(&mut self, id: NoteId, folder: &str) -> bool {
+        let Some(pos) = self.find_note_index(id) else {
+            return false;
+        };
+        if self.notes[pos].folder == folder {
+            return false;
+        }
+        if !folder.is_empty() && !self.has_folder(folder) {
+            return false;
+        }
+        if self.is_unsaved(pos) {
+            self.save_now(pos, false);
+        }
+        if self.notes[pos].dirty {
+            return false;
+        }
+        let unique = store::unique_title(&self.notes, &self.notes[pos].title, id, folder);
+        if !self.dir.is_empty() {
+            let dir = PathBuf::from(&self.dir);
+            let file_name = store::note_file(&self.notes[pos], &unique);
+            let target = store::note_disk_path(&dir, folder, &file_name);
+            if let Some(parent) = target.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if !self.notes[pos].path.as_os_str().is_empty()
+                && self.notes[pos].path.exists()
+                && self.notes[pos].path != target
+                && fs::rename(&self.notes[pos].path, &target).is_err()
+            {
+                self.show_notice(format!("Could not move {}", self.notes[pos].title));
+                return false;
+            }
+            self.notes[pos].path = target;
+        }
+        self.notes[pos].folder = folder.to_string();
+        if self.notes[pos].title != unique {
+            self.notes[pos].title = unique.clone();
+            self.notes[pos].title_edit.replace_text(unique.clone());
+        }
+        self.notes[pos].key = store::join_folder(folder, &unique);
+        self.keep_created();
+        self.reveal(folder);
+        self.save_tabs();
+        true
+    }
+
+    pub fn move_book(&mut self, id: BookId, folder: &str) -> bool {
+        let Some((old_folder, old_path, old_title)) = self
+            .book(id)
+            .map(|b| (b.folder.clone(), b.path.clone(), b.title.clone()))
+        else {
+            return false;
+        };
+        if old_folder == folder {
+            return false;
+        }
+        if !folder.is_empty() && !self.has_folder(folder) {
+            return false;
+        }
+        let was_open = self.current_book() == Some(id);
+        self.save_book_place(id);
+        self.readers.remove(&id);
+        if !self.dir.is_empty() {
+            let dir = PathBuf::from(&self.dir);
+            let target = store::free_file_path(&dir, folder, &old_title, ".epub");
+            if let Some(parent) = target.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if !old_path.as_os_str().is_empty()
+                && old_path.exists()
+                && fs::rename(&old_path, &target).is_err()
+            {
+                self.show_notice(format!("Could not move {old_title}"));
+                if was_open {
+                    self.ensure_reader(id);
+                }
+                return false;
+            }
+            let new_name = target
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let new_title = target
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or(old_title);
+            let data_to_write = if let Some(book) = self.book_mut(id) {
+                book.folder = folder.to_string();
+                book.title = new_title;
+                book.key = store::join_folder(folder, &new_name);
+                book.path = target;
+                book.data.path = book.key.clone();
+                Some(book.data.clone())
+            } else {
+                None
+            };
+            if let Some(data) = data_to_write {
+                store::write_book_data(&dir, &data);
+            }
+        } else if let Some(book) = self.book_mut(id) {
+            book.folder = folder.to_string();
+            let file_name = format!("{}.epub", store::file_title(&book.title));
+            book.key = store::join_folder(folder, &file_name);
+            book.data.path = book.key.clone();
+        }
+        if was_open {
+            self.ensure_reader(id);
+        }
+        self.reveal(folder);
+        self.save_tabs();
+        true
+    }
+
+    pub fn shown_entries(&self) -> Vec<Entry> {
+        if self.searching() {
+            return self.search_entries();
+        }
+        let mut out = Vec::new();
+        self.collect_shown_entries("", &mut out);
+        out
+    }
+
+    fn collect_shown_entries(&self, folder: &str, out: &mut Vec<Entry>) {
+        let folders: Vec<String> = self
+            .folders_in(folder)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        for inner in folders {
+            if self.expanded.contains(&inner) {
+                self.collect_shown_entries(&inner, out);
+            }
+        }
+        out.extend(self.entries_in(folder));
+    }
+
+    pub fn entry_on_screen(&self) -> Option<Entry> {
+        self.current_note()
+            .map(Entry::Note)
+            .or_else(|| self.current_book().map(Entry::Book))
+    }
+
+    /// Active Shift-click selection; clears automatically if the active tab changes away.
+    pub fn selected_entries(&self) -> Vec<Entry> {
+        let Some(cur) = self.entry_on_screen() else {
+            return Vec::new();
+        };
+        if self.sidebar_selection.contains(&cur) {
+            self.sidebar_selection
+                .iter()
+                .copied()
+                .filter(|&e| self.has_entry(e))
+                .collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub fn has_entry(&self, entry: Entry) -> bool {
+        match entry {
+            Entry::Note(id) => self.note(id).is_some(),
+            Entry::Book(id) => self.book(id).is_some(),
+        }
+    }
+
+    pub fn entry_folder(&self, entry: Entry) -> &str {
+        match entry {
+            Entry::Note(id) => self.note(id).map_or("", |n| n.folder.as_str()),
+            Entry::Book(id) => self.book(id).map_or("", |b| b.folder.as_str()),
+        }
+    }
+
+    pub fn entry_title(&self, entry: Entry) -> &str {
+        match entry {
+            Entry::Note(id) => self.note(id).map_or("", |n| n.title.as_str()),
+            Entry::Book(id) => self.book(id).map_or("", |b| b.title.as_str()),
+        }
+    }
+
+    /// Items acted upon when dragging or deleting `entry`: the active selection
+    /// when `entry` belongs to it, otherwise just `[entry]`.
+    pub fn taken_with(&self, entry: Entry) -> Vec<Entry> {
+        let selected = self.selected_entries();
+        if selected.contains(&entry) {
+            selected
+        } else if self.has_entry(entry) {
+            vec![entry]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Click opens the note/book and ends any multi-selection. Shift-click selects
+    /// all visible notes and books from the open item to `entry`, keeping the open tab.
+    pub fn click_sidebar_entry(&mut self, entry: Entry, shift: bool) {
+        if shift {
+            let shown = self.shown_entries();
+            if let Some(cur) = self.entry_on_screen()
+                && let Some(first) = shown.iter().position(|&e| e == cur)
+                && let Some(last) = shown.iter().position(|&e| e == entry)
+            {
+                let (lo, hi) = (first.min(last), first.max(last));
+                self.sidebar_selection = shown[lo..=hi].to_vec();
+                return;
+            }
+        }
+        self.sidebar_selection.clear();
+        match entry {
+            Entry::Note(id) => self.open_note(id),
+            Entry::Book(id) => self.open_book(id),
+        }
+    }
+
+    pub fn can_drop_sidebar_item(&self, item: &SidebarItem, folder: &str) -> bool {
+        match item {
+            SidebarItem::Folder(f) => self.can_move_folder(f, folder),
+            SidebarItem::Note(id) => self
+                .taken_with(Entry::Note(*id))
+                .iter()
+                .any(|&e| self.entry_folder(e) != folder),
+            SidebarItem::Book(id) => self
+                .taken_with(Entry::Book(*id))
+                .iter()
+                .any(|&e| self.entry_folder(e) != folder),
+        }
+    }
+
+    pub fn drop_sidebar_item(&mut self, item: &SidebarItem, folder: &str) -> bool {
+        if !self.can_drop_sidebar_item(item, folder) {
+            return false;
+        }
+        match item {
+            SidebarItem::Folder(f) => self.move_folder(f, folder),
+            SidebarItem::Note(id) => {
+                let mut moved = false;
+                for taken in self.taken_with(Entry::Note(*id)) {
+                    moved |= match taken {
+                        Entry::Note(nid) => self.move_note(nid, folder),
+                        Entry::Book(bid) => self.move_book(bid, folder),
+                    };
+                }
+                moved
+            }
+            SidebarItem::Book(id) => {
+                let mut moved = false;
+                for taken in self.taken_with(Entry::Book(*id)) {
+                    moved |= match taken {
+                        Entry::Note(nid) => self.move_note(nid, folder),
+                        Entry::Book(bid) => self.move_book(bid, folder),
+                    };
+                }
+                moved
+            }
+        }
+    }
+
+    /// Resolves which folder (or `""` for root) sits under window point `pos`
+    /// during an internal sidebar drag, returning `None` if outside the tree or
+    /// if the drop would be a no-op / invalid (e.g. dropping a folder into itself).
+    pub fn sidebar_drop_target_at(&self, item: &SidebarItem, pos: [f32; 2]) -> Option<String> {
+        let rects = self.sidebar_drop_rects.borrow();
+        let in_rect = |r: [f32; 4]| {
+            pos[0] >= r[0] && pos[0] <= r[0] + r[2] && pos[1] >= r[1] && pos[1] <= r[1] + r[3]
+        };
+        let tree_rect = rects.iter().find(|(k, _)| k.is_empty()).map(|(_, r)| *r)?;
+        if !in_rect(tree_rect) {
+            return None;
+        }
+        // Check folders in reverse tree order so nested children win over their parent.
+        let hit = rects
+            .iter()
+            .rev()
+            .find(|(_, r)| in_rect(*r))
+            .map(|(k, _)| k.clone())?;
+        self.can_drop_sidebar_item(item, &hit).then_some(hit)
+    }
+
+    pub fn sidebar_drag_title(&self, item: &SidebarItem) -> String {
+        match item {
+            SidebarItem::Folder(f) => folder_leaf(f).to_string(),
+            SidebarItem::Note(id) => {
+                let taken = self.taken_with(Entry::Note(*id));
+                match taken.len() {
+                    0 => String::new(),
+                    1 => self.entry_title(taken[0]).to_string(),
+                    _ => count_entries_label(&taken),
+                }
+            }
+            SidebarItem::Book(id) => {
+                let taken = self.taken_with(Entry::Book(*id));
+                match taken.len() {
+                    0 => String::new(),
+                    1 => self.entry_title(taken[0]).to_string(),
+                    _ => count_entries_label(&taken),
+                }
+            }
+        }
+    }
+
+    pub fn save_settings(&self) {
+        if !self.dir.is_empty() {
+            store::save_settings(Path::new(&self.dir), &self.settings);
+        }
+    }
+
+    pub fn sync_settings_fields(&mut self) {
+        self.settings_ui
+            .line_height_edit
+            .replace_text(Settings::format_line_height(self.settings.line_height));
+        self.settings_ui
+            .typeface_edit
+            .replace_text(self.settings.typeface.clone());
+    }
+
+    pub fn open_settings(&mut self) {
+        self.close_popovers();
+        self.settings_ui.open = true;
+        self.settings_ui.exported_path.clear();
+        self.settings_ui.export_error.clear();
+        self.sync_settings_fields();
+    }
+
+    pub fn close_settings(&mut self) {
+        self.settings_ui.open = false;
+        self.settings_ui.exported_path.clear();
+        self.settings_ui.export_error.clear();
+    }
+
+    pub fn set_font_size(&mut self, size: f32) {
+        let clamped = size
+            .round()
+            .clamp(store::MIN_FONT_SIZE, store::MAX_FONT_SIZE);
+        if (self.settings.font_size - clamped).abs() > f32::EPSILON {
+            self.settings.font_size = clamped;
+            self.save_settings();
+        }
+    }
+
+    pub fn set_line_height_from_field(&mut self) {
+        if let Some(v) = Settings::parse_line_height(&self.settings_ui.line_height_edit.text) {
+            self.settings.line_height = v;
+            self.save_settings();
+        }
+    }
+
+    pub fn reset_line_height_field(&mut self) {
+        self.settings_ui
+            .line_height_edit
+            .replace_text(Settings::format_line_height(self.settings.line_height));
+    }
+
+    pub fn set_typeface_from_field(&mut self) {
+        self.settings.typeface = self.settings_ui.typeface_edit.text.clone();
+        self.save_settings();
+    }
+
+    pub fn set_editor_width(&mut self, width: EditorWidth) {
+        if self.settings.width != width {
+            self.settings.width = width;
+            self.save_settings();
+        }
+    }
+
+    pub fn toggle_show_title(&mut self) {
+        self.settings.show_title = !self.settings.show_title;
+        self.save_settings();
+    }
+
+    pub fn toggle_show_progress(&mut self) {
+        self.settings.show_progress = !self.settings.show_progress;
+        self.save_settings();
+    }
+
+    pub fn toggle_show_counts(&mut self) {
+        self.settings.show_counts = !self.settings.show_counts;
+        self.save_settings();
+    }
+
+    pub fn export_logs(&mut self) {
+        match crate::log::export_log() {
+            Ok(path) => {
+                self.settings_ui.exported_path = path.to_string_lossy().into_owned();
+                self.settings_ui.export_error.clear();
+            }
+            Err(err) => {
+                self.settings_ui.exported_path.clear();
+                self.settings_ui.export_error = err;
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn export_logs_to(&mut self, dir: &Path) {
+        match crate::log::export_log_to(dir) {
+            Ok(path) => {
+                self.settings_ui.exported_path = path.to_string_lossy().into_owned();
+                self.settings_ui.export_error.clear();
+            }
+            Err(err) => {
+                self.settings_ui.exported_path.clear();
+                self.settings_ui.export_error = err;
+            }
+        }
     }
 
     pub fn delete_folder(&mut self, folder: &str) {
@@ -2402,6 +2896,15 @@ impl Workspace {
             DeleteTarget::Note(id) => self.delete_note(id),
             DeleteTarget::Book(id) => self.delete_book(id),
             DeleteTarget::Folder(folder) => self.delete_folder(&folder),
+            DeleteTarget::Items(items) => {
+                self.sidebar_selection.clear();
+                for entry in items {
+                    match entry {
+                        Entry::Note(id) => self.delete_note(id),
+                        Entry::Book(id) => self.delete_book(id),
+                    }
+                }
+            }
         }
     }
 
@@ -3127,6 +3630,27 @@ pub fn chapter_line(chapter: &str) -> String {
         chapter.to_string()
     } else {
         format!("Chapter {num} · {rest}")
+    }
+}
+
+/// `"3 notes"`, `"2 books"`, or `"2 notes and 1 book"`.
+pub fn count_entries_label(items: &[Entry]) -> String {
+    let notes = items
+        .iter()
+        .filter(|e| matches!(e, Entry::Note(_)))
+        .count();
+    let books = items.len() - notes;
+    let fmt = |n: usize, noun: &str| {
+        if n == 1 {
+            format!("1 {noun}")
+        } else {
+            format!("{n} {noun}s")
+        }
+    };
+    match (notes, books) {
+        (n, 0) => fmt(n, "note"),
+        (0, b) => fmt(b, "book"),
+        (n, b) => format!("{} and {}", fmt(n, "note"), fmt(b, "book")),
     }
 }
 

@@ -5,15 +5,15 @@
 use std::f32::consts::PI;
 
 use rune::{
-    Align, Color, Cursor, Cx, El, FileDialogOptions, Key, KeyEvent, PointerPress, ScrollSpec, Side,
-    SurfaceFit, Tx, col, el, row, spacer, text, text_input,
+    Align, Color, Cursor, Cx, Drag, El, FileDialogOptions, Key, KeyEvent, Phase, PointerPress,
+    ScrollSpec, Side, SurfaceFit, Tx, col, el, row, spacer, text, text_input,
 };
 
 use crate::art;
 use crate::covers;
 use crate::data::{
-    self, BookFile, DeleteTarget, DropTarget, Entry, Note, SidebarEdit, SidebarMenuTarget,
-    Workspace,
+    self, BookFile, DeleteTarget, DropTarget, Entry, Note, SidebarDrag, SidebarEdit, SidebarItem,
+    SidebarMenuTarget, Workspace,
 };
 use crate::icons;
 use crate::theme::{
@@ -25,9 +25,85 @@ const INDENT_STEP: f32 = 20.0;
 const CHEVRON_SIZE: f32 = 12.0;
 const KIND_SIZE: f32 = 15.0;
 const ROW_GAP: f32 = 8.0;
+const DRAG_SLOP: f32 = 4.0;
 
 fn indent(depth: usize) -> f32 {
     10.0 + depth as f32 * INDENT_STEP
+}
+
+fn handle_sidebar_drag(ws: &mut Workspace, item: SidebarItem, d: &mut Drag) {
+    match d.phase {
+        Phase::Down => {
+            ws.sidebar_drag = Some(SidebarDrag {
+                item,
+                pos: d.window_point(),
+                active: false,
+                target: None,
+            });
+        }
+        Phase::Move => {
+            let pos = d.window_point();
+            let dist = d.dx.hypot(d.dy);
+            let mut active = ws.sidebar_drag.as_ref().is_some_and(|s| s.active);
+            if !active && dist >= DRAG_SLOP {
+                active = true;
+                ws.close_popovers();
+            }
+            let target = if active {
+                ws.sidebar_drop_target_at(&item, pos)
+            } else {
+                None
+            };
+            ws.sidebar_drag = Some(SidebarDrag {
+                item,
+                pos,
+                active,
+                target,
+            });
+        }
+        Phase::Up => {
+            let drag = ws.sidebar_drag.take();
+            if d.cancelled() {
+                return;
+            }
+            if let Some(drag) = drag
+                && drag.active
+            {
+                let target = ws
+                    .sidebar_drop_target_at(&drag.item, d.window_point())
+                    .or(drag.target);
+                if let Some(folder) = target {
+                    ws.drop_sidebar_item(&drag.item, &folder);
+                }
+            }
+        }
+    }
+}
+
+fn is_entry_dragged(ws: &Workspace, entry: Entry) -> bool {
+    let Some(drag) = &ws.sidebar_drag else {
+        return false;
+    };
+    if !drag.active {
+        return false;
+    }
+    match &drag.item {
+        SidebarItem::Note(id) => ws.taken_with(Entry::Note(*id)).contains(&entry),
+        SidebarItem::Book(id) => ws.taken_with(Entry::Book(*id)).contains(&entry),
+        SidebarItem::Folder(_) => false,
+    }
+}
+
+fn is_folder_dragged(ws: &Workspace, folder: &str) -> bool {
+    ws.sidebar_drag
+        .as_ref()
+        .is_some_and(|d| d.active && matches!(&d.item, SidebarItem::Folder(f) if f == folder))
+}
+
+fn is_drag_drop_target(ws: &Workspace, folder: &str) -> bool {
+    ws.sidebar_drag
+        .as_ref()
+        .is_some_and(|d| d.active && d.target.as_deref() == Some(folder))
 }
 
 pub fn trigger_open_folder(ws: &mut Workspace, tx: &mut Tx) {
@@ -125,10 +201,16 @@ fn meta_badge(label: String) -> El {
         .color(p.ink_faint)
 }
 
-fn item_label(title: &str, folder: &str, searching: bool, selected: bool) -> El {
+fn item_label(title: &str, folder: &str, searching: bool, selected: bool, faded: bool) -> El {
     let p = theme::palette();
     let title_weight = if selected { 500.0 } else { 400.0 };
-    let title_color = if selected { p.ink_strong } else { p.ink_muted };
+    let title_color = if faded {
+        p.ink_faint
+    } else if selected {
+        p.ink_strong
+    } else {
+        p.ink_muted
+    };
     if searching && !folder.is_empty() {
         col()
             .grow(1.0)
@@ -159,11 +241,13 @@ fn item_label(title: &str, folder: &str, searching: bool, selected: bool) -> El 
 fn note_item(ws: &Workspace, note: &Note, depth: usize, searching: bool) -> El {
     let p = theme::palette();
     let id = note.id;
+    let entry = Entry::Note(id);
     if ws.sidebar_edit == Some(SidebarEdit::RenameNote(id)) {
         return sidebar_name_field(ws, "Title", indent(depth) + CHEVRON_SIZE + ROW_GAP);
     }
-    let selected = ws.current_note() == Some(id);
-    row()
+    let selected = ws.current_note() == Some(id) || ws.selected_entries().contains(&entry);
+    let faded = is_entry_dragged(ws, entry);
+    let mut item = row()
         .key(format!("sidebar-note:{}", id.0))
         .w_full()
         .items_center()
@@ -187,7 +271,10 @@ fn note_item(ws: &Workspace, note: &Note, depth: usize, searching: bool) -> El {
             p.thread_hover
         })
         .press_fill(p.thread_selected)
-        .on_press(move |ws: &mut Workspace| ws.open_note(id))
+        .on_press_tx(move |ws: &mut Workspace, tx: &mut Tx| {
+            let shift = tx.mods().shift;
+            ws.click_sidebar_entry(entry, shift);
+        })
         .on_secondary_press(move |ws: &mut Workspace, press: PointerPress, _| {
             ws.close_popovers();
             ws.sidebar_menu = Some((SidebarMenuTarget::Note(id), [press.x, press.y]));
@@ -196,18 +283,30 @@ fn note_item(ws: &Workspace, note: &Note, depth: usize, searching: bool) -> El {
         .child(icons::glyph(
             &icons::FILE,
             KIND_SIZE,
-            if selected { p.ink_subtle } else { p.ink_faint },
+            if selected && !faded {
+                p.ink_subtle
+            } else {
+                p.ink_faint
+            },
         ))
-        .child(item_label(&note.title, &note.folder, searching, selected))
+        .child(item_label(&note.title, &note.folder, searching, selected, faded));
+    if !searching {
+        item = item.on_drag(move |ws: &mut Workspace, d: &mut Drag, _| {
+            handle_sidebar_drag(ws, SidebarItem::Note(id), d);
+        });
+    }
+    item
 }
 
 fn book_item(ws: &Workspace, book: &BookFile, depth: usize, searching: bool) -> El {
     let p = theme::palette();
     let id = book.id;
+    let entry = Entry::Book(id);
     if ws.sidebar_edit == Some(SidebarEdit::RenameBook(id)) {
         return sidebar_name_field(ws, "Title", indent(depth) + CHEVRON_SIZE + ROW_GAP);
     }
-    let selected = ws.current_book() == Some(id);
+    let selected = ws.current_book() == Some(id) || ws.selected_entries().contains(&entry);
+    let faded = is_entry_dragged(ws, entry);
     let mut row_el = row()
         .key(format!("sidebar-book:{}", id.0))
         .w_full()
@@ -232,10 +331,15 @@ fn book_item(ws: &Workspace, book: &BookFile, depth: usize, searching: bool) -> 
             p.thread_hover
         })
         .press_fill(p.thread_selected)
-        .on_press_tx(move |ws: &mut Workspace, tx| {
-            tx.instant();
-            ws.open_book(id);
-            tx.wake_after(std::time::Duration::from_millis(16));
+        .on_press_tx(move |ws: &mut Workspace, tx: &mut Tx| {
+            let shift = tx.mods().shift;
+            if !shift {
+                tx.instant();
+            }
+            ws.click_sidebar_entry(entry, shift);
+            if !shift {
+                tx.wake_after(std::time::Duration::from_millis(16));
+            }
         })
         .on_secondary_press(move |ws: &mut Workspace, press: PointerPress, _| {
             ws.close_popovers();
@@ -243,10 +347,15 @@ fn book_item(ws: &Workspace, book: &BookFile, depth: usize, searching: bool) -> 
         })
         .child(el().w(CHEVRON_SIZE))
         .child(covers::tree_cover(book))
-        .child(item_label(&book.title, &book.folder, searching, selected));
+        .child(item_label(&book.title, &book.folder, searching, selected, faded));
 
     if book.data.reading() && ws.settings.show_progress {
         row_el = row_el.child(meta_badge(data::percent_text(book.data.progress)));
+    }
+    if !searching {
+        row_el = row_el.on_drag(move |ws: &mut Workspace, d: &mut Drag, _| {
+            handle_sidebar_drag(ws, SidebarItem::Book(id), d);
+        });
     }
     row_el
 }
@@ -255,11 +364,14 @@ fn folder_node(ws: &Workspace, folder: &str, depth: usize) -> El {
     let p = theme::palette();
     let open = ws.expanded.contains(folder);
     let folder_owned = folder.to_string();
+    let drag_folder = folder.to_string();
     let menu_folder = folder.to_string();
     let drop_folder = folder.to_string();
     let hover_folder = folder.to_string();
     let leaf = data::folder_leaf(folder);
-    let drop_hot = ws.drop_hover.as_ref() == Some(&DropTarget::Folder(folder.to_string()));
+    let drop_hot = ws.drop_hover.as_ref() == Some(&DropTarget::Folder(folder.to_string()))
+        || is_drag_drop_target(ws, folder);
+    let faded = is_folder_dragged(ws, folder);
 
     let header = if ws.sidebar_edit.as_ref() == Some(&SidebarEdit::RenameFolder(folder.to_string()))
     {
@@ -282,6 +394,9 @@ fn folder_node(ws: &Workspace, folder: &str, depth: usize) -> El {
             .hover_fill(p.thread_hover)
             .press_fill(p.thread_selected)
             .on_press(move |ws: &mut Workspace| ws.toggle_folder(&folder_owned))
+            .on_drag(move |ws: &mut Workspace, d: &mut Drag, _| {
+                handle_sidebar_drag(ws, SidebarItem::Folder(drag_folder.clone()), d);
+            })
             .on_secondary_press(move |ws: &mut Workspace, press: PointerPress, _| {
                 ws.close_popovers();
                 ws.sidebar_menu = Some((
@@ -302,7 +417,7 @@ fn folder_node(ws: &Workspace, folder: &str, depth: usize) -> El {
             .child(
                 text(leaf)
                     .font(sans(13.5, 400.0, 1.35))
-                    .color(p.ink_muted)
+                    .color(if faded { p.ink_faint } else { p.ink_muted })
                     .grow(1.0)
                     .truncate(),
             );
@@ -319,7 +434,7 @@ fn folder_node(ws: &Workspace, folder: &str, depth: usize) -> El {
         .gap(2.0)
         .radius(8.0)
         .fill(if drop_hot {
-            p.gilt.alpha(0.12)
+            p.gilt.alpha(0.10)
         } else {
             Color::TRANSPARENT
         })
@@ -442,7 +557,8 @@ fn notes_tree(ws: &Workspace) -> El {
         &ws.sidebar_edit,
         Some(SidebarEdit::NewFolder { parent }) if parent.is_empty()
     );
-    let drop_hot = ws.drop_hover.as_ref() == Some(&DropTarget::Folder(String::new()));
+    let drop_hot = ws.drop_hover.as_ref() == Some(&DropTarget::Folder(String::new()))
+        || is_drag_drop_target(ws, "");
     let mut content = col().w_full().pt(6.0).px(10.0).pb(12.0).gap(2.0);
     if searching {
         let found = ws.search_entries();
@@ -572,7 +688,7 @@ fn footer(ws: &Workspace) -> El {
         .fill(Color::TRANSPARENT)
         .hover_fill(p.thread_hover)
         .press_fill(p.thread_selected)
-        .on_press(|_: &mut Workspace| {})
+        .on_press(|ws: &mut Workspace| ws.open_settings())
         .child(icons::glyph(&icons::SETTINGS, 18.0, p.ink_muted).group_color(p.ink_strong));
 
     row()
@@ -628,8 +744,35 @@ fn background_art() -> El {
         .child(bottom)
 }
 
-pub fn sidebar(ws: &Workspace) -> El {
+fn collect_folder_drop_rects(
+    ws: &Workspace,
+    cx: &Cx<Workspace>,
+    parent: &str,
+    out: &mut Vec<(String, [f32; 4])>,
+) {
+    for inner in ws.folders_in(parent) {
+        if let Some(rect) = cx.window_layout(&format!("sidebar-folder-node:{inner}")) {
+            out.push((inner.to_string(), rect));
+        }
+        if ws.expanded.contains(inner) {
+            collect_folder_drop_rects(ws, cx, inner, out);
+        }
+    }
+}
+
+pub fn sidebar(ws: &Workspace, cx: &Cx<Workspace>) -> El {
     let p = theme::palette();
+
+    {
+        let mut rects = ws.sidebar_drop_rects.borrow_mut();
+        rects.clear();
+        if !ws.dir.is_empty() && !ws.searching() {
+            if let Some(tree_rect) = cx.window_layout("sidebar-tree") {
+                rects.push((String::new(), tree_rect));
+            }
+            collect_folder_drop_rects(ws, cx, "", &mut rects);
+        }
+    }
 
     let mut foreground = col()
         .w_full()
@@ -1021,50 +1164,82 @@ pub fn context_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
                 ));
         }
         SidebarMenuTarget::Note(id) => {
-            menu = menu
-                .child(menu_divider())
-                .child(menu_item(
-                    "ctx-rename",
-                    &icons::PENCIL,
-                    "Rename",
-                    None,
-                    move |ws, tx| {
-                        ws.start_rename_note(id);
-                        tx.focus("sidebar-name-input", false);
-                    },
-                ))
-                .child(danger_menu_item(
-                    "ctx-delete",
-                    &icons::TRASH,
-                    "Delete",
-                    move |ws, _| {
-                        ws.close_popovers();
-                        ws.delete_confirm = Some(DeleteTarget::Note(id));
-                    },
-                ));
+            let taken = ws.taken_with(Entry::Note(id));
+            if taken.len() > 1 {
+                let label = format!("Delete {}", data::count_entries_label(&taken));
+                menu = menu
+                    .child(menu_divider())
+                    .child(danger_menu_item(
+                        "ctx-delete",
+                        &icons::TRASH,
+                        &label,
+                        move |ws, _| {
+                            ws.close_popovers();
+                            ws.delete_confirm = Some(DeleteTarget::Items(taken.clone()));
+                        },
+                    ));
+            } else {
+                menu = menu
+                    .child(menu_divider())
+                    .child(menu_item(
+                        "ctx-rename",
+                        &icons::PENCIL,
+                        "Rename",
+                        None,
+                        move |ws, tx| {
+                            ws.start_rename_note(id);
+                            tx.focus("sidebar-name-input", false);
+                        },
+                    ))
+                    .child(danger_menu_item(
+                        "ctx-delete",
+                        &icons::TRASH,
+                        "Delete",
+                        move |ws, _| {
+                            ws.close_popovers();
+                            ws.delete_confirm = Some(DeleteTarget::Note(id));
+                        },
+                    ));
+            }
         }
         SidebarMenuTarget::Book(id) => {
-            menu = menu
-                .child(menu_divider())
-                .child(menu_item(
-                    "ctx-rename",
-                    &icons::PENCIL,
-                    "Rename",
-                    None,
-                    move |ws, tx| {
-                        ws.start_rename_book(id);
-                        tx.focus("sidebar-name-input", false);
-                    },
-                ))
-                .child(danger_menu_item(
-                    "ctx-delete",
-                    &icons::TRASH,
-                    "Delete",
-                    move |ws, _| {
-                        ws.close_popovers();
-                        ws.delete_confirm = Some(DeleteTarget::Book(id));
-                    },
-                ));
+            let taken = ws.taken_with(Entry::Book(id));
+            if taken.len() > 1 {
+                let label = format!("Delete {}", data::count_entries_label(&taken));
+                menu = menu
+                    .child(menu_divider())
+                    .child(danger_menu_item(
+                        "ctx-delete",
+                        &icons::TRASH,
+                        &label,
+                        move |ws, _| {
+                            ws.close_popovers();
+                            ws.delete_confirm = Some(DeleteTarget::Items(taken.clone()));
+                        },
+                    ));
+            } else {
+                menu = menu
+                    .child(menu_divider())
+                    .child(menu_item(
+                        "ctx-rename",
+                        &icons::PENCIL,
+                        "Rename",
+                        None,
+                        move |ws, tx| {
+                            ws.start_rename_book(id);
+                            tx.focus("sidebar-name-input", false);
+                        },
+                    ))
+                    .child(danger_menu_item(
+                        "ctx-delete",
+                        &icons::TRASH,
+                        "Delete",
+                        move |ws, _| {
+                            ws.close_popovers();
+                            ws.delete_confirm = Some(DeleteTarget::Book(id));
+                        },
+                    ));
+            }
         }
     }
 
@@ -1131,6 +1306,23 @@ pub fn delete_confirm_modal(ws: &Workspace) -> Option<El> {
                 )
             };
             ("Delete folder?".to_string(), detail)
+        }
+        DeleteTarget::Items(items) => {
+            let live: Vec<Entry> = items.iter().copied().filter(|&e| ws.has_entry(e)).collect();
+            if live.is_empty() {
+                return None;
+            }
+            let label = data::count_entries_label(&live);
+            let has_books = live.iter().any(|e| matches!(e, Entry::Book(_)));
+            let extra = if has_books {
+                " along with their reading places and highlights"
+            } else {
+                ""
+            };
+            (
+                format!("Delete {label}?"),
+                format!("{label} will be permanently deleted from disk{extra}."),
+            )
         }
     };
 
@@ -1202,6 +1394,48 @@ pub fn delete_confirm_modal(ws: &Workspace) -> Option<El> {
                             .child(cancel_btn)
                             .child(delete_btn),
                     ),
+            ),
+    )
+}
+
+/// Floating drag ghost chip following the pointer during an internal sidebar drag.
+pub fn drag_ghost_overlay(ws: &Workspace) -> Option<El> {
+    let drag = ws.sidebar_drag.as_ref()?;
+    if !drag.active {
+        return None;
+    }
+    let title = ws.sidebar_drag_title(&drag.item);
+    if title.is_empty() {
+        return None;
+    }
+    let p = theme::palette();
+    let icon = match &drag.item {
+        SidebarItem::Folder(_) => &icons::FOLDER,
+        SidebarItem::Book(_) => &icons::BOOK,
+        SidebarItem::Note(_) => &icons::FILE,
+    };
+    let x = (drag.pos[0] + 14.0).max(4.0);
+    let y = (drag.pos[1] + 10.0).max(4.0);
+    Some(
+        row()
+            .key("sidebar-drag-ghost")
+            .pin(Some(x), Some(y), None, None)
+            .py(7.0)
+            .px(12.0)
+            .gap(8.0)
+            .items_center()
+            .radius(8.0)
+            .fill(p.surface_4)
+            .border(1.0, p.line_popover)
+            .box_shadow(theme::popover_shadow())
+            .a11y_hidden()
+            .child(icons::glyph(icon, 14.0, p.ink_muted))
+            .child(
+                text(title)
+                    .font(sans(13.0, 400.0, 1.3))
+                    .color(p.ink_strong)
+                    .max_w(220.0)
+                    .truncate(),
             ),
     )
 }

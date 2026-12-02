@@ -410,7 +410,8 @@ fn title_field(ws: &Workspace, note: &Note) -> El {
     let p = theme::palette();
     let id = note.id;
     let size = TITLE_SIZE * ws.settings.text_scale();
-    text_input(&note.title_edit, sans(size, 600.0, 1.15))
+    let style = sans(size, 600.0, 1.15).family(ws.settings.body_family());
+    text_input(&note.title_edit, style)
         .key(title_key(id))
         .label("Note title")
         .single_line()
@@ -453,6 +454,7 @@ fn body_field(ws: &Workspace, note: &Note) -> El {
     let id = note.id;
     let scale = ws.settings.text_scale();
     let style = TextStyle::new(ws.settings.font_size, 400.0)
+        .family(ws.settings.body_family())
         .lh(ws.settings.font_size * ws.settings.line_height);
 
     let selection = if let Some(frozen) = ws.freeze_reveal {

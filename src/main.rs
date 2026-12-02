@@ -8,6 +8,7 @@ mod covers;
 mod data;
 mod editor;
 mod icons;
+mod log;
 mod theme;
 mod ui;
 
@@ -52,6 +53,7 @@ fn app_spec() -> AppSpec<Workspace> {
 }
 
 fn main() {
+    log::init_default();
     rune::prewarm_gpu();
     let app = App::new(app_spec())
         .color_scheme(ColorScheme::Dark)
@@ -1184,6 +1186,328 @@ mod tests {
                 hl.stop
             );
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidebar_shift_click_multiselect_drag_between_folders_and_multi_delete() {
+        let dir = std::env::temp_dir().join(format!(
+            "azoth-sidebar-drag-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Archive")).unwrap();
+        std::fs::create_dir_all(dir.join("Inbox")).unwrap();
+        std::fs::write(dir.join("Alpha.md"), "Alpha body").unwrap();
+        std::fs::write(dir.join("Beta.md"), "Beta body").unwrap();
+        std::fs::write(dir.join("Gamma.md"), "Gamma body").unwrap();
+
+        let container = r#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#;
+        let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Guide</dc:title>
+  </metadata>
+  <manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+  <spine><itemref idref="c1"/></spine>
+</package>"#;
+        let ch1 = r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Hello</p></body></html>"#;
+        let epub = book::zip::build_test_zip(&[
+            ("META-INF/container.xml", container.as_bytes()),
+            ("OEBPS/content.opf", opf.as_bytes()),
+            ("OEBPS/ch1.xhtml", ch1.as_bytes()),
+        ]);
+        std::fs::write(dir.join("Guide.epub"), &epub).unwrap();
+
+        let mut ws = Workspace::empty(data::state::StateDb::memory());
+        ws.open_folder(&dir.to_string_lossy());
+
+        let mut rt = Runtime::new(ws, ui::view, theme::WINDOW_SIZE, Env::new(true, 1.0));
+        rt.on_key = Some(ui::on_key);
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+
+        let shown = rt.state.shown_entries();
+        assert_eq!(shown.len(), 4, "expected 3 notes + 1 book at root");
+        let first_entry = shown[0];
+        let third_entry = shown[2];
+
+        let key_of = |e: data::Entry| match e {
+            data::Entry::Note(id) => format!("sidebar-note:{}", id.0),
+            data::Entry::Book(id) => format!("sidebar-book:{}", id.0),
+        };
+
+        // Click first entry to open it.
+        let (x0, y0) = rt.find(&key_of(first_entry)).expect("first entry");
+        rt.pointer_down(x0, y0);
+        rt.pointer_up(x0, y0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.entry_on_screen(), Some(first_entry));
+        assert!(rt.state.selected_entries().is_empty());
+
+        // Shift+click third entry selects the contiguous range [0..=2] while keeping first open.
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods {
+            shift: true,
+            ..Default::default()
+        }));
+        rt.frame(1.0 / 60.0);
+        let (x2, y2) = rt.find(&key_of(third_entry)).expect("third entry");
+        rt.pointer_down(x2, y2);
+        rt.pointer_up(x2, y2);
+        rt.frame(1.0 / 60.0);
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::default()));
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(rt.state.entry_on_screen(), Some(first_entry));
+        assert_eq!(rt.state.selected_entries(), shown[0..=2].to_vec());
+
+        // Drag one of the selected rows onto Archive folder; all 3 move into Archive on disk.
+        let (ax, ay) = rt.find("sidebar-folder:Archive").expect("Archive folder");
+        rt.pointer_down(x2, y2);
+        rt.pointer_move(ax, ay);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find("sidebar-drag-ghost").is_some(),
+            "drag ghost should appear while dragging"
+        );
+        rt.pointer_up(ax, ay);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.find("sidebar-drag-ghost").is_none());
+        for &e in &shown[0..=2] {
+            assert_eq!(
+                rt.state.entry_folder(e),
+                "Archive",
+                "selected item {e:?} should have moved into Archive"
+            );
+        }
+        assert!(rt.state.expanded.contains("Archive"));
+
+        // Drag the first item OUT of Archive onto the blank bottom area of sidebar-tree (root).
+        let (fx, fy) = rt.find(&key_of(first_entry)).expect("first entry in Archive");
+        let tree_rect = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("sidebar-tree"))
+            .expect("sidebar-tree")
+            .rect;
+        let root_x = tree_rect[0] + tree_rect[2] * 0.5;
+        let root_y = tree_rect[1] + tree_rect[3] - 24.0;
+        rt.pointer_down(fx, fy);
+        rt.pointer_move(root_x, root_y);
+        rt.pointer_up(root_x, root_y);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(
+            rt.state.entry_folder(first_entry),
+            "",
+            "dragging onto empty tree area should move back to root"
+        );
+
+        // Drag Archive folder into Inbox folder.
+        let (ax, ay) = rt.find("sidebar-folder:Archive").expect("Archive folder");
+        let (ix, iy) = rt.find("sidebar-folder:Inbox").expect("Inbox folder");
+        rt.pointer_down(ax, ay);
+        rt.pointer_move(ix, iy);
+        rt.pointer_up(ix, iy);
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.state.has_folder("Inbox/Archive"));
+        assert!(!rt.state.has_folder("Archive"));
+        assert!(dir.join("Inbox").join("Archive").is_dir());
+
+        // Attempting to drag Inbox into its own child Inbox/Archive is rejected.
+        assert!(!rt.state.can_move_folder("Inbox", "Inbox/Archive"));
+        let (ix2, iy2) = rt.find("sidebar-folder:Inbox").expect("Inbox");
+        let (child_x, child_y) = rt
+            .find("sidebar-folder:Inbox/Archive")
+            .expect("Inbox/Archive");
+        rt.pointer_down(ix2, iy2);
+        rt.pointer_move(child_x, child_y);
+        rt.pointer_up(child_x, child_y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.has_folder("Inbox"));
+        assert!(rt.state.has_folder("Inbox/Archive"));
+
+        // Shift-select 2 items and right-click -> context menu omits Rename and deletes both.
+        let shown2 = rt.state.shown_entries();
+        let a = shown2[0];
+        let b = shown2[1];
+        let (ax, ay) = rt.find(&key_of(a)).expect("row a");
+        rt.pointer_down(ax, ay);
+        rt.pointer_up(ax, ay);
+        rt.frame(1.0 / 60.0);
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods {
+            shift: true,
+            ..Default::default()
+        }));
+        rt.frame(1.0 / 60.0);
+        let (bx, by) = rt.find(&key_of(b)).expect("row b");
+        rt.pointer_down(bx, by);
+        rt.pointer_up(bx, by);
+        rt.frame(1.0 / 60.0);
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::default()));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.selected_entries().len(), 2);
+
+        rt.secondary_down(bx, by);
+        rt.secondary_up(bx, by);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find("ctx-rename").is_none(),
+            "multi-selection menu must omit Rename"
+        );
+        let (dx, dy) = rt.find("ctx-delete").expect("ctx-delete");
+        rt.pointer_down(dx, dy);
+        rt.pointer_up(dx, dy);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("delete-modal").is_some());
+
+        let (cx, cy) = rt.find("delete-confirm-btn").expect("delete-confirm-btn");
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(1.0 / 60.0);
+
+        assert!(!rt.state.has_entry(a));
+        assert!(!rt.state.has_entry(b));
+        assert!(rt.state.selected_entries().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_modal_general_editor_and_about_work_and_persist() {
+        let dir = std::env::temp_dir().join(format!(
+            "azoth-settings-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Notes")).unwrap();
+        std::fs::write(dir.join("Notes").join("Sample.md"), "Body text").unwrap();
+
+        let log_file = dir.join("test-azoth.log");
+        let export_dir = dir.join("exports");
+        log::init_at(log_file);
+
+        let mut ws = Workspace::empty(data::state::StateDb::memory());
+        ws.open_folder(&dir.to_string_lossy());
+        let note_id = ws.notes[0].id;
+        ws.open_note(note_id);
+
+        let mut rt = Runtime::new(ws, ui::view, theme::WINDOW_SIZE, Env::new(true, 1.0));
+        rt.on_key = Some(ui::on_key);
+        rt.frame(0.0);
+        assert!(rt.find(&format!("note-title:{}", note_id.0)).is_some());
+
+        // Click gear button in sidebar footer to open Settings modal.
+        let (sx, sy) = rt.find("sidebar-settings-btn").expect("settings btn");
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("settings-modal").is_some());
+        assert_eq!(rt.state.settings_ui.section, data::SettingsSection::General);
+
+        // General: toggle progress and folder counts off.
+        let (px, py) = rt.find("settings-show-progress").expect("show-progress");
+        rt.pointer_down(px, py);
+        rt.pointer_up(px, py);
+        rt.frame(1.0 / 60.0);
+        let (cx, cy) = rt.find("settings-show-counts").expect("show-counts");
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.settings.show_progress);
+        assert!(!rt.state.settings.show_counts);
+
+        // Switch to Editor section.
+        let (ex, ey) = rt.find("settings-tab-editor").expect("editor tab");
+        rt.pointer_down(ex, ey);
+        rt.pointer_up(ex, ey);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.settings_ui.section, data::SettingsSection::Editor);
+
+        // Drag font-size slider to the right end (24px).
+        let slider_rect = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("settings-font-size-slider"))
+            .expect("slider")
+            .rect;
+        let sl_y = slider_rect[1] + slider_rect[3] * 0.5;
+        rt.pointer_down(slider_rect[0] + slider_rect[2] - 2.0, sl_y);
+        rt.pointer_up(slider_rect[0] + slider_rect[2] - 2.0, sl_y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.settings.font_size, 24.0);
+
+        // Update line height (valid) and verify invalid input does not corrupt setting.
+        rt.state.settings_ui.line_height_edit.replace_text("2.1".to_string());
+        rt.state.set_line_height_from_field();
+        assert!((rt.state.settings.line_height - 2.1).abs() < 0.001);
+        rt.state.settings_ui.line_height_edit.replace_text("99".to_string());
+        rt.state.set_line_height_from_field();
+        assert!((rt.state.settings.line_height - 2.1).abs() < 0.001);
+        rt.state.reset_line_height_field();
+        assert_eq!(rt.state.settings_ui.line_height_edit.text, "2.1");
+
+        // Set typeface and verify Family::Named resolution.
+        rt.state.settings_ui.typeface_edit.replace_text("Georgia".to_string());
+        rt.state.set_typeface_from_field();
+        assert_eq!(rt.state.settings.typeface, "Georgia");
+        assert!(matches!(
+            rt.state.settings.body_family(),
+            rune::Family::Named("Georgia")
+        ));
+
+        // Width segmented control & Display title switch.
+        let (wx, wy) = rt.find("settings-width-wide").expect("width wide");
+        rt.pointer_down(wx, wy);
+        rt.pointer_up(wx, wy);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.settings.width, data::EditorWidth::Wide);
+
+        let (tx, ty) = rt.find("settings-show-title").expect("show title");
+        rt.pointer_down(tx, ty);
+        rt.pointer_up(tx, ty);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.settings.show_title);
+        assert!(rt.find(&format!("note-title:{}", note_id.0)).is_none());
+
+        // Switch to About section and export logs.
+        let (abx, aby) = rt.find("settings-tab-about").expect("about tab");
+        rt.pointer_down(abx, aby);
+        rt.pointer_up(abx, aby);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("settings-export-logs-btn").is_some());
+        rt.state.export_logs_to(&export_dir);
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.settings_ui.exported_path.is_empty());
+        assert!(std::path::Path::new(&rt.state.settings_ui.exported_path).is_file());
+        assert!(rt.find("settings-export-status").is_some());
+
+        // Close settings via Escape; section stays on About when reopened.
+        rt.key(rune::KeyEvent::from(rune::Key::Escape));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("settings-modal").is_none());
+        assert_eq!(rt.state.settings_ui.section, data::SettingsSection::About);
+
+        // Reopening the folder reloads all persisted settings from .azoth/settings.json.
+        let mut ws2 = Workspace::empty(data::state::StateDb::memory());
+        ws2.open_folder(&dir.to_string_lossy());
+        assert!(!ws2.settings.show_progress);
+        assert!(!ws2.settings.show_counts);
+        assert_eq!(ws2.settings.font_size, 24.0);
+        assert!((ws2.settings.line_height - 2.1).abs() < 0.001);
+        assert_eq!(ws2.settings.typeface, "Georgia");
+        assert_eq!(ws2.settings.width, data::EditorWidth::Wide);
+        assert!(!ws2.settings.show_title);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -11,6 +11,7 @@ const BOTTOM_ART_BYTES: &[u8] = include_bytes!("../assets/limbourg-february-bott
 const MORNING_ART_BYTES: &[u8] = include_bytes!("../assets/home-morning.png");
 const DAY_ART_BYTES: &[u8] = include_bytes!("../assets/home-day.png");
 const EVENING_ART_BYTES: &[u8] = include_bytes!("../assets/home-evening.png");
+const APP_ICON_BYTES: &[u8] = include_bytes!("../assets/icon.png");
 
 #[derive(Clone, Copy, Debug)]
 pub struct Halftone {
@@ -105,6 +106,11 @@ pub fn day_art() -> &'static Pixels {
 pub fn evening_art() -> &'static Pixels {
     static ART: OnceLock<Pixels> = OnceLock::new();
     ART.get_or_init(|| decode_plain(EVENING_ART_BYTES))
+}
+
+pub fn app_icon() -> &'static Pixels {
+    static ICON: OnceLock<Pixels> = OnceLock::new();
+    ICON.get_or_init(|| decode_plain(APP_ICON_BYTES))
 }
 
 /// High-DPI anti-aliased custom checkbox pixels (72×64, box in 0..64 with 8px right gap).
