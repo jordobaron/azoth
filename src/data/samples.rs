@@ -369,3 +369,19 @@ pub fn apply_reader_display(ws: &mut Workspace) {
     apply_reader(ws);
     ws.reader_panel = ReaderPanel::Display;
 }
+
+pub fn apply_settings(ws: &mut Workspace) {
+    apply_home_book(ws);
+    ws.open_settings();
+    ws.settings_ui.section = super::SettingsSection::Editor;
+}
+
+pub fn apply_palette_commands(ws: &mut Workspace) {
+    apply_editor(ws);
+    ws.open_palette(super::PaletteKind::Commands);
+}
+
+pub fn apply_palette_files(ws: &mut Workspace) {
+    apply_home_book(ws);
+    ws.open_palette(super::PaletteKind::Files);
+}

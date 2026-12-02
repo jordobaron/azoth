@@ -404,7 +404,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "azoth"
-version = "0.1.1-beta"
+version = "0.2.0-beta"
 dependencies = [
  "chrono",
  "flate2",
@@ -412,6 +412,7 @@ dependencies = [
  "quick-xml",
  "rune",
  "rune-highlights",
+ "rune-kit",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2923,6 +2924,17 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rune-kit"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=898ec9fc29f2e716d1c9b1e2895f47967afa2b3a#898ec9fc29f2e716d1c9b1e2895f47967afa2b3a"
+dependencies = [
+ "icu_normalizer",
+ "rune",
+ "rune-motion",
+ "unicode-segmentation",
 ]
 
 [[package]]

@@ -3,14 +3,16 @@
 
 pub mod editor;
 pub mod home;
+pub mod palette;
 pub mod reader;
 pub mod settings;
 pub mod sidebar;
 pub mod tabbar;
 
-use rune::{Anim, Color, Cursor, Cx, El, Key, KeyEvent, Spring, Tx, col, el, row, text};
+use rune::{Anim, Color, Cx, El, Key, KeyEvent, Spring, Tx, col, el, row, text};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
-use crate::data::{DropTarget, Tab, Workspace};
+use crate::data::{DropTarget, PaletteKind, Tab, Workspace};
 use crate::icons;
 use crate::theme::{self, sans};
 
@@ -155,11 +157,17 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
         root = root.child(picker);
     }
 
-    if let Some(modal) = sidebar::delete_confirm_modal(ws) {
-        root = root.child(modal);
+    let mut overlays = Vec::new();
+    sidebar::push_delete_confirm_dialog(ws, &mut overlays);
+    for overlay in overlays {
+        root = root.child(overlay);
     }
 
     if let Some(modal) = settings::settings_modal(ws, cx) {
+        root = root.child(modal);
+    }
+
+    if let Some(modal) = palette::palette_modal(ws) {
         root = root.child(modal);
     }
 
@@ -200,18 +208,13 @@ fn notice_toast(ws: &Workspace) -> El {
                 .color(p.ink_muted),
         )
         .child(
-            el().key("notice-close")
-                .size(22.0, 22.0)
-                .center()
-                .radius(6.0)
-                .cursor(Cursor::Pointer)
-                .role("button")
+            IconButton::new(&icons::CLOSE)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
                 .label("Dismiss notice")
-                .fill(Color::TRANSPARENT)
-                .hover_fill(p.surface_6)
-                .press_fill(p.surface_6)
                 .on_press(|ws: &mut Workspace| ws.clear_notice())
-                .child(icons::glyph(&icons::CLOSE, 12.0, p.ink_muted)),
+                .build(theme::kit())
+                .key("notice-close"),
         )
 }
 
@@ -231,6 +234,23 @@ pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     if ws.settings_ui.open {
         if matches!(event.key, Key::Escape) {
             ws.close_settings();
+            return true;
+        }
+        return false;
+    }
+    if ws.palette.open.is_some() {
+        if !mods.alt && !mods.shift {
+            if event.is_command('k') {
+                palette::open_and_focus(ws, PaletteKind::Commands, tx);
+                return true;
+            }
+            if event.is_command('o') {
+                palette::open_and_focus(ws, PaletteKind::Files, tx);
+                return true;
+            }
+        }
+        if matches!(event.key, Key::Escape) {
+            ws.close_palette();
             return true;
         }
         return false;
@@ -295,6 +315,33 @@ pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
     if !mods.alt {
+        if event.is_command('k') && !mods.shift {
+            palette::open_and_focus(ws, PaletteKind::Commands, tx);
+            return true;
+        }
+        if event.is_command('o') && !mods.shift {
+            palette::open_and_focus(ws, PaletteKind::Files, tx);
+            return true;
+        }
+        if matches!(event.key, Key::Function(2))
+            && !mods.ctrl
+            && !mods.cmd
+            && !mods.shift
+            && !mods.logo
+        {
+            if let Some(id) = ws.current_note() {
+                ws.sidebar_open = true;
+                ws.start_rename_note(id);
+                tx.focus("sidebar-name-input", false);
+                return true;
+            }
+            if let Some(id) = ws.current_book() {
+                ws.sidebar_open = true;
+                ws.start_rename_book(id);
+                tx.focus("sidebar-name-input", false);
+                return true;
+            }
+        }
         if event.is_command('b') && mods.shift {
             ws.sidebar_open = !ws.sidebar_open;
             return true;

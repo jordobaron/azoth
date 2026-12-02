@@ -4,7 +4,11 @@
 use std::sync::OnceLock;
 
 use rune::color::srgb_decode;
-use rune::{Color, Family, Shadow, TextShadow, TextStyle};
+use rune::{Anim, Color, Family, Shadow, Spring, TextShadow, TextStyle};
+use rune_kit::{
+    BySize, DialogMetrics, KeybindMetrics, Kit, Motion, PaletteFocus, PaletteSeed,
+    SegmentedMetrics, StateColors, SwitchLook, SwitchMetrics,
+};
 
 /// Bundled font files passed to `AppSpec::fonts`.
 pub const FONTS: &[&[u8]] = &[
@@ -168,4 +172,134 @@ pub const fn mono(size: f32, weight: f32, line_height_mult: f32) -> TextStyle {
 #[inline]
 pub const fn display(size: f32) -> TextStyle {
     TextStyle::new(size, 400.0).family(DISPLAY_FONT).lh(size)
+}
+
+/// Shared `rune-kit` theme configured with Azoth's dark palette, gilt accent,
+/// flat switch chrome, and zero default spring/fade animations.
+pub fn kit() -> &'static Kit {
+    static KIT: OnceLock<Kit> = OnceLock::new();
+    KIT.get_or_init(|| {
+        let p = palette();
+        let mut kit = Kit::from_palette_focus(
+            PaletteSeed {
+                bg: p.bg_base,
+                fg: p.ink,
+                accent: p.gilt,
+            },
+            PaletteFocus::Accent,
+        );
+        kit.motion = Motion {
+            control: Spring::NONE,
+            overlay: Spring::NONE,
+            disclosure: Spring::NONE,
+            hover: Some((Anim::INSTANT, Anim::INSTANT)),
+            press: Some((Anim::INSTANT, Anim::INSTANT)),
+        };
+        kit.popover_escape = true;
+
+        kit.c.page = p.bg_base;
+        kit.c.bg_base = p.bg_base;
+        kit.c.bg_deep = p.bg_sunken;
+        kit.c.layer_01 = p.surface_4;
+        kit.c.layer_02 = p.surface_5;
+        kit.c.layer_03 = p.surface_6;
+        kit.c.layer_04 = p.surface_7;
+        kit.c.bg_button_neutral = p.surface_button;
+        kit.c.bg_contrast = p.gilt;
+        kit.c.bg_accent = p.gilt;
+        kit.c.text_base = p.ink_strong;
+        kit.c.text_muted = p.ink_muted;
+        kit.c.text_faint = p.ink_faint;
+        kit.c.text_contrast = p.on_accent;
+        kit.c.text_accent = p.gilt;
+        kit.c.icon_base = p.ink_strong;
+        kit.c.icon_muted = p.ink_muted;
+        kit.c.icon_faint = p.ink_faint;
+        kit.c.icon_contrast = p.on_accent;
+        kit.c.icon_accent = p.gilt;
+        kit.c.border_muted = p.line_faint;
+        kit.c.border_base = p.line_popover;
+        kit.c.border_strong = p.line_strong;
+        kit.c.border_focus = p.gilt;
+        kit.c.knob = p.ink_muted;
+        kit.c.knob_on = p.on_accent;
+        kit.c.scrim = Color::BLACK.alpha(0.58);
+        kit.c.danger = StateColors {
+            bg: p.madder.alpha(0.14),
+            fg: p.madder,
+            border: p.madder.alpha(0.45),
+            icon: p.madder,
+        };
+
+        kit.elevation.overlay = vec![
+            popover_shadow(),
+            Shadow {
+                spread: 1.0,
+                color: p.line_popover,
+                inset: true,
+                ..Shadow::default()
+            },
+        ];
+        kit.elevation.floating = vec![popover_shadow()];
+        kit.elevation.button_neutral = vec![Shadow {
+            spread: 1.0,
+            color: p.line_control,
+            inset: true,
+            ..Shadow::default()
+        }];
+        kit.elevation.button_contrast = Vec::new();
+        kit.elevation.switch_off = Vec::new();
+        kit.elevation.switch_on = Vec::new();
+        kit.elevation.knob = Vec::new();
+
+        kit.ty.ui = sans(13.0, 400.0, 1.35);
+        kit.ty.ui_medium = sans(13.0, 500.0, 1.35);
+        kit.ty.ui_compact = sans(13.0, 400.0, 1.25);
+        kit.ty.small = sans(12.0, 400.0, 1.35);
+        kit.ty.small_medium = sans(12.0, 500.0, 1.35);
+        kit.ty.mono = mono(12.0, 400.0, 1.4);
+
+        let switch_look = SwitchLook {
+            track_border: 1.0,
+            track_border_off: p.line_strong,
+            track_border_on: p.gilt,
+            ..SwitchLook::flat(&kit)
+        };
+        let sm = |tw, th, kw, kh, inset| SwitchMetrics {
+            track_width: tw,
+            track_height: th,
+            knob_width: kw,
+            knob_height: kh,
+            inset,
+        };
+        kit.metrics.switch_look = Some(switch_look);
+        kit.metrics.switch = Some(BySize {
+            mini: sm(36.0, 20.0, 14.0, 14.0, 3.0),
+            small: sm(40.0, 24.0, 18.0, 18.0, 3.0),
+            regular: sm(40.0, 24.0, 18.0, 18.0, 3.0),
+            large: sm(48.0, 28.0, 22.0, 22.0, 3.0),
+            extra_large: sm(56.0, 32.0, 26.0, 26.0, 3.0),
+        });
+        kit.metrics.segmented = Some(SegmentedMetrics {
+            height: 34.0,
+            padding_x: 10.0,
+            radius: 8.0,
+            inset: 3.0,
+            gap: 2.0,
+        });
+        kit.metrics.dialog = Some(DialogMetrics {
+            radius: 12.0,
+            padding: 22.0,
+            title: Some(sans(16.0, 500.0, 1.35)),
+        });
+        kit.metrics.keybind = Some(KeybindMetrics {
+            height: 20.0,
+            padding_x: 6.0,
+            radius: 5.0,
+            border_width: 1.0,
+            border_color: p.line_strong,
+            label: mono(11.0, 500.0, 1.0),
+        });
+        kit
+    })
 }

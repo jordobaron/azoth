@@ -48,6 +48,9 @@ fn app_spec() -> AppSpec<Workspace> {
             ("reader-contents", samples::apply_reader_contents),
             ("reader-notes", samples::apply_reader_notes),
             ("reader-display", samples::apply_reader_display),
+            ("settings", samples::apply_settings),
+            ("palette-commands", samples::apply_palette_commands),
+            ("palette-files", samples::apply_palette_files),
         ],
         ..AppSpec::new("Azoth", theme::WINDOW_SIZE, Workspace::blank, ui::view)
     }
@@ -182,22 +185,34 @@ mod tests {
         assert!(body.contains("Moby-Dick.epub#ch2.xhtml@"));
     }
 
+    fn elem_rect(rt: &Runtime<Workspace>, key: &str) -> [f32; 4] {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"))
+            .rect
+    }
+
     #[test]
     fn reader_display_panel_updates_settings_and_toggles_highlights() {
         let mut rt = runtime_for(samples::apply_reader_display);
         assert_eq!(rt.state.reader_panel, data::ReaderPanel::Display);
 
-        for key in [
-            "display-size:Large",
-            "display-width:Wide",
-            "display-spacing:Loose",
-            "display-show-highlights",
-        ] {
-            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
+        for key in ["display-size", "display-width", "display-spacing"] {
+            let [x, y, w, h] = elem_rect(&rt, key);
+            // Click the 3rd segment (Large / Wide / Loose).
+            let cx = x + w * (2.5 / 3.0);
+            let cy = y + h * 0.5;
+            rt.pointer_down(cx, cy);
+            rt.pointer_up(cx, cy);
             rt.frame(1.0 / 60.0);
         }
+        let (x, y) = rt
+            .find("display-show-highlights")
+            .expect("missing display-show-highlights");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
 
         assert_eq!(rt.state.settings.book_size, data::BookSize::Large);
         assert_eq!(rt.state.settings.book_width, data::BookWidth::Wide);
@@ -1369,7 +1384,7 @@ mod tests {
         rt.pointer_down(dx, dy);
         rt.pointer_up(dx, dy);
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("delete-modal").is_some());
+        assert!(rt.find("delete-dialog").is_some());
 
         let (cx, cy) = rt.find("delete-confirm-btn").expect("delete-confirm-btn");
         rt.pointer_down(cx, cy);
@@ -1484,9 +1499,9 @@ mod tests {
         ));
 
         // Width segmented control & Display title switch.
-        let (wx, wy) = rt.find("settings-width-wide").expect("width wide");
-        rt.pointer_down(wx, wy);
-        rt.pointer_up(wx, wy);
+        let [wx, wy, ww, wh] = elem_rect(&rt, "settings-width");
+        rt.pointer_down(wx + ww * 0.5, wy + wh * 0.5);
+        rt.pointer_up(wx + ww * 0.5, wy + wh * 0.5);
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.settings.width, data::EditorWidth::Wide);
 
@@ -1541,5 +1556,110 @@ mod tests {
         assert!(!ws2.settings.show_title);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn command_palette_and_ctrl_o_file_picker_work() {
+        let mut rt = runtime_for(samples::apply_editor);
+        rt.on_key = Some(ui::on_key);
+        let cmd = |ch: char| rune::KeyEvent {
+            key: rune::Key::Command(ch),
+            mods: rune::Mods {
+                cmd: true,
+                ..Default::default()
+            },
+        };
+
+        // Focus the note body first and verify Mod+K still opens the command palette.
+        let (bx, by) = rt.find("note-body:0").expect("note-body:0");
+        rt.pointer_down(bx, by);
+        rt.pointer_up(bx, by);
+        rt.frame(1.0 / 60.0);
+
+        rt.key(cmd('k'));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.palette.open, Some(data::PaletteKind::Commands));
+        assert!(rt.find("palette-modal").is_some());
+        assert!(rt.find("palette-input").is_some());
+
+        // Clicking blank interior space inside the palette must NOT close it.
+        let p_rect = elem_rect(&rt, "palette-modal");
+        rt.pointer_down(p_rect[0] + p_rect[2] - 8.0, p_rect[1] + 6.0);
+        rt.pointer_up(p_rect[0] + p_rect[2] - 8.0, p_rect[1] + 6.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("palette-modal").is_some());
+
+        // Filter commands via fuzzy/folded query ("tgl sdb" -> "Toggle sidebar") and press Enter.
+        rt.state.palette.query.replace_text("toggle side".to_string());
+        rt.state.palette.selected = 0;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            ui::palette::filtered_items(&rt.state, data::PaletteKind::Commands)
+                .first()
+                .map(|i| i.title.as_str()),
+            Some("Toggle sidebar")
+        );
+        assert!(rt.state.sidebar_open);
+        rt.key(rune::KeyEvent::from(rune::Key::Enter));
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.sidebar_open);
+        assert!(rt.find("palette-modal").is_none());
+
+        // Open command palette again, switch directly to Ctrl+O file picker, and verify items.
+        rt.key(cmd('k'));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.palette.open, Some(data::PaletteKind::Commands));
+        rt.key(cmd('o'));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.palette.open, Some(data::PaletteKind::Files));
+
+        // Non-matching query shows empty state.
+        rt.state
+            .palette
+            .query
+            .replace_text("zzzz-no-match-999".to_string());
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("palette-empty").is_some());
+
+        // Search by book title ("moby") and open Moby-Dick with Enter.
+        rt.state.palette.query.replace_text("moby".to_string());
+        rt.state.palette.selected = 0;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        let matches = ui::palette::filtered_items(&rt.state, data::PaletteKind::Files);
+        assert_eq!(
+            matches.first().map(|m| m.title.as_str()),
+            Some("Moby-Dick; or, The Whale")
+        );
+        rt.key(rune::KeyEvent::from(rune::Key::Enter));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("palette-modal").is_none());
+        assert_eq!(rt.state.on_screen, data::Tab::Book(data::BookId(0)));
+
+        // Open Ctrl+O again, arrow down, verify selection wraps/moves, and dismiss via outside click.
+        rt.key(cmd('o'));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.palette.selected, 0);
+        rt.key(rune::KeyEvent::from(rune::Key::Down));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.palette.selected, 1);
+        rt.key(rune::KeyEvent::from(rune::Key::Up));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.palette.selected, 0);
+        rt.pointer_down(10.0, 10.0);
+        rt.pointer_up(10.0, 10.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("palette-modal").is_none());
+
+        // F2 starts renaming the currently open book and opens the sidebar.
+        rt.key(rune::KeyEvent::from(rune::Key::Function(2)));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.sidebar_open);
+        assert_eq!(
+            rt.state.sidebar_edit,
+            Some(data::SidebarEdit::RenameBook(data::BookId(0)))
+        );
     }
 }

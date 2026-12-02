@@ -424,6 +424,19 @@ pub struct SettingsUiState {
     pub export_error: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaletteKind {
+    Commands,
+    Files,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PaletteState {
+    pub open: Option<PaletteKind>,
+    pub query: TextEdit,
+    pub selected: usize,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct LinkList {
     pub slash: Option<usize>,
@@ -497,6 +510,7 @@ pub struct Workspace {
     pub sidebar_drag: Option<SidebarDrag>,
     pub sidebar_drop_rects: RefCell<Vec<(String, [f32; 4])>>,
     pub settings_ui: SettingsUiState,
+    pub palette: PaletteState,
     pub delete_confirm: Option<DeleteTarget>,
     pub drop_hover: Option<DropTarget>,
     pub notice: String,
@@ -568,6 +582,7 @@ impl Workspace {
             sidebar_drag: None,
             sidebar_drop_rects: RefCell::new(Vec::new()),
             settings_ui: SettingsUiState::default(),
+            palette: PaletteState::default(),
             delete_confirm: None,
             drop_hover: None,
             notice: String::new(),
@@ -2561,6 +2576,7 @@ impl Workspace {
 
     pub fn open_settings(&mut self) {
         self.close_popovers();
+        self.close_palette();
         self.settings_ui.open = true;
         self.settings_ui.exported_path.clear();
         self.settings_ui.export_error.clear();
@@ -2571,6 +2587,21 @@ impl Workspace {
         self.settings_ui.open = false;
         self.settings_ui.exported_path.clear();
         self.settings_ui.export_error.clear();
+    }
+
+    pub fn open_palette(&mut self, kind: PaletteKind) {
+        self.close_popovers();
+        self.close_settings();
+        self.delete_confirm = None;
+        self.palette.open = Some(kind);
+        self.palette.query.replace_text(String::new());
+        self.palette.selected = 0;
+    }
+
+    pub fn close_palette(&mut self) {
+        self.palette.open = None;
+        self.palette.query.replace_text(String::new());
+        self.palette.selected = 0;
     }
 
     pub fn set_font_size(&mut self, size: f32) {

@@ -6,6 +6,7 @@ use rune::{
     Color, Cursor, Cx, El, Icon, Link, PointerPress, ScrollSpec, SelectionChange, Span, SurfaceFit,
     TextHighlight, Tx, WheelEvent, col, el, row, spacer, text,
 };
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, SegmentedControl, Switch};
 
 use crate::book::epub::{BlockKind, FlowBlock};
 use crate::book::reader::{
@@ -902,19 +903,13 @@ fn side_panel(ws: &Workspace, id: BookId, _book_title: &str) -> El {
         )
         .child(spacer())
         .child(
-            el().key("reader-panel-close")
-                .size(36.0, 36.0)
-                .center()
-                .radius(8.0)
-                .cursor(Cursor::Pointer)
-                .role("button")
+            IconButton::new(&icons::CLOSE)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Large)
                 .label("Close panel")
-                .focusable(true)
-                .fill(Color::TRANSPARENT)
-                .hover_fill(p.surface_6)
-                .press_fill(p.surface_7)
                 .on_press(|ws: &mut Workspace| ws.toggle_reader_panel(ws.reader_panel))
-                .child(icons::glyph_stroke(&icons::CLOSE, 15.0, p.ink_muted, 1.8)),
+                .build(theme::kit())
+                .key("reader-panel-close"),
         );
 
     let body = match ws.reader_panel {
@@ -1214,36 +1209,63 @@ fn display_panel(ws: &Workspace) -> El {
             "Text size",
             segmented_control(
                 "display-size",
-                &[
-                    ("Small", s.book_size == BookSize::Small, BookSize::Small),
-                    ("Medium", s.book_size == BookSize::Medium, BookSize::Medium),
-                    ("Large", s.book_size == BookSize::Large, BookSize::Large),
-                ],
-                |ws, val| ws.set_book_display(|s| s.book_size = val),
+                "Text size",
+                &["Small", "Medium", "Large"],
+                match s.book_size {
+                    BookSize::Small => 0,
+                    BookSize::Medium => 1,
+                    BookSize::Large => 2,
+                },
+                |ws, idx| {
+                    let val = match idx {
+                        0 => BookSize::Small,
+                        1 => BookSize::Medium,
+                        _ => BookSize::Large,
+                    };
+                    ws.set_book_display(|s| s.book_size = val);
+                },
             ),
         ))
         .child(display_section(
             "Line width",
             segmented_control(
                 "display-width",
-                &[
-                    ("Narrow", s.book_width == BookWidth::Narrow, BookWidth::Narrow),
-                    ("Normal", s.book_width == BookWidth::Normal, BookWidth::Normal),
-                    ("Wide", s.book_width == BookWidth::Wide, BookWidth::Wide),
-                ],
-                |ws, val| ws.set_book_display(|s| s.book_width = val),
+                "Line width",
+                &["Narrow", "Normal", "Wide"],
+                match s.book_width {
+                    BookWidth::Narrow => 0,
+                    BookWidth::Normal => 1,
+                    BookWidth::Wide => 2,
+                },
+                |ws, idx| {
+                    let val = match idx {
+                        0 => BookWidth::Narrow,
+                        1 => BookWidth::Normal,
+                        _ => BookWidth::Wide,
+                    };
+                    ws.set_book_display(|s| s.book_width = val);
+                },
             ),
         ))
         .child(display_section(
             "Line height",
             segmented_control(
                 "display-spacing",
-                &[
-                    ("Tight", s.book_spacing == BookSpacing::Tight, BookSpacing::Tight),
-                    ("Normal", s.book_spacing == BookSpacing::Normal, BookSpacing::Normal),
-                    ("Loose", s.book_spacing == BookSpacing::Loose, BookSpacing::Loose),
-                ],
-                |ws, val| ws.set_book_display(|s| s.book_spacing = val),
+                "Line height",
+                &["Tight", "Normal", "Loose"],
+                match s.book_spacing {
+                    BookSpacing::Tight => 0,
+                    BookSpacing::Normal => 1,
+                    BookSpacing::Loose => 2,
+                },
+                |ws, idx| {
+                    let val = match idx {
+                        0 => BookSpacing::Tight,
+                        1 => BookSpacing::Normal,
+                        _ => BookSpacing::Loose,
+                    };
+                    ws.set_book_display(|s| s.book_spacing = val);
+                },
             ),
         ))
         .child(
@@ -1258,11 +1280,18 @@ fn display_panel(ws: &Workspace) -> El {
                         .color(p.ink)
                         .grow(1.0),
                 )
-                .child(toggle_switch(
-                    "display-show-highlights",
-                    s.show_highlights,
-                    |ws| ws.set_book_display(|s| s.show_highlights = !s.show_highlights),
-                )),
+                .child(
+                    Switch::new(s.show_highlights)
+                        .flat()
+                        .control_size(ControlSize::Mini)
+                        .label("Show highlights")
+                        .hide_label()
+                        .on_toggle(|ws: &mut Workspace| {
+                            ws.set_book_display(|s| s.show_highlights = !s.show_highlights);
+                        })
+                        .build(theme::kit())
+                        .key("display-show-highlights"),
+                ),
         )
 }
 
@@ -1279,76 +1308,22 @@ fn display_section(label: &str, control: El) -> El {
         .child(control)
 }
 
-fn segmented_control<T: Copy + 'static>(
+fn segmented_control(
     group_key: &str,
-    items: &[(&str, bool, T)],
-    on_select: fn(&mut Workspace, T),
+    label: &str,
+    items: &[&str],
+    selected: usize,
+    on_select: fn(&mut Workspace, usize),
 ) -> El {
-    let p = theme::palette();
-    let mut bar = row()
+    SegmentedControl::new(items, Some(selected))
+        .label(label)
+        .width(None)
+        .on_pick(move |ws: &mut Workspace, idx, tx| {
+            on_select(ws, idx);
+            tx.wake_after(std::time::Duration::from_millis(16));
+        })
+        .build(theme::kit())
         .key(group_key)
-        .w_full()
-        .padding(3.0)
-        .gap(2.0)
-        .radius(8.0)
-        .fill(p.surface_4)
-        .border(1.0, p.line);
-
-    for &(label, active, val) in items {
-        bar = bar.child(
-            el().key(format!("{group_key}:{label}"))
-                .grow(1.0)
-                .h(30.0)
-                .center()
-                .radius(6.0)
-                .cursor(Cursor::Pointer)
-                .role("button")
-                .label(label.to_string())
-                .focusable(true)
-                .fill(if active {
-                    p.surface_7
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover_fill(if active { p.surface_7 } else { p.surface_5 })
-                .on_press_tx(move |ws: &mut Workspace, tx| {
-                    on_select(ws, val);
-                    tx.wake_after(std::time::Duration::from_millis(16));
-                })
-                .child(
-                    text(label)
-                        .font(sans(12.5, if active { 500.0 } else { 400.0 }, 1.2))
-                        .color(if active { p.ink_strong } else { p.ink_quiet }),
-                ),
-        );
-    }
-    bar
-}
-
-fn toggle_switch(key: &str, on: bool, on_toggle: fn(&mut Workspace)) -> El {
-    let p = theme::palette();
-    let mut track = row()
-        .key(key)
-        .size(36.0, 20.0)
-        .px(3.0)
-        .items_center()
-        .radius(999.0)
-        .cursor(Cursor::Pointer)
-        .role("switch")
-        .label("Show highlights")
-        .focusable(true)
-        .fill(if on { p.gilt } else { p.surface_6 })
-        .on_press(on_toggle);
-    if on {
-        track = track.justify_end();
-    } else {
-        track = track.justify_start();
-    }
-    track.child(
-        el().size(14.0, 14.0)
-            .radius(999.0)
-            .fill(if on { p.on_accent } else { p.ink_muted }),
-    )
 }
 
 /// Root-level context menu shown when right-clicking a highlight card.

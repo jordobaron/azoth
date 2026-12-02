@@ -8,6 +8,7 @@ use rune::{
     Align, Color, Cursor, Cx, Drag, El, FileDialogOptions, Key, KeyEvent, Phase, PointerPress,
     ScrollSpec, Side, SurfaceFit, Tx, col, el, row, spacer, text, text_input,
 };
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 
 use crate::art;
 use crate::covers;
@@ -1244,19 +1245,18 @@ pub fn context_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
 }
 
 /// Root-level modal asking for confirmation before deleting a note, book, or folder.
-pub fn delete_confirm_modal(ws: &Workspace) -> Option<El> {
-    let target = ws.delete_confirm.as_ref()?;
-    let p = theme::palette();
-    let (title, body) = match target {
-        DeleteTarget::Note(id) => {
-            let note = ws.note(*id)?;
+pub fn push_delete_confirm_dialog(ws: &Workspace, layer: &mut Vec<El>) {
+    let Some(target) = ws.delete_confirm.as_ref() else {
+        return;
+    };
+    let Some((title, body)) = (match target {
+        DeleteTarget::Note(id) => ws.note(*id).map(|note| {
             (
                 "Delete note?".to_string(),
                 format!("“{}” will be permanently deleted from disk.", note.title),
             )
-        }
-        DeleteTarget::Book(id) => {
-            let book = ws.book(*id)?;
+        }),
+        DeleteTarget::Book(id) => ws.book(*id).map(|book| {
             (
                 "Delete book?".to_string(),
                 format!(
@@ -1264,7 +1264,7 @@ pub fn delete_confirm_modal(ws: &Workspace) -> Option<El> {
                     book.shown_title()
                 ),
             )
-        }
+        }),
         DeleteTarget::Folder(folder) => {
             let notes = ws.notes_inside(folder);
             let books = ws.books_inside(folder);
@@ -1292,102 +1292,64 @@ pub fn delete_confirm_modal(ws: &Workspace) -> Option<El> {
                     inside.join(" and ")
                 )
             };
-            ("Delete folder?".to_string(), detail)
+            Some(("Delete folder?".to_string(), detail))
         }
         DeleteTarget::Items(items) => {
             let live: Vec<Entry> = items.iter().copied().filter(|&e| ws.has_entry(e)).collect();
             if live.is_empty() {
-                return None;
-            }
-            let label = data::count_entries_label(&live);
-            let has_books = live.iter().any(|e| matches!(e, Entry::Book(_)));
-            let extra = if has_books {
-                " along with their reading places and highlights"
+                None
             } else {
-                ""
-            };
-            (
-                format!("Delete {label}?"),
-                format!("{label} will be permanently deleted from disk{extra}."),
-            )
+                let label = data::count_entries_label(&live);
+                let has_books = live.iter().any(|e| matches!(e, Entry::Book(_)));
+                let extra = if has_books {
+                    " along with their reading places and highlights"
+                } else {
+                    ""
+                };
+                Some((
+                    format!("Delete {label}?"),
+                    format!("{label} will be permanently deleted from disk{extra}."),
+                ))
+            }
         }
+    }) else {
+        return;
     };
 
-    let cancel_btn = row()
-        .key("delete-cancel-btn")
-        .h(34.0)
-        .px(14.0)
-        .items_center()
-        .radius(7.0)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label("Cancel")
-        .focusable(true)
-        .fill(p.surface_5)
-        .hover_fill(p.surface_6)
-        .border(1.0, p.line_control)
+    let kit = theme::kit();
+    let cancel_btn = Button::new("Cancel")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Large)
         .on_press(|ws: &mut Workspace| ws.delete_confirm = None)
-        .child(text("Cancel").font(sans(12.5, 500.0, 1.3)).color(p.ink));
+        .build(kit)
+        .key("delete-cancel-btn");
 
-    let delete_btn = row()
-        .key("delete-confirm-btn")
-        .h(34.0)
-        .px(14.0)
-        .items_center()
-        .radius(7.0)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label("Delete")
-        .focusable(true)
-        .autofocus()
-        .fill(p.madder)
-        .hover_fill(p.madder.alpha(0.88))
-        .border(1.0, p.madder)
+    let delete_btn = Button::new("Delete")
+        .variant(ButtonVariant::Danger)
+        .control_size(ControlSize::Large)
         .on_press(|ws: &mut Workspace| ws.confirm_delete())
-        .child(text("Delete").font(sans(12.5, 500.0, 1.3)).color(p.on_accent));
+        .build(kit)
+        .key("delete-confirm-btn")
+        .autofocus();
 
-    Some(
-        el().key("delete-modal-layer")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .center()
-            .child(
-                el().key("delete-modal-scrim")
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .fill(Color::BLACK.alpha(0.55))
-                    .on_background_press(|ws: &mut Workspace| ws.delete_confirm = None),
-            )
-            .child(
-                col()
-                    .key("delete-modal")
-                    .w(400.0)
-                    .padding(22.0)
-                    .gap(16.0)
-                    .radius(14.0)
-                    .fill(p.surface_4)
-                    .border(1.0, p.line_popover)
-                    .box_shadow(theme::popover_shadow())
-                    .on_background_press(|_: &mut Workspace| {})
-                    .child(
-                        text(title)
-                            .font(sans(18.0, 600.0, 1.2))
-                            .color(p.ink_strong),
-                    )
-                    .child(
-                        text(body)
-                            .font(sans(13.5, 400.0, 1.5))
-                            .color(p.ink_muted)
-                            .wrap(),
-                    )
-                    .child(
-                        row()
-                            .w_full()
-                            .justify_end()
-                            .gap(8.0)
-                            .child(cancel_btn)
-                            .child(delete_btn),
-                    ),
-            ),
-    )
+    Dialog::new("delete", title)
+        .open(true)
+        .description(body)
+        .fit()
+        .width(400.0)
+        .close_button(false)
+        .on_close(|ws: &mut Workspace| ws.delete_confirm = None)
+        .child(
+            row()
+                .w_full()
+                .px(22.0)
+                .pb(20.0)
+                .justify_end()
+                .gap(8.0)
+                .child(cancel_btn)
+                .child(delete_btn),
+        )
+        .build(kit, layer);
 }
 
 /// Floating drag ghost chip following the pointer during an internal sidebar drag.
