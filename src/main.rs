@@ -1414,6 +1414,23 @@ mod tests {
         assert!(rt.find("settings-modal").is_some());
         assert_eq!(rt.state.settings_ui.section, data::SettingsSection::General);
 
+        // Clicking empty non-interactive space inside the modal must NOT close it.
+        let modal_rect = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("settings-modal"))
+            .expect("settings-modal rect")
+            .rect;
+        let inside_x = modal_rect[0] + modal_rect[2] - 40.0;
+        let inside_y = modal_rect[1] + modal_rect[3] - 40.0;
+        rt.pointer_down(inside_x, inside_y);
+        rt.pointer_up(inside_x, inside_y);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find("settings-modal").is_some(),
+            "clicking blank space inside settings modal must keep it open"
+        );
+
         // General: toggle progress and folder counts off.
         let (px, py) = rt.find("settings-show-progress").expect("show-progress");
         rt.pointer_down(px, py);
@@ -1497,6 +1514,19 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.find("settings-modal").is_none());
         assert_eq!(rt.state.settings_ui.section, data::SettingsSection::About);
+
+        // Reopen and verify clicking outside the modal (on the scrim) closes it.
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("settings-modal").is_some());
+        rt.pointer_down(10.0, 10.0);
+        rt.pointer_up(10.0, 10.0);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find("settings-modal").is_none(),
+            "clicking outside settings modal should close it"
+        );
 
         // Reopening the folder reloads all persisted settings from .azoth/settings.json.
         let mut ws2 = Workspace::empty(data::state::StateDb::memory());

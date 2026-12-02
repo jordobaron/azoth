@@ -1392,6 +1392,7 @@ pub fn mark_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
                     .fill(p.surface_4)
                     .border(1.0, p.line_popover)
                     .box_shadow(theme::popover_shadow())
+                    .on_background_press(|_: &mut Workspace| {})
                     .child(
                         row()
                             .key("mark-menu-delete")

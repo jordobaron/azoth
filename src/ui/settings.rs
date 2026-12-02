@@ -514,6 +514,7 @@ pub fn settings_modal(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
         .fill(p.bg_base)
         .border(1.0, p.line_popover)
         .box_shadow(theme::popover_shadow())
+        .on_background_press(|_: &mut Workspace| {})
         .child(nav)
         .child(content);
 
@@ -522,8 +523,12 @@ pub fn settings_modal(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .center()
             .padding(24.0)
-            .fill(Color::BLACK.alpha(0.6))
-            .on_background_press(|ws: &mut Workspace| ws.close_settings())
+            .child(
+                el().key("settings-modal-scrim")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .fill(Color::BLACK.alpha(0.6))
+                    .on_background_press(|ws: &mut Workspace| ws.close_settings()),
+            )
             .child(dialog),
     )
 }

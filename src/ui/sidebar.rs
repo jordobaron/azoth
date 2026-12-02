@@ -878,6 +878,7 @@ pub fn recent_folders_popover(ws: &Workspace) -> El {
         .border(1.0, p.line_popover)
         .radius(12.0)
         .box_shadow(theme::popover_shadow())
+        .on_background_press(|_: &mut Workspace| {})
         .anchored("sidebar-folder-btn", Side::Top, Align::Center, 6.0)
         .on_escape(|ws: &mut Workspace, _| ws.close_popovers());
 
@@ -1007,6 +1008,7 @@ pub fn new_menu_popover() -> El {
         .border(1.0, p.line_popover)
         .radius(12.0)
         .box_shadow(theme::popover_shadow())
+        .on_background_press(|_: &mut Workspace| {})
         .anchored("sidebar-new-btn", Side::Bottom, Align::End, 6.0)
         .on_escape(|ws: &mut Workspace, _| ws.close_popovers())
         .child(menu_item(
@@ -1107,6 +1109,7 @@ pub fn context_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
         .border(1.0, p.line_popover)
         .radius(12.0)
         .box_shadow(theme::popover_shadow())
+        .on_background_press(|_: &mut Workspace| {})
         .child(menu_item(
             "ctx-new-note",
             &icons::FILE_PLUS,
@@ -1363,8 +1366,12 @@ pub fn delete_confirm_modal(ws: &Workspace) -> Option<El> {
         el().key("delete-modal-layer")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .center()
-            .fill(Color::BLACK.alpha(0.55))
-            .on_background_press(|ws: &mut Workspace| ws.delete_confirm = None)
+            .child(
+                el().key("delete-modal-scrim")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .fill(Color::BLACK.alpha(0.55))
+                    .on_background_press(|ws: &mut Workspace| ws.delete_confirm = None),
+            )
             .child(
                 col()
                     .key("delete-modal")
@@ -1375,6 +1382,7 @@ pub fn delete_confirm_modal(ws: &Workspace) -> Option<El> {
                     .fill(p.surface_4)
                     .border(1.0, p.line_popover)
                     .box_shadow(theme::popover_shadow())
+                    .on_background_press(|_: &mut Workspace| {})
                     .child(
                         text(title)
                             .font(sans(18.0, 600.0, 1.2))
