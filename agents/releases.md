@@ -5,7 +5,7 @@
 - Versions with a pre-release suffix (`-alpha`, `-beta`, `-rc.1`) are published
   as GitHub pre-releases.
 - Pushing the `v*` tag triggers `.github/workflows/release.yml`, which runs
-  tests and clippy, builds release binaries for Linux and Windows (and macOS
+  release tests, builds release binaries for Linux and Windows (and macOS
   when repository variable `BUILD_MACOS` is `true`), packages the installers,
   and creates a draft GitHub release with auto-generated notes.
 - `packaging/version.sh` verifies the tag matches `Cargo.toml` and stops the

@@ -25,6 +25,9 @@ jobs:
           components: clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "ci"
+          cache-on-failure: true
 
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
@@ -42,6 +45,9 @@ jobs:
           components: clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "ci"
+          cache-on-failure: true
 
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings

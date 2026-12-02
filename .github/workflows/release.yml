@@ -33,18 +33,16 @@ jobs:
             libxi-dev libasound2-dev libgtk-3-dev file
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "release"
+          cache-on-failure: true
 
-      - name: Lint & test
+      - name: Test & build release
         run: |
-          cargo clippy --all-targets -- -D warnings
-          cargo test
-
-      - name: Build release
-        run: cargo build --release
+          cargo test --release
+          cargo build --release
 
       - name: Package
         run: |
@@ -75,18 +73,16 @@ jobs:
         run: packaging/version.sh >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "release"
+          cache-on-failure: true
 
-      - name: Lint & test
+      - name: Test & build release
         run: |
-          cargo clippy --all-targets -- -D warnings
-          cargo test
-
-      - name: Build release
-        run: cargo build --release
+          cargo test --release
+          cargo build --release
 
       - name: Package
         run: packaging/macos/package.sh "$VERSION"
@@ -108,18 +104,16 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "release"
+          cache-on-failure: true
 
-      - name: Lint & test
+      - name: Test & build release
         run: |
-          cargo clippy --all-targets -- -D warnings
-          cargo test
-
-      - name: Build release
-        run: cargo build --release
+          cargo test --release
+          cargo build --release
 
       - name: Stage binary
         shell: bash

@@ -42,8 +42,5 @@ opt-level = 2
 [profile.dev.package.quick-xml]
 opt-level = 2
 
-[profile.test]
-opt-level = 2
-
-[profile.test.package."*"]
-opt-level = 2
+[profile.release.package.rune-highlights]
+opt-level = 1
