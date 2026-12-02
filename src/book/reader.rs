@@ -2,6 +2,8 @@
 //! 1- or 2-page spread layout, TOC/anchor navigation, and dark-mode image decoding.
 
 use std::collections::HashMap;
+use std::io::Cursor;
+use std::time::{Duration, Instant};
 
 use rune::Pixels;
 
@@ -81,16 +83,23 @@ pub struct FlatTocEntry {
     pub title: String,
     pub target: String,
     pub depth: usize,
+    pub section: Option<usize>,
 }
 
-pub fn flatten_toc(entries: &[TocEntry], depth: usize, out: &mut Vec<FlatTocEntry>) {
+pub fn flatten_toc(
+    book: &EpubBook,
+    entries: &[TocEntry],
+    depth: usize,
+    out: &mut Vec<FlatTocEntry>,
+) {
     for entry in entries {
         out.push(FlatTocEntry {
             title: entry.title.clone(),
+            section: book.section_of(&entry.target),
             target: entry.target.clone(),
             depth,
         });
-        flatten_toc(&entry.children, depth + 1, out);
+        flatten_toc(book, &entry.children, depth + 1, out);
     }
 }
 
@@ -102,6 +111,8 @@ struct LayoutKey {
     spread: usize,
 }
 
+type DecodedImage = (Pixels, f32, f32);
+
 pub struct BookReader {
     pub book: EpubBook,
     pub position: Position,
@@ -110,15 +121,22 @@ pub struct BookReader {
     pub page_w: f32,
     pub page_h: f32,
     pub spread: usize,
+    pub flat_toc: Vec<FlatTocEntry>,
     layout_key: Option<LayoutKey>,
     flows: Vec<Option<SectionFlow>>,
+    anchors: Vec<Option<HashMap<String, usize>>>,
     pages: Vec<Option<Vec<BookPage>>>,
-    images: HashMap<String, Option<(Pixels, f32, f32)>>,
+    page_counts: Vec<Option<usize>>,
+    page_starts: Vec<Vec<usize>>,
+    image_dims: HashMap<String, Option<(f32, f32)>>,
+    images: HashMap<String, (Option<DecodedImage>, usize)>,
 }
 
 impl BookReader {
     pub fn new(book: EpubBook, settings: ReaderLayoutSettings) -> Self {
         let n = book.sections.len();
+        let mut flat_toc = Vec::new();
+        flatten_toc(&book, &book.toc, 0, &mut flat_toc);
         Self {
             book,
             position: Position::default(),
@@ -127,9 +145,14 @@ impl BookReader {
             page_w: settings.page_width,
             page_h: 620.0,
             spread: 1,
+            flat_toc,
             layout_key: None,
             flows: vec![None; n],
+            anchors: vec![None; n],
             pages: vec![None; n],
+            page_counts: vec![None; n],
+            page_starts: vec![Vec::new(); n],
+            image_dims: HashMap::new(),
             images: HashMap::new(),
         }
     }
@@ -167,12 +190,20 @@ impl BookReader {
         if self.layout_key != Some(key) {
             self.layout_key = Some(key);
             self.pages.fill(None);
+            self.page_counts.fill(None);
+            for starts in &mut self.page_starts {
+                starts.clear();
+            }
         }
     }
 
     pub fn ensure_flow(&mut self, section: usize) -> &SectionFlow {
         if section < self.flows.len() && self.flows[section].is_none() {
-            self.flows[section] = Some(self.book.read_section(section));
+            let flow = self.book.read_section(section);
+            if self.anchors[section].is_none() {
+                self.anchors[section] = Some(flow.anchors.clone());
+            }
+            self.flows[section] = Some(flow);
         }
         self.flows
             .get(section)
@@ -180,8 +211,44 @@ impl BookReader {
             .expect("valid section index")
     }
 
+    fn anchor_offset(&mut self, section: usize, frag: &str) -> usize {
+        if section >= self.anchors.len() {
+            return 0;
+        }
+        if self.anchors[section].is_none() {
+            let _ = self.ensure_flow(section);
+        }
+        self.anchors[section]
+            .as_ref()
+            .and_then(|m| m.get(frag).copied())
+            .unwrap_or(0)
+    }
+
+    /// Reads image `(width, height)` from header bytes only without decoding pixels.
+    pub fn image_dimensions(&mut self, href: &str) -> Option<(f32, f32)> {
+        if let Some(&cached) = self.image_dims.get(href) {
+            return cached;
+        }
+        let dims = self.book.read_head(href, 64 * 1024).and_then(|bytes| {
+            let reader = image::ImageReader::new(Cursor::new(&bytes))
+                .with_guessed_format()
+                .ok()?;
+            let (w, h) = reader.into_dimensions().ok()?;
+            if w == 0 || h == 0 {
+                None
+            } else {
+                Some((w as f32, h as f32))
+            }
+        });
+        self.image_dims.insert(href.to_string(), dims);
+        dims
+    }
+
+    /// Lazily decodes full RGBA pixels only for images rendered on the currently visible pages.
     pub fn image_pixels(&mut self, href: &str) -> Option<(Pixels, f32, f32)> {
-        if let Some(cached) = self.images.get(href) {
+        let cur_sec = self.position.section;
+        if let Some((cached, sec)) = self.images.get_mut(href) {
+            *sec = cur_sec;
             return cached.clone();
         }
         let decoded = self.book.read_bytes(href).and_then(|bytes| {
@@ -196,18 +263,22 @@ impl BookReader {
             pixels.set(w, h, rgba.into_raw());
             Some((pixels, w as f32, h as f32))
         });
-        self.images.insert(href.to_string(), decoded.clone());
+        if let Some((_, w, h)) = &decoded {
+            self.image_dims.insert(href.to_string(), Some((*w, *h)));
+        }
+        self.images
+            .insert(href.to_string(), (decoded.clone(), cur_sec));
         decoded
     }
 
-    fn ensure_pages(&mut self, section: usize) {
-        if section >= self.pages.len() || self.pages[section].is_some() {
-            return;
-        }
+    fn paginate_section(&mut self, section: usize) -> Vec<BookPage> {
         if self.flows[section].is_none() {
-            self.flows[section] = Some(self.book.read_section(section));
+            let flow = self.book.read_section(section);
+            if self.anchors[section].is_none() {
+                self.anchors[section] = Some(flow.anchors.clone());
+            }
+            self.flows[section] = Some(flow);
         }
-        // Pre-decode image sizes for any image blocks in this section.
         let image_hrefs: Vec<String> = self.flows[section]
             .as_ref()
             .map(|f| {
@@ -222,25 +293,46 @@ impl BookReader {
             .unwrap_or_default();
         let mut img_sizes = HashMap::new();
         for href in image_hrefs {
-            if let Some((_, w, h)) = self.image_pixels(&href) {
+            if let Some((w, h)) = self.image_dimensions(&href) {
                 img_sizes.insert(href, (w, h));
             }
         }
         let flow = self.flows[section].as_ref().expect("section flow");
         let built = paginate_flow(flow, self.settings, self.page_w, self.page_h, &img_sizes);
+        self.page_counts[section] = Some(built.len());
+        self.page_starts[section] = built.iter().map(|p| p.start_offset).collect();
+        built
+    }
+
+    fn ensure_pages(&mut self, section: usize) {
+        if section >= self.pages.len() || self.pages[section].is_some() {
+            return;
+        }
+        let built = self.paginate_section(section);
         self.pages[section] = Some(built);
+    }
+
+    fn trim_distant(&mut self) {
+        let here = self.position.section;
+        for sec in 0..self.flows.len() {
+            if sec.abs_diff(here) > 1 && self.page_counts[sec].is_some() {
+                self.flows[sec] = None;
+                self.pages[sec] = None;
+            }
+        }
+        if self.images.len() > 24 {
+            self.images.retain(|_, (_, sec)| sec.abs_diff(here) <= 1);
+        }
     }
 
     fn page_index_in(&mut self, section: usize, offset: usize) -> usize {
         self.ensure_pages(section);
-        let Some(list) = self.pages.get(section).and_then(|p| p.as_ref()) else {
-            return 0;
-        };
-        if list.is_empty() {
+        let starts = &self.page_starts[section];
+        if starts.is_empty() {
             return 0;
         }
-        let pos = list.partition_point(|p| p.start_offset <= offset);
-        pos.saturating_sub(1).min(list.len() - 1)
+        let pos = starts.partition_point(|&s| s <= offset);
+        pos.saturating_sub(1).min(starts.len() - 1)
     }
 
     fn first_shown_index(&mut self) -> usize {
@@ -265,6 +357,7 @@ impl BookReader {
                 out.push(first + k);
             }
         }
+        self.trim_distant();
         out
     }
 
@@ -360,8 +453,7 @@ impl BookReader {
                 offset: 0,
             });
         }
-        let flow = self.ensure_flow(sec);
-        let offset = flow.anchors.get(frag).copied().unwrap_or(0);
+        let offset = self.anchor_offset(sec, frag);
         Some(Position {
             section: sec,
             offset,
@@ -384,35 +476,74 @@ impl BookReader {
         }
     }
 
-    /// Ensures all sections have page counts so TOC page numbers and footer
-    /// `p. X of Y` are accurate.
-    pub fn ensure_all_page_counts(&mut self) {
-        for sec in 0..self.book.sections.len() {
-            self.ensure_pages(sec);
-        }
+    /// True while background page counting still has uncounted sections.
+    pub fn has_pending_work(&self) -> bool {
+        self.layout_key.is_some() && self.page_counts.iter().any(Option::is_none)
     }
 
-    pub fn page_of(&mut self, pos: Position) -> usize {
-        if pos.section >= self.book.sections.len() {
+    /// Incrementally counts uncounted sections within `budget` without blocking
+    /// the UI thread. Returns `true` if any section was counted in this call.
+    pub fn work_ahead(&mut self, budget: Duration) -> bool {
+        if self.layout_key.is_none() {
+            return false;
+        }
+        let start = Instant::now();
+        let mut did_work = false;
+        let here = self.position.section;
+        while start.elapsed() < budget {
+            let Some(sec) = self.page_counts.iter().position(Option::is_none) else {
+                break;
+            };
+            let built = self.paginate_section(sec);
+            if sec.abs_diff(here) <= 1 {
+                self.pages[sec] = Some(built);
+            } else {
+                self.flows[sec] = None;
+                self.pages[sec] = None;
+            }
+            did_work = true;
+        }
+        did_work
+    }
+
+    /// Non-blocking global page number of `pos` (1-based), or `0` if any section
+    /// at or before `pos.section` has not been counted yet.
+    pub fn known_page_of(&self, pos: Position) -> usize {
+        if pos.section >= self.page_counts.len() {
             return 0;
         }
         let mut total = 0usize;
-        for sec in 0..pos.section {
-            self.ensure_pages(sec);
-            total += self.pages[sec].as_ref().map_or(1, Vec::len);
+        for &count in self.page_counts.iter().take(pos.section) {
+            let Some(c) = count else {
+                return 0;
+            };
+            total += c;
         }
-        total + self.page_index_in(pos.section, pos.offset) + 1
+        if self.page_counts[pos.section].is_none() {
+            return 0;
+        }
+        let starts = &self.page_starts[pos.section];
+        if starts.is_empty() {
+            return total + 1;
+        }
+        let idx = starts
+            .partition_point(|&s| s <= pos.offset)
+            .saturating_sub(1);
+        total + idx + 1
     }
 
-    pub fn page_info(&mut self) -> (usize, usize) {
-        self.ensure_all_page_counts();
-        let total: usize = self
-            .pages
-            .iter()
-            .map(|p| p.as_ref().map_or(0, Vec::len))
-            .sum();
-        let page = self.page_of(self.position);
-        (page, total)
+    /// Non-blocking page info `(current_page, total_pages, all_known)`.
+    /// Only ensures the current section is paginated; never blocks on the whole book.
+    pub fn page_info(&mut self) -> (usize, usize, bool) {
+        if self.book.sections.is_empty() {
+            return (0, 0, true);
+        }
+        let sec = self.position.section.min(self.book.sections.len() - 1);
+        self.ensure_pages(sec);
+        let all_known = self.page_counts.iter().all(Option::is_some);
+        let total: usize = self.page_counts.iter().flatten().sum();
+        let page = self.known_page_of(self.position);
+        (page, total, all_known)
     }
 
     pub fn progress(&mut self) -> f64 {
@@ -420,31 +551,60 @@ impl BookReader {
         if total == 0 {
             return 0.0;
         }
-        let before: usize = self.book.sections[..self.position.section]
-            .iter()
-            .map(|s| s.size)
-            .sum();
-        let sec = self.position.section;
+        let sec = self.position.section.min(self.book.sections.len() - 1);
+        let before: usize = self.book.sections[..sec].iter().map(|s| s.size).sum();
         let len = self.ensure_flow(sec).full_text.len().max(1);
         let frac = (self.position.offset.min(len) as f64) / (len as f64);
         let cur_size = self.book.sections[sec].size as f64;
         ((before as f64 + frac * cur_size) / total as f64).clamp(0.0, 1.0)
     }
 
-    pub fn title_at(&mut self, pos: Position) -> String {
-        let mut flat = Vec::new();
-        flatten_toc(&self.book.toc, 0, &mut flat);
-        let mut best: Option<((usize, usize), String)> = None;
-        let here = (pos.section, pos.offset);
-        for entry in flat {
-            if let Some(p) = self.position_of(&entry.target) {
-                let at = (p.section, p.offset);
-                if at <= here && best.as_ref().is_none_or(|(b, _)| at >= *b) {
-                    best = Some((at, entry.title));
-                }
+    /// Index in `self.flat_toc` of the chapter active at `pos`. Only reads anchors
+    /// for `pos.section` and the last TOC section before it (at most 2 sections).
+    pub fn active_toc_index_at(&mut self, pos: Position) -> Option<usize> {
+        let mut before: Option<usize> = None;
+        for entry in &self.flat_toc {
+            if let Some(sec) = entry.section
+                && sec < pos.section
+            {
+                before = Some(before.map_or(sec, |b| b.max(sec)));
             }
         }
-        best.map(|(_, t)| t).unwrap_or_default()
+        let here = (pos.section, pos.offset);
+        let mut best: Option<(usize, (usize, usize))> = None;
+        let candidates: Vec<(usize, usize, String)> = self
+            .flat_toc
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| {
+                let sec = e.section?;
+                if sec == pos.section || Some(sec) == before {
+                    Some((i, sec, e.target.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for (i, sec, target) in candidates {
+            let (_, frag) = split_href(&target);
+            let offset = if frag.is_empty() {
+                0
+            } else {
+                self.anchor_offset(sec, frag)
+            };
+            let at = (sec, offset);
+            if at <= here && best.is_none_or(|(_, b)| at >= b) {
+                best = Some((i, at));
+            }
+        }
+        best.map(|(i, _)| i)
+    }
+
+    pub fn title_at(&mut self, pos: Position) -> String {
+        self.active_toc_index_at(pos)
+            .and_then(|i| self.flat_toc.get(i))
+            .map(|e| e.title.clone())
+            .unwrap_or_default()
     }
 
     pub fn chapter_title(&mut self) -> String {

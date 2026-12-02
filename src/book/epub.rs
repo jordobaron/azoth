@@ -179,6 +179,17 @@ impl EpubBook {
         }
     }
 
+    pub fn read_head(&self, href: &str, max_bytes: usize) -> Option<Vec<u8>> {
+        let (path, _) = split_href(href);
+        match &self.source {
+            BookSource::Zip(z) => z.read_head(path, max_bytes).ok(),
+            BookSource::Sample(m) => m.get(path).map(|s| {
+                let bytes = s.as_bytes();
+                bytes[..bytes.len().min(max_bytes)].to_vec()
+            }),
+        }
+    }
+
     pub fn read_section(&self, index: usize) -> SectionFlow {
         let Some(sec) = self.sections.get(index) else {
             return SectionFlow::default();

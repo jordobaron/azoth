@@ -1047,12 +1047,22 @@ impl Workspace {
         changed
     }
 
-    /// How soon the next dirty note or expiring notice needs a wake-up, if any.
+    /// How soon the next dirty note, expiring notice, or background book page count needs a wake-up.
     pub fn next_save_wait(&self) -> Option<Duration> {
         let now = Instant::now();
         let mut soonest: Option<Duration> = self
             .notice_until
             .map(|until| until.saturating_duration_since(now));
+        if let Some(book_id) = self.current_book()
+            && let Some(cell) = self.readers.get(&book_id)
+            && cell.borrow().has_pending_work()
+        {
+            let step = Duration::from_millis(16);
+            soonest = Some(match soonest {
+                Some(cur) => cur.min(step),
+                None => step,
+            });
+        }
         if !self.dir.is_empty() {
             for note in &self.notes {
                 if note.dirty && note.failures < SAVE_TRIES {
@@ -1068,6 +1078,27 @@ impl Workspace {
             }
         }
         soonest
+    }
+
+    /// Runs a bounded slice of background page counting for the open book.
+    /// Returns `true` when page counts updated and the UI should refresh.
+    pub fn work_book_ahead(&mut self, budget: Duration) -> bool {
+        let Some(book_id) = self.current_book() else {
+            return false;
+        };
+        let Some(cell) = self.readers.get(&book_id) else {
+            return false;
+        };
+        let (worked, finished) = {
+            let mut reader = cell.borrow_mut();
+            let worked = reader.work_ahead(budget);
+            let finished = worked && !reader.has_pending_work();
+            (worked, finished)
+        };
+        if finished {
+            self.save_book_place(book_id);
+        }
+        worked
     }
 
     pub fn save_all(&mut self) {
@@ -1571,7 +1602,7 @@ impl Workspace {
         let Some(cell) = self.readers.get(&id) else {
             return;
         };
-        let (sec_href, offset, progress, page, pages, chapter, at_end) = {
+        let (sec_href, offset, progress, page, pages, all_known, chapter, at_end) = {
             let mut reader = cell.borrow_mut();
             let pos = reader.position;
             let sec_href = reader
@@ -1581,18 +1612,22 @@ impl Workspace {
                 .map(|s| s.href.clone())
                 .unwrap_or_default();
             let progress = reader.progress();
-            let (page, pages) = reader.page_info();
+            let (page, pages, all_known) = reader.page_info();
             let chapter = reader.chapter_title();
             let at_end = reader.at_end();
-            (sec_href, pos.offset, progress, page, pages, chapter, at_end)
+            (
+                sec_href, pos.offset, progress, page, pages, all_known, chapter, at_end,
+            )
         };
         let now = self.now_unix();
         let data_to_write = if let Some(book) = self.book_mut(id) {
             book.data.section = sec_href;
             book.data.offset = offset;
             book.data.progress = progress;
-            book.data.page = page;
-            book.data.pages = pages;
+            if all_known && pages > 0 {
+                book.data.page = page;
+                book.data.pages = pages;
+            }
             book.data.chapter = chapter;
             if at_end && book.data.finished_at <= 0.0 {
                 book.data.finished_at = now;
@@ -1684,7 +1719,7 @@ impl Workspace {
                 offset: sel.first,
             };
             let chapter = reader.title_at(pos);
-            let page = reader.page_of(pos);
+            let page = reader.known_page_of(pos);
             let section_order: HashMap<String, usize> = reader
                 .book
                 .sections

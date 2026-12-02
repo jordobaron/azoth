@@ -119,10 +119,20 @@ impl ZipArchive {
     }
 
     pub fn read(&self, name: &str) -> Result<Vec<u8>, String> {
+        self.read_limit(name, MAX_UNCOMPRESSED)
+    }
+
+    /// Reads at most `max_bytes` decompressed bytes of an entry (fast path for
+    /// reading image header dimensions without inflating large images).
+    pub fn read_head(&self, name: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+        self.read_limit(name, max_bytes.min(MAX_UNCOMPRESSED))
+    }
+
+    fn read_limit(&self, name: &str, limit: usize) -> Result<Vec<u8>, String> {
         let entry = self
             .lookup(name)
             .ok_or_else(|| format!("missing EPUB entry: {name}"))?;
-        if entry.uncompressed_size as usize > MAX_UNCOMPRESSED {
+        if limit == MAX_UNCOMPRESSED && entry.uncompressed_size as usize > MAX_UNCOMPRESSED {
             return Err(format!("EPUB entry too large: {name}"));
         }
         let compressed = match &self.source {
@@ -130,14 +140,15 @@ impl ZipArchive {
             Source::File(path) => read_local_from_file(path, entry)?,
         };
         match entry.method {
-            0 => Ok(compressed),
+            0 => {
+                let end = compressed.len().min(limit);
+                Ok(compressed[..end].to_vec())
+            }
             8 => {
                 let decoder = DeflateDecoder::new(&compressed[..]);
-                let mut out = Vec::with_capacity(entry.uncompressed_size.min(1 << 20) as usize);
-                decoder
-                    .take(MAX_UNCOMPRESSED as u64)
-                    .read_to_end(&mut out)
-                    .map_err(|e| format!("failed to deflate {name}: {e}"))?;
+                let cap = (entry.uncompressed_size as usize).min(limit).min(1 << 20);
+                let mut out = Vec::with_capacity(cap);
+                let _ = decoder.take(limit as u64).read_to_end(&mut out);
                 Ok(out)
             }
             m => Err(format!("unsupported ZIP method {m} in {name}")),

@@ -140,7 +140,11 @@ fn reading_card(book: &BookFile) -> El {
         .fill(p.surface_1)
         .border(1.0, p.line_raised)
         .hover_border(p.line_strong)
-        .on_press(move |ws: &mut Workspace| ws.open_book(id))
+        .on_press_tx(move |ws: &mut Workspace, tx| {
+            tx.instant();
+            ws.open_book(id);
+            tx.wake_after(std::time::Duration::from_millis(16));
+        })
         .child(covers::titled_cover(book, 104.0, 156.0, 13.0))
         .child(info_col)
 }
@@ -305,7 +309,11 @@ fn book_row(book: &BookFile) -> El {
         .fill(Color::TRANSPARENT)
         .hover_fill(p.surface_3)
         .press_fill(p.surface_3)
-        .on_press(move |ws: &mut Workspace| ws.open_book(id))
+        .on_press_tx(move |ws: &mut Workspace, tx| {
+            tx.instant();
+            ws.open_book(id);
+            tx.wake_after(std::time::Duration::from_millis(16));
+        })
         .child(covers::list_cover(book))
         .child(
             col()

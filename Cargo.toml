@@ -32,6 +32,15 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.dev.package.image]
+opt-level = 2
+
+[profile.dev.package.quick-xml]
+opt-level = 2
+
 [profile.test]
 opt-level = 2
 

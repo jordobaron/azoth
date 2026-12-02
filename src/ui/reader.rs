@@ -9,8 +9,8 @@ use rune::{
 
 use crate::book::epub::{BlockKind, FlowBlock};
 use crate::book::reader::{
-    BookPage, BookSelection, PAGE_BOTTOM, PAGE_TOP, PageSlice, ReaderLayoutSettings, SPREAD_GAP,
-    flatten_toc,
+    BookPage, BookSelection, PAGE_BOTTOM, PAGE_TOP, PageSlice, Position, ReaderLayoutSettings,
+    SPREAD_GAP,
 };
 use crate::data::{
     self, BookId, BookSize, BookSpacing, BookWidth, Highlight, ReaderPanel, Workspace, links,
@@ -117,6 +117,7 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
         chapter_title,
         page_num,
         total_pages,
+        pages_known,
         progress,
         at_start,
         at_end,
@@ -184,7 +185,7 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
 
         let selection = reader.selection.clone();
         let chapter_title = reader.chapter_title();
-        let (page_num, total_pages) = reader.page_info();
+        let (page_num, total_pages, pages_known) = reader.page_info();
         let progress = reader.progress();
         let at_start = reader.at_start();
         let at_end = reader.at_end();
@@ -200,6 +201,7 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
             chapter_title,
             page_num,
             total_pages,
+            pages_known,
             progress,
             at_start,
             at_end,
@@ -261,8 +263,8 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
         .child(reader_footer(
             id,
             &chapter_title,
-            page_num,
-            total_pages,
+            if pages_known { page_num } else { 0 },
+            if pages_known { total_pages } else { 0 },
             progress,
             at_start,
             at_end,
@@ -930,28 +932,24 @@ fn contents_panel(ws: &Workspace, id: BookId) -> El {
 
     let (entries, active_idx) = {
         let mut reader = cell.borrow_mut();
-        let mut flat = Vec::new();
-        flatten_toc(&reader.book.toc, 0, &mut flat);
-        let here = (reader.position.section, reader.position.offset);
-        let mut rows_data: Vec<TocRow> = Vec::new();
-        let mut best_active: Option<(usize, (usize, usize))> = None;
-        for (i, entry) in flat.into_iter().enumerate() {
-            let pos = reader.position_of(&entry.target);
-            let page = pos.map_or(0, |pos| reader.page_of(pos));
-            if let Some(pos) = pos {
-                let at = (pos.section, pos.offset);
-                if at <= here && best_active.is_none_or(|(_, b)| at >= b) {
-                    best_active = Some((i, at));
+        let pos = reader.position;
+        let active_idx = reader.active_toc_index_at(pos);
+        let rows_data: Vec<TocRow> = reader
+            .flat_toc
+            .iter()
+            .map(|entry| {
+                let page = entry
+                    .section
+                    .map_or(0, |sec| reader.known_page_of(Position { section: sec, offset: 0 }));
+                TocRow {
+                    title: entry.title.clone(),
+                    target: entry.target.clone(),
+                    depth: entry.depth,
+                    page,
                 }
-            }
-            rows_data.push(TocRow {
-                title: entry.title,
-                target: entry.target,
-                depth: entry.depth,
-                page,
-            });
-        }
-        (rows_data, best_active.map(|(i, _)| i))
+            })
+            .collect();
+        (rows_data, active_idx)
     };
 
     if entries.is_empty() {
@@ -1289,7 +1287,10 @@ fn segmented_control<T: Copy + 'static>(
                     Color::TRANSPARENT
                 })
                 .hover_fill(if active { p.surface_7 } else { p.surface_5 })
-                .on_press(move |ws: &mut Workspace| on_select(ws, val))
+                .on_press_tx(move |ws: &mut Workspace, tx| {
+                    on_select(ws, val);
+                    tx.wake_after(std::time::Duration::from_millis(16));
+                })
                 .child(
                     text(label)
                         .font(sans(12.5, if active { 500.0 } else { 400.0 }, 1.2))

@@ -17,7 +17,8 @@ use crate::data::Workspace;
 use crate::data::samples;
 
 fn poll_workspace(ws: &mut Workspace, _time_s: f64, tx: &mut Tx) -> bool {
-    let changed = ws.save_due();
+    let mut changed = ws.save_due();
+    changed |= ws.work_book_ahead(std::time::Duration::from_millis(4));
     if let Some(wait) = ws.next_save_wait() {
         tx.wake_after(wait);
     }
@@ -697,5 +698,134 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn live_notes_epubs_open_quickly_without_hanging() {
+        let dir = std::path::Path::new(r"C:\notes");
+        if !dir.is_dir() {
+            return;
+        }
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("epub") {
+                continue;
+            }
+            let t0 = std::time::Instant::now();
+            let epub = book::epub::EpubBook::open_file(&path)
+                .unwrap_or_else(|e| panic!("failed to open {}: {e}", path.display()));
+            let open_ms = t0.elapsed().as_millis();
+            let sec_count = epub.sections.len();
+            let toc_count = epub.toc.len();
+
+            let mut reader = book::reader::BookReader::new(
+                epub,
+                book::reader::ReaderLayoutSettings::from_settings(&data::Settings::default()),
+            );
+            let t1 = std::time::Instant::now();
+            reader.sync_viewport(900.0, 720.0, reader.settings);
+            let shown = reader.shown_page_indices();
+            let _ = reader.chapter_title();
+            let _ = reader.page_info();
+            let first_frame_ms = t1.elapsed().as_millis();
+            assert!(!shown.is_empty(), "{}", path.display());
+            assert!(
+                open_ms + first_frame_ms < 2000,
+                "{} took too long to open: open={}ms frame1={}ms",
+                path.display(),
+                open_ms,
+                first_frame_ms
+            );
+
+            // Jump to a middle chapter (e.g., dummy_split_010 in CS:APP) and turn pages.
+            let t2 = std::time::Instant::now();
+            let mid = (sec_count / 4).min(sec_count.saturating_sub(1));
+            reader.go_to_position(mid, 0);
+            let _ = reader.shown_page_indices();
+            let _ = reader.next();
+            let _ = reader.chapter_title();
+            let mid_ms = t2.elapsed().as_millis();
+
+            // Run incremental background counting to completion and verify total time.
+            let t3 = std::time::Instant::now();
+            let mut slices = 0usize;
+            while reader.has_pending_work() && slices < 5000 {
+                reader.work_ahead(std::time::Duration::from_millis(4));
+                slices += 1;
+            }
+            let (_, total_pages, known) = reader.page_info();
+            let bg_ms = t3.elapsed().as_millis();
+            eprintln!(
+                "EPUB {}: {} sections, {} top TOC -> open={}ms, frame1={}ms, mid={}ms, bg_count={}ms ({} slices, {} pages, known={})",
+                path.file_name().unwrap().to_string_lossy(),
+                sec_count,
+                toc_count,
+                open_ms,
+                first_frame_ms,
+                mid_ms,
+                bg_ms,
+                slices,
+                total_pages,
+                known
+            );
+            assert!(known, "background count should complete for {}", path.display());
+            assert!(total_pages > 0);
+        }
+
+        // Also test full Rune UI rendering (Reader + Contents + Chapter 2 + page turns)
+        // against the real C:\notes EPUB using a disposable temp dir for any writes.
+        let cs_path = dir.join("Computer Systems- A Programmer's Perspective (2nd Edition).epub");
+        if cs_path.is_file() {
+            let scratch = std::env::temp_dir().join(format!(
+                "azoth-live-epub-test-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::create_dir_all(&scratch);
+            let mut ws = Workspace::empty(data::state::StateDb::memory());
+            ws.dir = scratch.to_string_lossy().into_owned();
+            ws.books.push(data::BookFile {
+                id: data::BookId(0),
+                title: "Computer Systems".to_string(),
+                folder: String::new(),
+                key: "Computer Systems- A Programmer's Perspective (2nd Edition).epub".to_string(),
+                path: cs_path,
+                created: 0.0,
+                data: data::BookData::default(),
+            });
+            let t_open = std::time::Instant::now();
+            assert!(ws.ensure_reader(data::BookId(0)));
+            ws.tabs = vec![data::Tab::Book(data::BookId(0))];
+            ws.on_screen = data::Tab::Book(data::BookId(0));
+            let mut rt = Runtime::new(ws, ui::view, theme::WINDOW_SIZE, Env::new(true, 1.0));
+            rt.frame(0.0);
+            let open_ui_ms = t_open.elapsed().as_millis();
+            assert!(rt.find("book-reader:0").is_some());
+
+            // Open Contents panel (hundreds of TOC items) and jump to dummy_split_010.html.
+            let t_toc = std::time::Instant::now();
+            rt.state.reader_panel = data::ReaderPanel::Contents;
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+            let toc_ui_ms = t_toc.elapsed().as_millis();
+            assert!(rt.find("reader-panel").is_some());
+
+            let t_ch2 = std::time::Instant::now();
+            rt.state.go_to_book_target(data::BookId(0), "dummy_split_010.html");
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+            for _ in 0..5 {
+                rt.state.turn_page(data::BookId(0), true);
+                rt.invalidate();
+                rt.frame(1.0 / 60.0);
+            }
+            let ch2_ui_ms = t_ch2.elapsed().as_millis();
+            eprintln!(
+                "CS:APP full Rune UI: open+frame={open_ui_ms}ms, contents_panel={toc_ui_ms}ms, ch2+5turns={ch2_ui_ms}ms"
+            );
+            assert!(open_ui_ms < 2000, "open UI too slow: {open_ui_ms}ms");
+            assert!(toc_ui_ms < 1000, "TOC UI too slow: {toc_ui_ms}ms");
+            assert!(ch2_ui_ms < 2000, "Ch2+5turns UI too slow: {ch2_ui_ms}ms");
+            let _ = std::fs::remove_dir_all(&scratch);
+        }
     }
 }

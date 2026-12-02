@@ -232,7 +232,11 @@ fn book_item(ws: &Workspace, book: &BookFile, depth: usize, searching: bool) -> 
             p.thread_hover
         })
         .press_fill(p.thread_selected)
-        .on_press(move |ws: &mut Workspace| ws.open_book(id))
+        .on_press_tx(move |ws: &mut Workspace, tx| {
+            tx.instant();
+            ws.open_book(id);
+            tx.wake_after(std::time::Duration::from_millis(16));
+        })
         .on_secondary_press(move |ws: &mut Workspace, press: PointerPress, _| {
             ws.close_popovers();
             ws.sidebar_menu = Some((SidebarMenuTarget::Book(id), [press.x, press.y]));
