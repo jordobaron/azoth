@@ -70,6 +70,16 @@ stroke_icon!(
     "book",
     r#"<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/>"#
 );
+stroke_icon!(
+    LIST,
+    "list",
+    r#"<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>"#
+);
+stroke_icon!(
+    PEN,
+    "pen",
+    r#"<path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>"#
+);
 
 /// Small icons get thicker strokes so they stay legible.
 pub fn default_stroke(size: f32) -> f32 {

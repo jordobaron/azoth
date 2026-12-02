@@ -6,7 +6,9 @@ description = "Markdown notes and EPUB reader, built on Rune"
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+flate2 = "1.1.11"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+quick-xml = "0.41"
 rune = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a", default-features = true, features = ["native-file-dialog"] }
 rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "898ec9fc29f2e716d1c9b1e2895f47967afa2b3a" }
 rusqlite = { version = "0.32", features = ["bundled"] }

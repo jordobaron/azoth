@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod art;
+mod book;
 mod covers;
 mod data;
 mod editor;
@@ -40,6 +41,10 @@ fn app_spec() -> AppSpec<Workspace> {
             ("editor", samples::apply_editor),
             ("editor-picker", samples::apply_editor_picker),
             ("editor-error", samples::apply_editor_error),
+            ("reader", samples::apply_reader),
+            ("reader-contents", samples::apply_reader_contents),
+            ("reader-notes", samples::apply_reader_notes),
+            ("reader-display", samples::apply_reader_display),
         ],
         ..AppSpec::new("Azoth", theme::WINDOW_SIZE, Workspace::blank, ui::view)
     }
@@ -83,21 +88,24 @@ mod tests {
     }
 
     #[test]
-    fn books_remain_noops_and_notes_open_in_editor() {
+    fn home_and_sidebar_open_notes_and_books() {
         let mut rt = runtime_for(samples::apply_home_book);
-        let initial_tab = rt.state.on_screen;
-        let initial_tabs = rt.state.tabs.len();
 
-        for key in ["continue-card", "recent-book:0", "sidebar-book:0"] {
-            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.frame(1.0 / 60.0);
-            assert_eq!(rt.state.on_screen, initial_tab);
-            assert_eq!(rt.state.tabs.len(), initial_tabs);
-        }
+        // Clicking Continue reading opens Moby-Dick in the EPUB reader.
+        let (bx, by) = rt.find("continue-card").expect("continue-card");
+        rt.pointer_down(bx, by);
+        rt.pointer_up(bx, by);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.on_screen, data::Tab::Book(data::BookId(0)));
+        assert!(rt.find("book-reader:0").is_some());
+        assert!(rt.find("reader-footer").is_some());
+        assert!(rt.find("reader-rail").is_some());
 
-        // Clicking a recent note opens it in the editor, replacing the Home tab.
+        // Open a fresh Home tab and click a recent note to open the editor.
+        let (tx, ty) = rt.find("new-tab").expect("new-tab");
+        rt.pointer_down(tx, ty);
+        rt.pointer_up(tx, ty);
+        rt.frame(1.0 / 60.0);
         let (nx, ny) = rt.find("recent-note:0").expect("recent-note:0");
         rt.pointer_down(nx, ny);
         rt.pointer_up(nx, ny);
@@ -106,25 +114,188 @@ mod tests {
         assert!(rt.find("note-editor:0").is_some());
         assert!(rt.find("note-title:0").is_some());
         assert!(rt.find("note-body:0").is_some());
+
+        // Clicking the book in the sidebar switches back to the reader tab.
+        let (sx, sy) = rt.find("sidebar-book:0").expect("sidebar-book:0");
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.on_screen, data::Tab::Book(data::BookId(0)));
+        assert!(rt.find("book-reader:0").is_some());
+    }
+
+    #[test]
+    fn reader_turns_pages_navigates_toc_and_creates_highlight_note() {
+        let mut rt = runtime_for(samples::apply_reader);
+        let book_id = data::BookId(0);
+        assert_eq!(rt.state.on_screen, data::Tab::Book(book_id));
+
+        let start_pos = rt.state.readers.get(&book_id).unwrap().borrow().position;
+        let (nx, ny) = rt.find("reader-next").expect("reader-next");
+        rt.pointer_down(nx, ny);
+        rt.pointer_up(nx, ny);
+        rt.frame(1.0 / 60.0);
+        let after_next = rt.state.readers.get(&book_id).unwrap().borrow().position;
+        assert_ne!(after_next, start_pos, "next page button should advance position");
+
+        // Open Contents panel and jump to Chapter 1 ("I: Loomings").
+        let (cx, cy) = rt.find("rail-contents").expect("rail-contents");
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.reader_panel, data::ReaderPanel::Contents);
+        let (tx, ty) = rt.find("toc-item:0").expect("toc-item:0");
+        rt.pointer_down(tx, ty);
+        rt.pointer_up(tx, ty);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.readers.get(&book_id).unwrap().borrow().position.section,
+            0,
+            "clicking first TOC entry should jump to section 0"
+        );
+
+        // Switch to Notes panel, verify mention exists, and create a note from highlight 0.
+        let (mx, my) = rt.find("rail-notes").expect("rail-notes");
+        rt.pointer_down(mx, my);
+        rt.pointer_up(mx, my);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.reader_panel, data::ReaderPanel::Notes);
+        assert!(rt.find("highlight-card:0").is_some());
+        assert!(
+            rt.find("book-mention:1").is_some(),
+            "Whiteness of the Whale note links to Moby-Dick and should appear in mentions"
+        );
+
+        let notes_before = rt.state.notes.len();
+        let (hx, hy) = rt.find("highlight-note:0").expect("highlight-note:0");
+        rt.pointer_down(hx, hy);
+        rt.pointer_up(hx, hy);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.notes.len(), notes_before + 1);
+        let created_id = rt.state.current_note().expect("created highlight note opened");
+        let body = &rt.state.note(created_id).unwrap().body_edit.text;
+        assert!(body.contains("> It was the whiteness of the whale"));
+        assert!(body.contains("Moby-Dick.epub#ch2.xhtml@"));
+    }
+
+    #[test]
+    fn reader_display_panel_updates_settings_and_toggles_highlights() {
+        let mut rt = runtime_for(samples::apply_reader_display);
+        assert_eq!(rt.state.reader_panel, data::ReaderPanel::Display);
+
+        for key in [
+            "display-size:Large",
+            "display-width:Wide",
+            "display-spacing:Loose",
+            "display-show-highlights",
+        ] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+        }
+
+        assert_eq!(rt.state.settings.book_size, data::BookSize::Large);
+        assert_eq!(rt.state.settings.book_width, data::BookWidth::Wide);
+        assert_eq!(rt.state.settings.book_spacing, data::BookSpacing::Loose);
+        assert!(!rt.state.settings.show_highlights);
+    }
+
+    #[test]
+    fn epub_book_persists_place_highlights_and_rejects_drm() {
+        let dir = std::env::temp_dir().join(format!(
+            "azoth-epub-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let container = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Test Treatise</dc:title><dc:creator>A. Reader</dc:creator></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>"#;
+        let nav = r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="ch1.xhtml">Chapter 1: Dawn</a></li><li><a href="ch2.xhtml">Chapter 2: Noon</a></li></ol></nav></body></html>"#;
+        let ch1 = r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Chapter 1: Dawn</h1><p>First morning paragraph of the test treatise.</p></body></html>"#;
+        let ch2 = r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Chapter 2: Noon</h1><p>Second midday paragraph with memorable words to highlight.</p></body></html>"#;
+
+        let good_zip = book::zip::build_test_zip(&[
+            ("META-INF/container.xml", container.as_bytes()),
+            ("OEBPS/content.opf", opf.as_bytes()),
+            ("OEBPS/nav.xhtml", nav.as_bytes()),
+            ("OEBPS/ch1.xhtml", ch1.as_bytes()),
+            ("OEBPS/ch2.xhtml", ch2.as_bytes()),
+        ]);
+        std::fs::write(dir.join("Treatise.epub"), &good_zip).unwrap();
+
+        let drm_zip = book::zip::build_test_zip(&[
+            ("META-INF/container.xml", container.as_bytes()),
+            ("META-INF/rights.xml", b"<rights/>"),
+            ("OEBPS/content.opf", opf.as_bytes()),
+        ]);
+        std::fs::write(dir.join("Locked.epub"), &drm_zip).unwrap();
+
+        let mut ws = Workspace::empty(data::state::StateDb::memory());
+        ws.open_folder(&dir.to_string_lossy());
+        let good_id = ws.find_book_key("Treatise.epub").expect("Treatise.epub");
+        let drm_id = ws.find_book_key("Locked.epub").expect("Locked.epub");
+
+        ws.open_book(good_id);
+        assert!(ws.readers.contains_key(&good_id));
+        ws.go_to_book_target(good_id, "OEBPS/ch2.xhtml");
+        {
+            let mut r = ws.readers.get(&good_id).unwrap().borrow_mut();
+            let flow = r.ensure_flow(1).clone();
+            let needle = "memorable words";
+            let start = flow.full_text.find(needle).unwrap();
+            r.selection = Some(book::reader::BookSelection {
+                section: 1,
+                first: start,
+                stop: start + needle.len(),
+                words: needle.to_string(),
+            });
+        }
+        assert!(ws.add_highlight(good_id));
+        let hash = ws.book(good_id).unwrap().data.hash.clone();
+        assert_eq!(hash.len(), 16);
+        assert!(dir.join(".azoth").join("books").join(format!("{hash}.json")).exists());
+
+        // DRM book records failure without panicking.
+        ws.open_book(drm_id);
+        assert!(!ws.readers.contains_key(&drm_id));
+        assert!(ws.book_failures.get(&drm_id).is_some_and(|e| e.contains("DRM")));
+
+        // Reopening the folder restores section, highlights, and metadata.
+        let mut ws2 = Workspace::empty(data::state::StateDb::memory());
+        ws2.open_folder(&dir.to_string_lossy());
+        let reopened = ws2.find_book_key("Treatise.epub").expect("reopened book");
+        ws2.open_book(reopened);
+        let data = &ws2.book(reopened).unwrap().data;
+        assert_eq!(data.title, "Test Treatise");
+        assert_eq!(data.authors, "A. Reader");
+        assert_eq!(data.section, "OEBPS/ch2.xhtml");
+        assert_eq!(data.highlights.len(), 1);
+        assert_eq!(data.highlights[0].words, "memorable words");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn editor_clicks_task_box_and_wiki_link() {
-        let mut rt = runtime_for(samples::apply_editor);
-        assert!(rt
-            .state
-            .note(data::NoteId(0))
+        let mut ws = Workspace::empty(data::state::StateDb::memory());
+        samples::apply_editor(&mut ws);
+        let note_id = data::NoteId(0);
+        ws.note_mut(note_id)
             .unwrap()
             .body_edit
-            .text
-            .contains("- [x] Prepare vellum"));
+            .replace_text("- [x] Prepare vellum\n- [ ] Compare with [[Whiteness of the Whale]]");
+        let mut rt = Runtime::new(ws, ui::view, theme::WINDOW_SIZE, Env::new(true, 1.0));
+        rt.frame(0.0);
 
-        // Click the first task checkbox link to uncheck it.
-        let (tx, ty) = rt.find("azoth-task:305").or_else(|| {
-            let text = &rt.state.note(data::NoteId(0)).unwrap().body_edit.text;
-            let pos = text.find("[x]").unwrap();
-            rt.find(&format!("azoth-task:{pos}"))
-        }).expect("task checkbox link");
+        // Click the custom checkbox pill at the top-left of the body field.
+        let (bx, by) = rt.find("note-body:0").expect("note-body:0");
+        let rect = rt.element_at(bx, by).expect("body rect").rect();
+        let (tx, ty) = (rect[0] + 8.0, rect[1] + 12.0);
         rt.pointer_move(tx, ty);
         rt.pointer_down(tx, ty);
         rt.frame(1.0 / 60.0);
@@ -132,12 +303,12 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(
             rt.state
-                .note(data::NoteId(0))
+                .note(note_id)
                 .unwrap()
                 .body_edit
                 .text
-                .contains("- [ ] Prepare vellum"),
-            "clicking checked task box should uncheck it"
+                .starts_with("- [ ] Prepare vellum"),
+            "clicking custom checked checkbox pill should uncheck it"
         );
 
         // Click the wiki link [[Whiteness of the Whale]] to open NoteId(1).

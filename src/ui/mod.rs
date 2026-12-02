@@ -3,6 +3,7 @@
 
 pub mod editor;
 pub mod home;
+pub mod reader;
 pub mod sidebar;
 pub mod tabbar;
 
@@ -34,13 +35,14 @@ fn no_folder_page() -> El {
         ))
 }
 
-fn main_column(ws: &Workspace) -> El {
+fn main_column(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
     let page = if ws.dir.is_empty() {
         no_folder_page()
     } else {
         match ws.on_screen {
             Tab::Note(id) => editor::note_page(ws, id),
-            Tab::Home(_) | Tab::Book(_) => home::home_page(ws),
+            Tab::Book(id) => reader::book_page(ws, id, cx),
+            Tab::Home(_) => home::home_page(ws),
         }
     };
 
@@ -64,7 +66,7 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
             .child(sidebar::sidebar(ws))
             .child(el().w(1.0).h_full().fill(p.line_edge));
     }
-    shell = shell.child(main_column(ws));
+    shell = shell.child(main_column(ws, cx));
 
     let mut root = el()
         .key("azoth-root")
@@ -89,6 +91,10 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
         }
     }
 
+    if let Some(menu) = reader::mark_menu_popover(ws, cx) {
+        root = root.child(menu);
+    }
+
     if let Some(picker) = editor::link_picker_popover(ws, cx) {
         root = root.child(picker);
     }
@@ -98,15 +104,53 @@ pub fn view(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
 
 pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     let mods = event.mods;
-    if matches!(event.key, Key::Escape)
-        && (ws.recents_open || ws.new_menu_open || !ws.link_picker.notes.is_empty())
-    {
-        ws.close_popovers();
-        return true;
+    if matches!(event.key, Key::Escape) {
+        if ws.recents_open
+            || ws.new_menu_open
+            || ws.mark_menu.is_some()
+            || !ws.link_picker.notes.is_empty()
+        {
+            ws.close_popovers();
+            return true;
+        }
+        if let Some(book_id) = ws.current_book()
+            && let Some(cell) = ws.readers.get(&book_id)
+            && cell.borrow().selection.is_some()
+        {
+            cell.borrow_mut().selection = None;
+            tx.clear_text_selection();
+            return true;
+        }
     }
     if matches!(event.key, Key::Tab) && mods.ctrl && !mods.alt {
         ws.cycle_tab(if mods.shift { -1 } else { 1 });
         return true;
+    }
+    if !mods.ctrl
+        && !mods.alt
+        && !mods.cmd
+        && !mods.logo
+        && !ws.search.focused
+        && let Some(book_id) = ws.current_book()
+    {
+        match &event.key {
+            Key::Right | Key::PageDown => {
+                ws.turn_page(book_id, true);
+                tx.clear_text_selection();
+                return true;
+            }
+            Key::Left | Key::PageUp => {
+                ws.turn_page(book_id, false);
+                tx.clear_text_selection();
+                return true;
+            }
+            Key::Text(s) if s == " " => {
+                ws.turn_page(book_id, !mods.shift);
+                tx.clear_text_selection();
+                return true;
+            }
+            _ => {}
+        }
     }
     if !mods.alt {
         if event.is_command('b') && mods.shift {

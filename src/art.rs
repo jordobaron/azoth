@@ -107,6 +107,91 @@ pub fn evening_art() -> &'static Pixels {
     ART.get_or_init(|| decode_plain(EVENING_ART_BYTES))
 }
 
+/// High-DPI anti-aliased custom checkbox pixels (72×64, box in 0..64 with 8px right gap).
+pub fn checkbox_pixels(checked: bool) -> &'static Pixels {
+    static UNCHECKED: OnceLock<Pixels> = OnceLock::new();
+    static CHECKED: OnceLock<Pixels> = OnceLock::new();
+    if checked {
+        CHECKED.get_or_init(|| render_checkbox(true))
+    } else {
+        UNCHECKED.get_or_init(|| render_checkbox(false))
+    }
+}
+
+fn sdf_rounded_box(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32) -> f32 {
+    let qx = (px - cx).abs() - hx + r;
+    let qy = (py - cy).abs() - hy + r;
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+}
+
+fn sdf_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let pax = px - ax;
+    let pay = py - ay;
+    let bax = bx - ax;
+    let bay = by - ay;
+    let denom = bax * bax + bay * bay;
+    let h = if denom > 0.0 {
+        ((pax * bax + pay * bay) / denom).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (pax - bax * h).hypot(pay - bay * h)
+}
+
+fn render_checkbox(checked: bool) -> Pixels {
+    let w = 72usize;
+    let h = 64usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    // 64×64 square on the left, 8px clear gap on the right.
+    let cx = 32.0_f32;
+    let cy = 32.0_f32;
+    let half = 28.0_f32;
+    let radius = 13.0_f32;
+    let stroke = 5.5_f32;
+
+    for y in 0..h {
+        let py = y as f32 + 0.5;
+        for x in 0..w {
+            let px = x as f32 + 0.5;
+            let d = sdf_rounded_box(px, py, cx, cy, half, half, radius);
+            let idx = (y * w + x) * 4;
+            if checked {
+                let box_alpha = (0.5 - d).clamp(0.0, 1.0);
+                if box_alpha > 0.0 {
+                    // Checkmark polyline: (18, 33) -> (28, 43) -> (47, 22)
+                    let c1 = sdf_segment(px, py, 18.0, 33.0, 28.0, 43.0);
+                    let c2 = sdf_segment(px, py, 28.0, 43.0, 47.0, 22.0);
+                    let check_d = c1.min(c2) - 3.6;
+                    let check_t = (0.5 - check_d).clamp(0.0, 1.0);
+                    // Blend gilt (#c9a45c) with on_accent (#0a0a0a) where check passes.
+                    let r = (201.0 * (1.0 - check_t) + 10.0 * check_t).round() as u8;
+                    let g = (164.0 * (1.0 - check_t) + 10.0 * check_t).round() as u8;
+                    let b = (92.0 * (1.0 - check_t) + 10.0 * check_t).round() as u8;
+                    rgba[idx] = r;
+                    rgba[idx + 1] = g;
+                    rgba[idx + 2] = b;
+                    rgba[idx + 3] = (box_alpha * 255.0).round() as u8;
+                }
+            } else {
+                // Hollow rounded border in ink_subtle (#9a9a9a).
+                let outer = (0.5 - d).clamp(0.0, 1.0);
+                let inner = (0.5 - (d + stroke)).clamp(0.0, 1.0);
+                let border_a = (outer - inner).clamp(0.0, 1.0);
+                if border_a > 0.0 {
+                    rgba[idx] = 154;
+                    rgba[idx + 1] = 154;
+                    rgba[idx + 2] = 154;
+                    rgba[idx + 3] = (border_a * 255.0).round() as u8;
+                }
+            }
+        }
+    }
+
+    let pixels = Pixels::new();
+    pixels.set(w as u32, h as u32, rgba);
+    pixels
+}
+
 fn decode_plain(bytes: &[u8]) -> Pixels {
     let pixels = Pixels::new();
     if let Ok(img) = image::load_from_memory(bytes) {

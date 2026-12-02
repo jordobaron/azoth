@@ -1,10 +1,70 @@
-//! Markdown link path encoding, resolution between notes, and safe external URL filtering.
+//! Markdown link path encoding, resolution between notes and books, and safe external URL filtering.
 
-use super::Note;
+use super::{BookFile, Note};
 use super::store::note_file;
 
 pub const WIKI_SCHEME: &str = "azoth:";
 pub const TASK_SCHEME: &str = "azoth-task:";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BookPlace {
+    pub href: String,
+    pub offset: Option<usize>,
+}
+
+/// Relative Markdown link target from `source` note to `book` at `place`.
+pub fn book_target(source: &Note, book: &BookFile, place: &BookPlace) -> String {
+    let file_name = book
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("{}.epub", book.title));
+    let mut out = file_target(&source.folder, &book.folder, &file_name);
+    if !place.href.is_empty() {
+        out.push('#');
+        out.push_str(&link_target(&place.href).replace('#', "%23"));
+        if let Some(off) = place.offset {
+            out.push('@');
+            out.push_str(&off.to_string());
+        }
+    }
+    out
+}
+
+/// Extracts `(href, optional_offset)` from a Markdown book link like `Moby-Dick.epub#ch1.xhtml@42`.
+pub fn place_in(link: &str) -> BookPlace {
+    let Some(hash) = link.find('#') else {
+        return BookPlace::default();
+    };
+    let mut frag = &link[hash + 1..];
+    let mut offset = None;
+    if let Some(at) = frag.rfind('@')
+        && let Ok(parsed) = frag[at + 1..].parse::<usize>()
+    {
+        offset = Some(parsed);
+        frag = &frag[..at];
+    }
+    BookPlace {
+        href: path_of(frag),
+        offset,
+    }
+}
+
+/// Extracts all Markdown link targets `](target)` from `text`.
+pub fn link_targets(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find("](") {
+        let after = &rest[open + 2..];
+        let Some(close) = after.find(')') else {
+            break;
+        };
+        out.push(after[..close].trim());
+        rest = &after[close + 1..];
+    }
+    out
+}
 
 /// Encodes a relative path as the target of a Markdown link. Spaces, parentheses,
 /// angle brackets and "%" get percent-escapes, and backslashes become "/".

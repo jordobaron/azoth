@@ -407,7 +407,9 @@ name = "azoth"
 version = "0.2.5"
 dependencies = [
  "chrono",
+ "flate2",
  "image",
+ "quick-xml",
  "rune",
  "rune-highlights",
  "rusqlite",

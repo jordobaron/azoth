@@ -2,14 +2,15 @@
 //! live-preview Markdown body, and the `/` link-picker popover.
 
 use rune::{
-    Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row, spacer, text,
-    text_input,
+    Color, Cursor, Cx, El, InlineImage, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row,
+    spacer, text, text_input,
 };
 
+use crate::art;
 use crate::data::links::{TASK_SCHEME, note_target};
 use crate::data::{FocusTarget, LinkList, Note, NoteId, Workspace};
 use crate::editor::edits::{self, Format};
-use crate::editor::markup;
+use crate::editor::markup::{self, TASK_PILL_OFF, TASK_PILL_ON};
 use crate::icons;
 use crate::theme::{self, mono, sans};
 
@@ -296,22 +297,45 @@ fn handle_body_key(ws: &mut Workspace, id: NoteId, event: &KeyEvent, tx: &mut Tx
     }
 }
 
+fn checkbox_inline_image(id: &str, scale: f32) -> Option<InlineImage> {
+    let checked = if id.starts_with(TASK_PILL_ON) {
+        true
+    } else if id.starts_with(TASK_PILL_OFF) {
+        false
+    } else {
+        return None;
+    };
+    let h = 15.5 * scale;
+    let w = h * (72.0 / 64.0);
+    let ascent = 13.0 * scale;
+    let descent = h - ascent;
+    Some(InlineImage::new(
+        art::checkbox_pixels(checked).clone(),
+        w,
+        ascent,
+        descent,
+    ))
+}
+
+fn toggle_task_box(ws: &mut Workspace, id: NoteId, box_pos: usize, tx: &mut Tx) {
+    let (prev_anchor, prev_caret) = ws.last_body_sel;
+    if let Some(note) = ws.note_mut(id) {
+        let caret = prev_caret.min(note.body_edit.text.len());
+        let anchor = prev_anchor.min(note.body_edit.text.len());
+        if let Some(edit) = edits::toggle_task(&note.body_edit.text, box_pos, caret, anchor) {
+            edits::apply_edit(&mut note.body_edit, &edit);
+            ws.mark_body_dirty(id);
+            ws.last_body_sel = note_range(ws, id);
+            schedule_save_wake(ws, tx);
+        }
+    }
+}
+
 fn handle_body_link(ws: &mut Workspace, id: NoteId, link: &str, tx: &mut Tx) {
     ws.freeze_reveal = None;
     if let Some(rest) = link.strip_prefix(TASK_SCHEME) {
-        let Ok(box_pos) = rest.parse::<usize>() else {
-            return;
-        };
-        let (prev_anchor, prev_caret) = ws.last_body_sel;
-        if let Some(note) = ws.note_mut(id) {
-            let caret = prev_caret.min(note.body_edit.text.len());
-            let anchor = prev_anchor.min(note.body_edit.text.len());
-            if let Some(edit) = edits::toggle_task(&note.body_edit.text, box_pos, caret, anchor) {
-                edits::apply_edit(&mut note.body_edit, &edit);
-                ws.mark_body_dirty(id);
-                ws.last_body_sel = note_range(ws, id);
-                schedule_save_wake(ws, tx);
-            }
+        if let Ok(box_pos) = rest.parse::<usize>() {
+            toggle_task_box(ws, id, box_pos, tx);
         }
         return;
     }
@@ -442,9 +466,17 @@ fn body_field(ws: &Workspace, note: &Note) -> El {
     let exists = |link: &str| ws.find_link(link, Some(id)).is_some();
     let decos = markup::note_decorations(&note.body_edit.text, selection, &exists, scale);
 
-    // Attach `.link(...)` calls AFTER `.decorations()`, `.strikes()`, and
-    // `.line_fills()` because `sync_input_rich()` overwrites `cold.links`.
-    let mut field = text_input(&note.body_edit, style)
+    // Attach task checkbox pills on a view-time clone so `note.body_edit` stays
+    // pure plain Markdown (lossless undo/copy/save).
+    let mut display_edit = note.body_edit.clone();
+    if !decos.pills.is_empty() {
+        display_edit.set_marks(decos.pills);
+    }
+
+    // Attach `.link(...)` calls AFTER `.decorations()`, `.strikes()`,
+    // `.line_fills()`, and `.pill_inline_image()` because `sync_input_rich()`
+    // overwrites `cold.links`.
+    let mut field = text_input(&display_edit, style)
         .key(body_key(id))
         .label("Note body")
         .w_full()
@@ -454,6 +486,19 @@ fn body_field(ws: &Workspace, note: &Note) -> El {
         .placeholder("Start writing", p.ink_faint)
         .caret(p.gilt, p.gilt.alpha(0.25))
         .reveal_caret_on_focus(true)
+        .pill_inline_image(move |pill_id| checkbox_inline_image(pill_id, scale))
+        .on_pill_press(move |ws: &mut Workspace, pill_id: &str, _, tx: &mut Tx| {
+            let rest = pill_id
+                .strip_prefix(TASK_PILL_ON)
+                .or_else(|| pill_id.strip_prefix(TASK_PILL_OFF));
+            if let Some(pos_str) = rest
+                && let Ok(box_pos) = pos_str.parse::<usize>()
+            {
+                toggle_task_box(ws, id, box_pos, tx);
+                return true;
+            }
+            false
+        })
         .decorations(decos.spans)
         .strikes(decos.strikes)
         .line_fills(decos.line_fills)

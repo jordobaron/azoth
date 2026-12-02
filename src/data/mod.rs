@@ -5,7 +5,8 @@ pub mod samples;
 pub mod state;
 pub mod store;
 
-use std::collections::{BTreeMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -13,7 +14,13 @@ use std::time::{Duration, Instant, SystemTime};
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Timelike};
 use rune::TextEdit;
 
-use self::links::{WIKI_SCHEME, opens_outside, parts_of, path_of, resolved};
+use crate::book::epub::EpubBook;
+use crate::book::reader::{BookReader, Position, ReaderLayoutSettings};
+
+use self::links::{
+    BookPlace, WIKI_SCHEME, book_target, link_targets, opens_outside, parts_of, path_of, place_in,
+    resolved,
+};
 use self::state::{SavedTab, SavedTabs, StateDb};
 
 pub const RECENT_ROWS: usize = 4;
@@ -70,6 +77,39 @@ pub enum EditorWidth {
     Normal,
     Wide,
     Full,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BookSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BookWidth {
+    Narrow,
+    #[default]
+    Normal,
+    Wide,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BookSpacing {
+    Tight,
+    #[default]
+    Normal,
+    Loose,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReaderPanel {
+    #[default]
+    None,
+    Contents,
+    Notes,
+    Display,
 }
 
 #[derive(Clone, Debug)]
@@ -179,12 +219,26 @@ impl Note {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Highlight {
+    pub section: String,
+    pub first: usize,
+    pub stop: usize,
+    pub words: String,
+    pub chapter: String,
+    pub page: usize,
+    pub created_at: f64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct BookData {
     pub hash: String,
+    pub size: i64,
     pub path: String,
     pub title: String,
     pub authors: String,
+    pub section: String,
+    pub offset: usize,
     pub progress: f64,
     pub page: usize,
     pub pages: usize,
@@ -192,6 +246,7 @@ pub struct BookData {
     pub added_at: f64,
     pub opened_at: f64,
     pub finished_at: f64,
+    pub highlights: Vec<Highlight>,
 }
 
 impl BookData {
@@ -241,6 +296,10 @@ pub struct Settings {
     pub typeface: String,
     pub show_title: bool,
     pub width: EditorWidth,
+    pub book_size: BookSize,
+    pub book_width: BookWidth,
+    pub book_spacing: BookSpacing,
+    pub show_highlights: bool,
     pub show_progress: bool,
     pub show_counts: bool,
 }
@@ -253,6 +312,10 @@ impl Default for Settings {
             typeface: String::new(),
             show_title: true,
             width: EditorWidth::Normal,
+            book_size: BookSize::Medium,
+            book_width: BookWidth::Normal,
+            book_spacing: BookSpacing::Normal,
+            show_highlights: true,
             show_progress: true,
             show_counts: true,
         }
@@ -300,6 +363,11 @@ pub struct Workspace {
     pub state: StateDb,
     pub notes: Vec<Note>,
     pub books: Vec<BookFile>,
+    pub readers: HashMap<BookId, RefCell<BookReader>>,
+    pub book_failures: HashMap<BookId, String>,
+    pub loose_books: Vec<BookData>,
+    pub reader_panel: ReaderPanel,
+    pub mark_menu: Option<(usize, [f32; 2])>,
     pub subfolders: Vec<String>,
     pub expanded: HashSet<String>,
     pub tabs: Vec<Tab>,
@@ -354,6 +422,11 @@ impl Workspace {
             state,
             notes: Vec::new(),
             books: Vec::new(),
+            readers: HashMap::new(),
+            book_failures: HashMap::new(),
+            loose_books: Vec::new(),
+            reader_panel: ReaderPanel::None,
+            mark_menu: None,
             subfolders: Vec::new(),
             expanded: HashSet::new(),
             tabs: Vec::new(),
@@ -392,6 +465,13 @@ impl Workspace {
         }
     }
 
+    pub fn current_book(&self) -> Option<BookId> {
+        match self.on_screen {
+            Tab::Book(id) => Some(id),
+            _ => None,
+        }
+    }
+
     pub fn open_folder(&mut self, dir: &str) {
         let path = PathBuf::from(dir);
         let normalized = path
@@ -415,6 +495,11 @@ impl Workspace {
         self.notes = listing.notes;
         self.next_note_id = self.notes.len();
         self.books = listing.books;
+        self.readers.clear();
+        self.book_failures.clear();
+        self.loose_books = listing.loose_books;
+        self.reader_panel = ReaderPanel::None;
+        self.mark_menu = None;
         self.subfolders = listing.folders;
         self.settings = listing.settings;
         self.created_map = listing.created_ms;
@@ -445,6 +530,10 @@ impl Workspace {
             let folder = self.note(id).map(|n| n.folder.clone()).unwrap_or_default();
             self.reveal(&folder);
             self.show_current();
+        } else if let Some(id) = self.current_book() {
+            let folder = self.book(id).map(|b| b.folder.clone()).unwrap_or_default();
+            self.reveal(&folder);
+            self.ensure_reader(id);
         }
         let now_tabs = self.tabs_now();
         self.state.save_tabs(&self.dir, &now_tabs);
@@ -456,25 +545,22 @@ impl Workspace {
         for tab in &saved.tabs {
             match tab.kind {
                 TabKind::Home => restored.push(self.new_home_tab()),
-                TabKind::Note => {
+                TabKind::Note | TabKind::Book => {
                     if let Some(t) = self.resolve_saved_tab(tab)
                         && !restored.contains(&t)
                     {
                         restored.push(t);
                     }
                 }
-                // Books remain deferred until the EPUB reader piece is migrated.
-                TabKind::Book => {}
             }
         }
         if !restored.is_empty() {
             self.tabs = restored;
             let active = match saved.current.kind {
                 TabKind::Home => self.tabs.iter().copied().find(|t| matches!(t, Tab::Home(_))),
-                TabKind::Note => self
+                TabKind::Note | TabKind::Book => self
                     .resolve_saved_tab(&saved.current)
                     .filter(|t| self.tabs.contains(t)),
-                TabKind::Book => None,
             };
             let chosen = active.unwrap_or(self.tabs[0]);
             self.put_on_screen(chosen);
@@ -529,6 +615,10 @@ impl Workspace {
         self.link_picker = LinkList::default();
         self.hovered_link = None;
         self.freeze_reveal = None;
+        self.mark_menu = None;
+        if let Tab::Book(id) = tab {
+            self.ensure_reader(id);
+        }
         self.show_current();
     }
 
@@ -585,6 +675,12 @@ impl Workspace {
             && self.is_unsaved(pos)
         {
             self.save_now(pos, false);
+        }
+        if let Tab::Book(id) = tab {
+            self.save_book_place(id);
+            self.readers.remove(&id);
+            self.book_failures.remove(&id);
+            self.mark_menu = None;
         }
         self.tabs.remove(idx);
         if let Tab::Note(id) = tab
@@ -901,6 +997,10 @@ impl Workspace {
                 self.save_now(pos, false);
             }
         }
+        let open_books: Vec<BookId> = self.readers.keys().copied().collect();
+        for id in open_books {
+            self.save_book_place(id);
+        }
         self.save_tabs();
     }
 
@@ -1115,7 +1215,8 @@ impl Workspace {
     }
 
     /// Handles clicking a link inside a note: wiki links open/create notes,
-    /// Markdown `.md` links open notes, and safe external URLs open via `tx.open_url`.
+    /// Markdown `.md` links open notes, `.epub` links open books at the linked place,
+    /// and safe external URLs open via `tx.open_url`.
     pub fn follow_link(&mut self, from: NoteId, link: &str, tx: &mut rune::Tx) {
         if let Some(target) = link.strip_prefix(WIKI_SCHEME) {
             self.open_wiki_link(target);
@@ -1123,6 +1224,11 @@ impl Workspace {
         }
         if let Some(note_id) = self.linked_note(link, Some(from)) {
             self.open_note(note_id);
+            return;
+        }
+        if let Some(book_id) = self.linked_book(link, Some(from)) {
+            let place = place_in(link);
+            self.open_book_at(book_id, &place);
             return;
         }
         if opens_outside(link) {
@@ -1169,6 +1275,7 @@ impl Workspace {
     pub fn close_popovers(&mut self) {
         self.recents_open = false;
         self.new_menu_open = false;
+        self.mark_menu = None;
         self.close_link_picker();
     }
 
@@ -1191,6 +1298,477 @@ impl Workspace {
 
     pub fn book(&self, id: BookId) -> Option<&BookFile> {
         self.books.iter().find(|b| b.id == id)
+    }
+
+    pub fn book_mut(&mut self, id: BookId) -> Option<&mut BookFile> {
+        self.books.iter_mut().find(|b| b.id == id)
+    }
+
+    pub fn find_book_key(&self, key: &str) -> Option<BookId> {
+        let wanted = key.to_lowercase();
+        self.books
+            .iter()
+            .find(|b| b.key.to_lowercase() == wanted)
+            .map(|b| b.id)
+    }
+
+    /// Resolves a Markdown `.epub` link target relative to `near`'s folder,
+    /// falling back to the root folder.
+    pub fn linked_book(&self, link: &str, near: Option<NoteId>) -> Option<BookId> {
+        if link.contains(':') {
+            return None;
+        }
+        let before_hash = link.split('#').next().unwrap_or("");
+        let decoded = path_of(before_hash).replace('\\', "/");
+        if decoded.len() <= 5 || !decoded[decoded.len() - 5..].eq_ignore_ascii_case(".epub") {
+            return None;
+        }
+        let mut bases: Vec<&str> = Vec::new();
+        if !decoded.starts_with('/')
+            && let Some(id) = near
+            && let Some(note) = self.note(id)
+        {
+            bases.push(&note.folder);
+        }
+        bases.push("");
+        for base in bases {
+            let mut parts = parts_of(base);
+            parts.extend(decoded.split('/'));
+            let key = resolved(&parts).join("/");
+            if let Some(found) = self.find_book_key(&key) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    pub fn ensure_reader(&mut self, id: BookId) -> bool {
+        if self.readers.contains_key(&id) {
+            return true;
+        }
+        let Some((path, key, created, existing_hash)) = self
+            .book(id)
+            .map(|b| (b.path.clone(), b.key.clone(), b.created, b.data.hash.clone()))
+        else {
+            return false;
+        };
+        if path.as_os_str().is_empty() {
+            return false;
+        }
+        let epub = match EpubBook::open_file(&path) {
+            Ok(book) => book,
+            Err(err) => {
+                self.book_failures.insert(id, err);
+                return false;
+            }
+        };
+
+        // Compute file hash & adopt matching loose book data if the file moved on disk.
+        if existing_hash.is_empty()
+            && let Ok((hash, size)) = store::read_book_hash(&path)
+        {
+            let adopted = self
+                .loose_books
+                .iter()
+                .position(|d| d.hash == hash)
+                .map(|i| self.loose_books.remove(i));
+            if let Some(book) = self.book_mut(id) {
+                if let Some(mut data) = adopted {
+                    data.path = key.clone();
+                    data.size = size;
+                    if data.added_at > 0.0 {
+                        book.created = data.added_at;
+                    }
+                    book.data = data;
+                } else {
+                    book.data.hash = hash;
+                    book.data.size = size;
+                    book.data.path = key.clone();
+                    if book.data.added_at <= 0.0 {
+                        book.data.added_at = created;
+                    }
+                }
+            }
+        }
+
+        if let Some(book) = self.book_mut(id) {
+            if book.data.title.is_empty() && !epub.title.is_empty() {
+                book.data.title = epub.title.clone();
+            }
+            if book.data.authors.is_empty() && !epub.authors.is_empty() {
+                book.data.authors = epub.authors.join(", ");
+            }
+        }
+
+        let mut reader = BookReader::new(epub, ReaderLayoutSettings::from_settings(&self.settings));
+        if let Some(book) = self.book_mut(id) {
+            if !book.data.section.is_empty()
+                && let Some(sec) = reader.book.section_of(&book.data.section)
+            {
+                reader.position = Position {
+                    section: sec,
+                    offset: book.data.offset,
+                };
+            }
+            for h in &mut book.data.highlights {
+                if let Some(sec) = reader.book.section_of(&h.section) {
+                    let (first, stop) = reader.anchor_highlight(sec, h.first, h.stop, &h.words);
+                    h.first = first;
+                    h.stop = stop;
+                }
+            }
+        }
+
+        self.book_failures.remove(&id);
+        self.readers.insert(id, RefCell::new(reader));
+        true
+    }
+
+    pub fn open_book(&mut self, id: BookId) {
+        if self.book(id).is_none() {
+            return;
+        }
+        let tab = Tab::Book(id);
+        if !self.tabs.contains(&tab) {
+            if let Some(idx) = self.tabs.iter().position(|&t| t == self.on_screen) {
+                if matches!(self.on_screen, Tab::Home(_)) {
+                    self.tabs[idx] = tab;
+                } else {
+                    self.tabs.insert(idx + 1, tab);
+                }
+            } else {
+                self.tabs.push(tab);
+            }
+        }
+        let folder = self.book(id).map(|b| b.folder.clone()).unwrap_or_default();
+        self.reveal(&folder);
+        self.put_on_screen(tab);
+
+        let now = self.now_unix();
+        if let Some(book) = self.book_mut(id) {
+            book.data.opened_at = now;
+        }
+        self.save_book_place(id);
+        self.save_tabs();
+    }
+
+    pub fn open_book_at(&mut self, id: BookId, place: &BookPlace) {
+        self.open_book(id);
+        if place.href.is_empty() {
+            return;
+        }
+        let moved = if let Some(cell) = self.readers.get(&id) {
+            let mut reader = cell.borrow_mut();
+            if let Some(off) = place.offset {
+                let sec = reader
+                    .book
+                    .section_of(&place.href)
+                    .or_else(|| reader.book.section_ending_in(&place.href));
+                if let Some(sec) = sec {
+                    reader.go_to_position(sec, off);
+                    true
+                } else {
+                    false
+                }
+            } else if reader.go(&place.href) {
+                true
+            } else if let Some(sec) = reader.book.section_ending_in(&place.href) {
+                reader.go_to_position(sec, 0);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if moved {
+            self.save_book_place(id);
+        }
+    }
+
+    pub fn save_book_place(&mut self, id: BookId) {
+        let Some(cell) = self.readers.get(&id) else {
+            return;
+        };
+        let (sec_href, offset, progress, page, pages, chapter, at_end) = {
+            let mut reader = cell.borrow_mut();
+            let pos = reader.position;
+            let sec_href = reader
+                .book
+                .sections
+                .get(pos.section)
+                .map(|s| s.href.clone())
+                .unwrap_or_default();
+            let progress = reader.progress();
+            let (page, pages) = reader.page_info();
+            let chapter = reader.chapter_title();
+            let at_end = reader.at_end();
+            (sec_href, pos.offset, progress, page, pages, chapter, at_end)
+        };
+        let now = self.now_unix();
+        let data_to_write = if let Some(book) = self.book_mut(id) {
+            book.data.section = sec_href;
+            book.data.offset = offset;
+            book.data.progress = progress;
+            book.data.page = page;
+            book.data.pages = pages;
+            book.data.chapter = chapter;
+            if at_end && book.data.finished_at <= 0.0 {
+                book.data.finished_at = now;
+            }
+            Some(book.data.clone())
+        } else {
+            None
+        };
+        if !self.dir.is_empty()
+            && let Some(data) = data_to_write
+        {
+            store::write_book_data(Path::new(&self.dir), &data);
+        }
+    }
+
+    pub fn turn_page(&mut self, id: BookId, forward: bool) {
+        let turned = if let Some(cell) = self.readers.get(&id) {
+            let mut reader = cell.borrow_mut();
+            if forward {
+                reader.next()
+            } else {
+                reader.previous()
+            }
+        } else {
+            false
+        };
+        if turned {
+            self.mark_menu = None;
+            self.save_book_place(id);
+        }
+    }
+
+    pub fn go_to_book_target(&mut self, id: BookId, target: &str) {
+        let moved = self
+            .readers
+            .get(&id)
+            .is_some_and(|cell| cell.borrow_mut().go(target));
+        if moved {
+            self.mark_menu = None;
+            self.save_book_place(id);
+        }
+    }
+
+    pub fn go_to_highlight(&mut self, id: BookId, index: usize) {
+        let Some((sec_href, first)) = self
+            .book(id)
+            .and_then(|b| b.data.highlights.get(index))
+            .map(|h| (h.section.clone(), h.first))
+        else {
+            return;
+        };
+        let moved = if let Some(cell) = self.readers.get(&id) {
+            let mut reader = cell.borrow_mut();
+            if let Some(sec) = reader.book.section_of(&sec_href) {
+                reader.go_to_position(sec, first);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if moved {
+            self.mark_menu = None;
+            self.save_book_place(id);
+        }
+    }
+
+    pub fn add_highlight(&mut self, id: BookId) -> bool {
+        let Some(cell) = self.readers.get(&id) else {
+            return false;
+        };
+        let info = {
+            let mut reader = cell.borrow_mut();
+            let Some(sel) = reader.selection.take() else {
+                return false;
+            };
+            if sel.words.trim().is_empty() || sel.first >= sel.stop {
+                return false;
+            }
+            let sec_href = reader
+                .book
+                .sections
+                .get(sel.section)
+                .map(|s| s.href.clone())
+                .unwrap_or_default();
+            let pos = Position {
+                section: sel.section,
+                offset: sel.first,
+            };
+            let chapter = reader.title_at(pos);
+            let page = reader.page_of(pos);
+            let section_order: HashMap<String, usize> = reader
+                .book
+                .sections
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (s.href.clone(), i))
+                .collect();
+            (sec_href, sel.first, sel.stop, sel.words, chapter, page, section_order)
+        };
+        let (sec_href, first, stop, words, chapter, page, section_order) = info;
+        let now = self.now_unix();
+        let data_to_write = if let Some(book) = self.book_mut(id) {
+            book.data.highlights.push(Highlight {
+                section: sec_href,
+                first,
+                stop,
+                words,
+                chapter,
+                page,
+                created_at: now,
+            });
+            book.data.highlights.sort_by_key(|h| {
+                (
+                    section_order.get(&h.section).copied().unwrap_or(usize::MAX),
+                    h.first,
+                    h.stop,
+                )
+            });
+            Some(book.data.clone())
+        } else {
+            None
+        };
+        if !self.dir.is_empty()
+            && let Some(data) = data_to_write
+        {
+            store::write_book_data(Path::new(&self.dir), &data);
+        }
+        self.reader_panel = ReaderPanel::Notes;
+        true
+    }
+
+    pub fn delete_highlight(&mut self, id: BookId, index: usize) {
+        self.mark_menu = None;
+        let data_to_write = if let Some(book) = self.book_mut(id)
+            && index < book.data.highlights.len()
+        {
+            book.data.highlights.remove(index);
+            Some(book.data.clone())
+        } else {
+            None
+        };
+        if !self.dir.is_empty()
+            && let Some(data) = data_to_write
+        {
+            store::write_book_data(Path::new(&self.dir), &data);
+        }
+    }
+
+    pub fn toggle_reader_panel(&mut self, panel: ReaderPanel) {
+        self.mark_menu = None;
+        if self.reader_panel == panel {
+            self.reader_panel = ReaderPanel::None;
+        } else {
+            self.reader_panel = panel;
+        }
+    }
+
+    pub fn set_book_display(&mut self, update: impl FnOnce(&mut Settings)) {
+        update(&mut self.settings);
+        let layout = ReaderLayoutSettings::from_settings(&self.settings);
+        for cell in self.readers.values() {
+            cell.borrow_mut().settings = layout;
+        }
+        if !self.dir.is_empty() {
+            store::save_settings(Path::new(&self.dir), &self.settings);
+        }
+    }
+
+    pub fn book_mentions(&self, id: BookId) -> Vec<NoteId> {
+        let mut found: Vec<(f64, NoteId)> = Vec::new();
+        for note in &self.notes {
+            let text = if note.loaded {
+                note.body_edit.text.clone()
+            } else if let Some(raw) = &note.excerpt {
+                raw.clone()
+            } else {
+                store::read_note_text(&note.path)
+            };
+            let mentions = link_targets(&text)
+                .into_iter()
+                .any(|target| self.linked_book(target, Some(note.id)) == Some(id));
+            if mentions {
+                found.push((note.modified, note.id));
+            }
+        }
+        found.sort_by(|a, b| b.0.total_cmp(&a.0));
+        found.into_iter().map(|(_, nid)| nid).collect()
+    }
+
+    pub fn turn_highlight_into_note(&mut self, id: BookId, index: usize) -> Option<NoteId> {
+        let (book_clone, mark) = {
+            let book = self.book(id)?;
+            let mark = book.data.highlights.get(index)?.clone();
+            (book.clone(), mark)
+        };
+        let raw_title: String = mark
+            .words
+            .split_whitespace()
+            .take(6)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let base_title = if raw_title.is_empty() {
+            "Highlight".to_string()
+        } else {
+            raw_title
+        };
+        let safe = store::file_title(&base_title);
+        let note_id = NoteId(self.next_note_id);
+        self.next_note_id += 1;
+        let unique = store::unique_title(&self.notes, &safe, note_id, &book_clone.folder);
+        let now = self.now_unix();
+
+        let quote = mark
+            .words
+            .lines()
+            .map(|l| format!("> {}", l.trim()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let label = if mark.chapter.is_empty() {
+            book_clone.shown_title().to_string()
+        } else {
+            chapter_line(&mark.chapter)
+        };
+        let mut note = Note::new_loaded(
+            note_id,
+            unique,
+            book_clone.folder.clone(),
+            String::new(),
+            now,
+            now,
+        );
+        let target = book_target(
+            &note,
+            &book_clone,
+            &BookPlace {
+                href: mark.section.clone(),
+                offset: Some(mark.first),
+            },
+        );
+        let body = format!("{quote}\n\n[{label}]({target})\n\n");
+        let end = body.len();
+        note.body_edit.replace_text(body);
+        note.body_edit.set_caret(end);
+        note.dirty = !self.dir.is_empty();
+
+        self.notes.push(note);
+        let pos = self.notes.len() - 1;
+        if !self.dir.is_empty() {
+            self.save_now(pos, false);
+            self.keep_created();
+        }
+        self.reveal(&book_clone.folder);
+        self.open_note(note_id);
+        self.focus_body(note_id, end);
+        Some(note_id)
     }
 
     pub fn now_unix(&self) -> f64 {
@@ -1589,6 +2167,22 @@ pub fn chapter_line(chapter: &str) -> String {
         chapter.to_string()
     } else {
         format!("Chapter {num} · {rest}")
+    }
+}
+
+/// `"Ch. 1 · pg. 12"` for highlight cards in the Notes panel.
+pub fn highlight_place_label(chapter: &str, page: usize) -> String {
+    let (num, _) = numbered(chapter);
+    let head = if !num.is_empty() {
+        format!("Ch. {num}")
+    } else {
+        chapter.trim().to_string()
+    };
+    match (head.is_empty(), page > 0) {
+        (false, true) => format!("{head} · pg. {page}"),
+        (false, false) => head,
+        (true, true) => format!("pg. {page}"),
+        (true, false) => String::new(),
     }
 }
 

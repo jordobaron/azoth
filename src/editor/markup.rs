@@ -4,11 +4,14 @@
 
 use std::cell::RefCell;
 
-use rune::{Color, LineFill, Link, Span};
+use rune::{Color, LineFill, Link, Mark, MarkRange, Span};
 use rune_highlights::{Highlighter, Lang};
 
 use crate::data::links::{TASK_SCHEME, WIKI_SCHEME};
 use crate::theme::{self, Palette, palette};
+
+pub const TASK_PILL_ON: &str = "azoth-task-on:";
+pub const TASK_PILL_OFF: &str = "azoth-task-off:";
 
 /// Small font size (`<= 2e-3` in device px up to 20x DPI) that Rune's text
 /// layout treats as zero-width hidden glyphs while preserving UTF-8 offsets.
@@ -49,6 +52,7 @@ pub struct NoteDecorations {
     pub strikes: Vec<(usize, usize, Option<Color>)>,
     pub line_fills: Vec<LineFill>,
     pub links: Vec<Link>,
+    pub pills: Vec<MarkRange>,
 }
 
 pub fn heading_size(level: usize) -> f32 {
@@ -671,31 +675,23 @@ fn emit_block_markup(
                 let marker_stop = line.first + line.marker;
                 let touch_start = if bullet { indent } else { box_pos };
                 let near = touches(selection, touch_start, marker_stop.saturating_sub(1));
-                if !near && bullet && indent < box_pos {
-                    out.spans
-                        .push(Span::new(indent, box_pos).size(HIDDEN_FONT_SIZE));
-                } else if bullet && indent < box_pos {
-                    out.spans.push(Span::new(indent, box_pos).color(p.ink_faint));
-                }
                 let box_end = (box_pos + 3).min(line.stop);
-                let box_span = if near {
-                    Span::new(box_pos, box_end).mono().color(p.ink_faint)
-                } else if done {
-                    Span::new(box_pos, box_end)
-                        .mono()
-                        .size(INLINE_CODE_SIZE * scale)
-                        .color(p.gilt)
-                        .bg(p.gilt.alpha(0.14), 2.0)
+                if near {
+                    if bullet && indent < box_pos {
+                        out.spans.push(Span::new(indent, box_pos).color(p.ink_faint));
+                    }
+                    out.spans
+                        .push(Span::new(box_pos, box_end).mono().color(p.ink_faint));
+                    out.links
+                        .push(Link::new(box_pos..box_end, format!("{TASK_SCHEME}{box_pos}")));
                 } else {
-                    Span::new(box_pos, box_end)
-                        .mono()
-                        .size(INLINE_CODE_SIZE * scale)
-                        .color(p.ink_subtle)
-                        .bg(p.surface_6, 2.0)
-                };
-                out.spans.push(box_span);
-                out.links
-                    .push(Link::new(box_pos..box_end, format!("{TASK_SCHEME}{box_pos}")));
+                    let pill_start = if bullet { indent } else { box_pos };
+                    let prefix = if done { TASK_PILL_ON } else { TASK_PILL_OFF };
+                    out.pills.push(MarkRange::new(
+                        pill_start..box_end,
+                        Mark::Pill(format!("{prefix}{box_pos}")),
+                    ));
+                }
             } else if indent < line.first + line.marker {
                 out.spans
                     .push(Span::new(indent, line.first + line.marker).color(p.ink_faint));
@@ -1077,11 +1073,20 @@ mod tests {
     }
 
     #[test]
-    fn task_boxes_emit_clickable_task_links_and_strike_done() {
+    fn task_boxes_emit_clickable_task_pills_and_strike_done() {
         let md = "- [x] Done task\n- [ ] Open task";
         let decos = note_decorations(md, None, &|_| false, 1.0);
-        assert!(decos.links.iter().any(|l| l.id == "azoth-task:2"));
-        assert!(decos.links.iter().any(|l| l.id == "azoth-task:18"));
+        assert!(decos
+            .pills
+            .iter()
+            .any(|p| p.mark == Mark::Pill(format!("{TASK_PILL_ON}2"))));
+        assert!(decos
+            .pills
+            .iter()
+            .any(|p| p.mark == Mark::Pill(format!("{TASK_PILL_OFF}18"))));
         assert!(!decos.strikes.is_empty(), "done task text should be struck");
+
+        let near = note_decorations(md, Some((2, 2)), &|_| false, 1.0);
+        assert!(near.links.iter().any(|l| l.id == "azoth-task:2"));
     }
 }

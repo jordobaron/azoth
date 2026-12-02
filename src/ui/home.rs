@@ -125,6 +125,7 @@ fn reading_card(book: &BookFile) -> El {
                 .child(accent_label("Resume")),
         );
 
+    let id = book.id;
     row()
         .key("continue-card")
         .w_full()
@@ -139,8 +140,7 @@ fn reading_card(book: &BookFile) -> El {
         .fill(p.surface_1)
         .border(1.0, p.line_raised)
         .hover_border(p.line_strong)
-        // Clicking intentionally does nothing for now.
-        .on_press(|_: &mut Workspace| {})
+        .on_press(move |ws: &mut Workspace| ws.open_book(id))
         .child(covers::titled_cover(book, 104.0, 156.0, 13.0))
         .child(info_col)
 }
@@ -288,8 +288,9 @@ fn note_row(note: &Note, now: f64) -> El {
 
 fn book_row(book: &BookFile) -> El {
     let p = theme::palette();
+    let id = book.id;
     row()
-        .key(format!("recent-book:{}", book.id.0))
+        .key(format!("recent-book:{}", id.0))
         .w_full()
         .min_h(56.0)
         .items_center()
@@ -304,8 +305,7 @@ fn book_row(book: &BookFile) -> El {
         .fill(Color::TRANSPARENT)
         .hover_fill(p.surface_3)
         .press_fill(p.surface_3)
-        // Clicking a recent book intentionally does nothing for now.
-        .on_press(|_: &mut Workspace| {})
+        .on_press(move |ws: &mut Workspace| ws.open_book(id))
         .child(covers::list_cover(book))
         .child(
             col()

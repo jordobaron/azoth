@@ -2,14 +2,18 @@
 //! metadata in a notes folder on disk.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rune::TextEdit;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use super::{BookData, BookFile, BookId, EditorWidth, Note, NoteId, Settings};
+use super::{
+    BookData, BookFile, BookId, BookSize, BookSpacing, BookWidth, EditorWidth, Highlight, Note,
+    NoteId, Settings,
+};
 
 const DATA_DIR: &str = ".azoth";
 const ATTACHMENTS_DIR: &str = "attachments";
@@ -26,6 +30,7 @@ pub const MAX_LINE_HEIGHT: f32 = 3.0;
 pub struct FolderListing {
     pub notes: Vec<Note>,
     pub books: Vec<BookFile>,
+    pub loose_books: Vec<BookData>,
     pub folders: Vec<String>,
     pub settings: Settings,
     pub created_ms: BTreeMap<String, i64>,
@@ -353,7 +358,7 @@ fn read_created(root: &Path) -> BTreeMap<String, i64> {
     out
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct RawSettings {
     font_size: Option<f32>,
@@ -361,6 +366,10 @@ struct RawSettings {
     typeface: Option<String>,
     show_title: Option<bool>,
     width: Option<String>,
+    book_size: Option<String>,
+    book_width: Option<String>,
+    book_spacing: Option<String>,
+    show_highlights: Option<bool>,
     show_progress: Option<bool>,
     show_counts: Option<bool>,
 }
@@ -397,6 +406,30 @@ fn read_settings(root: &Path) -> Settings {
                 _ => EditorWidth::Normal,
             };
         }
+        if let Some(bs) = raw.book_size {
+            settings.book_size = match bs.as_str() {
+                "Small" => BookSize::Small,
+                "Large" => BookSize::Large,
+                _ => BookSize::Medium,
+            };
+        }
+        if let Some(bw) = raw.book_width {
+            settings.book_width = match bw.as_str() {
+                "Narrow" => BookWidth::Narrow,
+                "Wide" => BookWidth::Wide,
+                _ => BookWidth::Normal,
+            };
+        }
+        if let Some(sp) = raw.book_spacing {
+            settings.book_spacing = match sp.as_str() {
+                "Tight" => BookSpacing::Tight,
+                "Loose" => BookSpacing::Loose,
+                _ => BookSpacing::Normal,
+            };
+        }
+        if let Some(v) = raw.show_highlights {
+            settings.show_highlights = v;
+        }
         if let Some(v) = raw.show_progress {
             settings.show_progress = v;
         }
@@ -407,17 +440,91 @@ fn read_settings(root: &Path) -> Settings {
     settings
 }
 
-#[derive(Deserialize, Default)]
+pub fn save_settings(dir: &Path, settings: &Settings) {
+    let raw = RawSettings {
+        font_size: Some(settings.font_size),
+        line_height: Some(settings.line_height),
+        typeface: Some(settings.typeface.clone()),
+        show_title: Some(settings.show_title),
+        width: Some(
+            match settings.width {
+                EditorWidth::Normal => "Normal",
+                EditorWidth::Wide => "Wide",
+                EditorWidth::Full => "Full",
+            }
+            .to_string(),
+        ),
+        book_size: Some(
+            match settings.book_size {
+                BookSize::Small => "Small",
+                BookSize::Medium => "Medium",
+                BookSize::Large => "Large",
+            }
+            .to_string(),
+        ),
+        book_width: Some(
+            match settings.book_width {
+                BookWidth::Narrow => "Narrow",
+                BookWidth::Normal => "Normal",
+                BookWidth::Wide => "Wide",
+            }
+            .to_string(),
+        ),
+        book_spacing: Some(
+            match settings.book_spacing {
+                BookSpacing::Tight => "Tight",
+                BookSpacing::Normal => "Normal",
+                BookSpacing::Loose => "Loose",
+            }
+            .to_string(),
+        ),
+        show_highlights: Some(settings.show_highlights),
+        show_progress: Some(settings.show_progress),
+        show_counts: Some(settings.show_counts),
+    };
+    let path = dir.join(DATA_DIR).join("settings.json");
+    if let Ok(mut json) = serde_json::to_string_pretty(&raw) {
+        json.push('\n');
+        let _ = write_atomic(&path, &json);
+    }
+}
+
+#[derive(Deserialize, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct RawHighlight {
+    #[serde(default)]
+    section: String,
+    #[serde(default)]
+    first: usize,
+    #[serde(default)]
+    stop: usize,
+    #[serde(default)]
+    words: String,
+    #[serde(default)]
+    chapter: String,
+    #[serde(default)]
+    page: usize,
+    #[serde(default)]
+    created_at: f64,
+}
+
+#[derive(Deserialize, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct RawBookData {
     #[serde(default)]
     hash: String,
+    #[serde(default)]
+    size: i64,
     #[serde(default)]
     path: String,
     #[serde(default)]
     title: String,
     #[serde(default)]
     authors: String,
+    #[serde(default)]
+    section: String,
+    #[serde(default)]
+    offset: usize,
     #[serde(default)]
     progress: f64,
     #[serde(default)]
@@ -432,6 +539,8 @@ struct RawBookData {
     opened_at: f64,
     #[serde(default)]
     finished_at: f64,
+    #[serde(default)]
+    highlights: Vec<RawHighlight>,
 }
 
 fn is_valid_hash(s: &str) -> bool {
@@ -443,6 +552,70 @@ fn safe_time(t: f64) -> f64 {
         t
     } else {
         0.0
+    }
+}
+
+/// 64-bit FNV-1a streaming file hash (matches Nim Azoth's `readHash` byte-for-byte).
+pub fn read_book_hash(path: &Path) -> Result<(String, i64), String> {
+    const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let mut hash = FNV_BASIS;
+    let mut size: i64 = 0;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        for &b in &buf[..n] {
+            hash = (hash ^ u64::from(b)).wrapping_mul(FNV_PRIME);
+        }
+        size += n as i64;
+    }
+    Ok((format!("{hash:016x}"), size))
+}
+
+pub fn write_book_data(dir: &Path, data: &BookData) {
+    if !is_valid_hash(&data.hash) {
+        return;
+    }
+    let raw = RawBookData {
+        hash: data.hash.clone(),
+        size: data.size,
+        path: data.path.clone(),
+        title: data.title.clone(),
+        authors: data.authors.clone(),
+        section: data.section.clone(),
+        offset: data.offset,
+        progress: data.progress,
+        page: data.page,
+        pages: data.pages,
+        chapter: data.chapter.clone(),
+        added_at: data.added_at,
+        opened_at: data.opened_at,
+        finished_at: data.finished_at,
+        highlights: data
+            .highlights
+            .iter()
+            .map(|h| RawHighlight {
+                section: h.section.clone(),
+                first: h.first,
+                stop: h.stop,
+                words: h.words.clone(),
+                chapter: h.chapter.clone(),
+                page: h.page,
+                created_at: h.created_at,
+            })
+            .collect(),
+    };
+    let path = dir
+        .join(DATA_DIR)
+        .join("books")
+        .join(format!("{}.json", data.hash));
+    if let Ok(mut json) = serde_json::to_string_pretty(&raw) {
+        json.push('\n');
+        let _ = write_atomic(&path, &json);
     }
 }
 
@@ -471,11 +644,28 @@ fn read_book_data(root: &Path) -> Vec<BookData> {
         } else {
             0.0
         };
+        let highlights = raw
+            .highlights
+            .into_iter()
+            .filter(|h| h.first <= h.stop)
+            .map(|h| Highlight {
+                section: h.section,
+                first: h.first,
+                stop: h.stop,
+                words: h.words,
+                chapter: h.chapter,
+                page: h.page,
+                created_at: safe_time(h.created_at),
+            })
+            .collect();
         out.push(BookData {
             hash: raw.hash,
+            size: raw.size,
             path: raw.path,
             title: raw.title,
             authors: raw.authors,
+            section: raw.section,
+            offset: raw.offset,
             progress,
             page: raw.page,
             pages: raw.pages,
@@ -483,6 +673,7 @@ fn read_book_data(root: &Path) -> Vec<BookData> {
             added_at: safe_time(raw.added_at),
             opened_at: safe_time(raw.opened_at),
             finished_at: safe_time(raw.finished_at),
+            highlights,
         });
     }
     out
@@ -505,6 +696,7 @@ pub fn read_folder(root: &Path) -> FolderListing {
     for (idx, book) in books.iter().enumerate() {
         book_by_key.insert(book.key.to_lowercase(), idx);
     }
+    let mut loose_books = Vec::new();
     for data in read_book_data(root) {
         if let Some(&idx) = book_by_key.get(&data.path.to_lowercase())
             && books[idx].data.hash.is_empty()
@@ -513,6 +705,8 @@ pub fn read_folder(root: &Path) -> FolderListing {
                 books[idx].created = data.added_at;
             }
             books[idx].data = data;
+        } else {
+            loose_books.push(data);
         }
     }
 
@@ -520,6 +714,7 @@ pub fn read_folder(root: &Path) -> FolderListing {
     FolderListing {
         notes,
         books,
+        loose_books,
         folders,
         settings,
         created_ms,

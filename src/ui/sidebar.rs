@@ -116,8 +116,10 @@ fn note_item(ws: &Workspace, note: &Note, depth: usize, searching: bool) -> El {
 
 fn book_item(ws: &Workspace, book: &BookFile, depth: usize, searching: bool) -> El {
     let p = theme::palette();
+    let id = book.id;
+    let selected = ws.current_book() == Some(id);
     let mut row_el = row()
-        .key(format!("sidebar-book:{}", book.id.0))
+        .key(format!("sidebar-book:{}", id.0))
         .w_full()
         .items_center()
         .gap(ROW_GAP)
@@ -129,14 +131,21 @@ fn book_item(ws: &Workspace, book: &BookFile, depth: usize, searching: bool) -> 
         .cursor(Cursor::Pointer)
         .role("button")
         .label(book.title.clone())
-        .fill(Color::TRANSPARENT)
-        .hover_fill(p.thread_hover)
+        .fill(if selected {
+            p.thread_selected
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover_fill(if selected {
+            p.thread_selected_hover
+        } else {
+            p.thread_hover
+        })
         .press_fill(p.thread_selected)
-        // Clicking a book intentionally does nothing until the reader piece is migrated.
-        .on_press(|_: &mut Workspace| {})
+        .on_press(move |ws: &mut Workspace| ws.open_book(id))
         .child(el().w(CHEVRON_SIZE))
         .child(covers::tree_cover(book))
-        .child(item_label(&book.title, &book.folder, searching, false));
+        .child(item_label(&book.title, &book.folder, searching, selected));
 
     if book.data.reading() && ws.settings.show_progress {
         row_el = row_el.child(meta_badge(data::percent_text(book.data.progress)));
