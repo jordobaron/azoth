@@ -683,27 +683,27 @@ pub fn surround_selection(text: &str, low: usize, high: usize, quote: char) -> O
 mod tests {
     use super::*;
 
-    fn run(text: &str, edit: DocEdit) -> (String, usize, usize) {
+    fn run(text: &str, edit: &DocEdit) -> (String, usize, usize) {
         let mut buf = TextEdit::new(text);
-        apply_edit(&mut buf, &edit);
+        apply_edit(&mut buf, edit);
         (buf.text.clone(), buf.anchor, buf.focus)
     }
 
     #[test]
     fn enter_continues_lists_and_closes_fences() {
-        let (t, _, c) = run("- [x] Done", press_enter("- [x] Done", 10, 10).unwrap());
+        let (t, _, c) = run("- [x] Done", &press_enter("- [x] Done", 10, 10).unwrap());
         assert_eq!(t, "- [x] Done\n- [ ] ");
         assert_eq!(c, t.len());
 
-        let (t, _, c) = run("1. One", press_enter("1. One", 6, 6).unwrap());
+        let (t, _, c) = run("1. One", &press_enter("1. One", 6, 6).unwrap());
         assert_eq!(t, "1. One\n2. ");
         assert_eq!(c, t.len());
 
-        let (t, _, c) = run("- ", press_enter("- ", 2, 2).unwrap());
+        let (t, _, c) = run("- ", &press_enter("- ", 2, 2).unwrap());
         assert_eq!(t, "");
         assert_eq!(c, 0);
 
-        let (t, _, c) = run("```rust", press_enter("```rust", 7, 7).unwrap());
+        let (t, _, c) = run("```rust", &press_enter("```rust", 7, 7).unwrap());
         assert_eq!(t, "```rust\n\n```");
         assert_eq!(c, 8);
     }
@@ -712,46 +712,46 @@ mod tests {
     fn tab_nests_list_items_and_indents_text() {
         let src = "- Parent\n- Child";
         let edit = indent_text(src, src.len(), src.len(), false).unwrap();
-        let (t, _, _) = run(src, edit);
+        let (t, _, _) = run(src, &edit);
         assert_eq!(t, "- Parent\n  - Child");
 
         let out = indent_text(&t, t.len(), t.len(), true).unwrap();
-        let (t2, _, _) = run(&t, out);
+        let (t2, _, _) = run(&t, &out);
         assert_eq!(t2, src);
     }
 
     #[test]
     fn format_toggles_bold_italic_and_underline() {
-        let (t, a, c) = run("hello world", format_edit("hello world", 2, 2, Format::Bold).unwrap());
+        let (t, a, c) = run("hello world", &format_edit("hello world", 2, 2, Format::Bold).unwrap());
         assert_eq!(t, "**hello** world");
         assert_eq!((a, c), (2, 7));
 
-        let (t2, a2, c2) = run(&t, format_edit(&t, a, c, Format::Bold).unwrap());
+        let (t2, a2, c2) = run(&t, &format_edit(&t, a, c, Format::Bold).unwrap());
         assert_eq!(t2, "hello world");
         assert_eq!((a2, c2), (0, 5));
 
-        let (tu, _, _) = run("note", format_edit("note", 0, 4, Format::Underline).unwrap());
+        let (tu, _, _) = run("note", &format_edit("note", 0, 4, Format::Underline).unwrap());
         assert_eq!(tu, "<u>note</u>");
     }
 
     #[test]
     fn shortcuts_tasks_and_links_work() {
-        let (t, _, _) = run("[]", typed_shortcut("[]", 2).unwrap());
+        let (t, _, _) = run("[]", &typed_shortcut("[]", 2).unwrap());
         assert_eq!(t, "- [ ] ");
 
-        let (t2, _, _) = run("1. []", typed_shortcut("1. []", 5).unwrap());
+        let (t2, _, _) = run("1. []", &typed_shortcut("1. []", 5).unwrap());
         assert_eq!(t2, "1. [ ] ");
 
-        let (th, _, _) = run("    # ", typed_shortcut("    # ", 6).unwrap());
+        let (th, _, _) = run("    # ", &typed_shortcut("    # ", 6).unwrap());
         assert_eq!(th, "# ");
 
-        let (tt, _, _) = run("- [ ] Task", toggle_task("- [ ] Task", 2, 10, 10).unwrap());
+        let (tt, _, _) = run("- [ ] Task", &toggle_task("- [ ] Task", 2, 10, 10).unwrap());
         assert_eq!(tt, "- [x] Task");
 
         assert_eq!(link_query("See [](/hash", 12), Some((7, "hash".to_string())));
         let (tl, _, _) = run(
             "See [](/hash)",
-            complete_link("See [](/hash)", 7, 12, "Hash maps", "Hash%20maps.md"),
+            &complete_link("See [](/hash)", 7, 12, "Hash maps", "Hash%20maps.md"),
         );
         assert_eq!(tl, "See [Hash maps](Hash%20maps.md)");
     }

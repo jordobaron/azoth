@@ -1,13 +1,4 @@
-# Build output
-nimcache/
-/azoth
+# Build and packaging output
 /target/
-/tests/bin/
-/tests/out/
 /build/
 /dist/
-
-# Written by nimble for the local checkout of Limnen
-/nimble.paths
-nimble.develop
-nimbledeps

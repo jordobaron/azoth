@@ -322,7 +322,7 @@ fn check_rights(zip: &ZipArchive) -> Result<(), String> {
     reader.config_mut().check_end_names = false;
     loop {
         match reader.read_event() {
-            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+            Ok(Event::Start(e) | Event::Empty(e)) => {
                 if local_name(e.name().as_ref()) == "encryptionmethod"
                     && let Some(alg) = attr_value(&e, "Algorithm")
                     && !OBFUSCATIONS.contains(&alg.as_str())
@@ -345,7 +345,7 @@ fn parse_container(zip: &ZipArchive) -> Result<String, String> {
     reader.config_mut().check_end_names = false;
     loop {
         match reader.read_event() {
-            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+            Ok(Event::Start(e) | Event::Empty(e)) => {
                 if local_name(e.name().as_ref()) == "rootfile"
                     && let Some(path) = attr_value(&e, "full-path")
                     && !path.is_empty()
@@ -480,8 +480,7 @@ fn parse_opf(xml: &str, opf_path: &str) -> Result<ParsedOpf, String> {
                     text_buf.clear();
                 }
             }
-            Ok(Event::Eof) => break,
-            Err(_) => break,
+            Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }

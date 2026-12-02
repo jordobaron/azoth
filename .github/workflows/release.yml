@@ -1,14 +1,9 @@
-# Builds Azoth for Linux, macOS and Windows. A tag such as v0.2.4-alpha
-# makes a draft release with the files, a pre-release when the version has
-# a stage such as -alpha. A manual run only keeps them as artifacts.
+# Builds Azoth for Linux, macOS, and Windows. Pushing a tag such as
+# v0.1.0-beta creates a draft GitHub release with installers (marked as a
+# pre-release when the version contains a hyphen). Manual runs upload build
+# artifacts without publishing a release.
 #
-# Limnen is a private repository. The secret LIMNEN_DEPLOY_KEY holds the
-# private half of a read-only deploy key of jordobaron/limnen. Nimble gets
-# the WebGPU bindings of Limnen from the public jordobaron/nim-webgpu, and
-# the first build downloads wgpu-native.
-#
-# The macOS build runs only when the repository variable BUILD_MACOS is
-# "true", because a macOS minute costs ten Linux minutes.
+# The macOS build runs only when repository variable BUILD_MACOS is "true".
 name: Release
 
 on:
@@ -19,207 +14,118 @@ on:
 permissions:
   contents: write
 
-env:
-  NIM_VERSION: "2.4.0"
-
 jobs:
   linux:
-    # The oldest runner gives the oldest glibc, thus the build runs on more
-    # systems.
+    # Oldest supported runner gives an older glibc for broader compatibility.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: azoth
-      - uses: actions/checkout@v4
-        with:
-          repository: jordobaron/limnen
-          path: limnen
-          ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
 
       - name: Version
-        run: azoth/packaging/version.sh >> "$GITHUB_ENV"
+        run: packaging/version.sh >> "$GITHUB_ENV"
 
-      - name: Install the libraries
+      - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config \
-            libfreetype-dev libharfbuzz-dev libfontconfig-dev \
-            libdbus-1-dev libsqlite3-0 libwayland-dev libxkbcommon-dev \
-            wayland-protocols xorg-dev file
+          sudo apt-get install -y build-essential pkg-config \
+            libxkbcommon-dev libwayland-dev libfontconfig1-dev \
+            libfreetype6-dev libx11-dev libxcursor-dev libxrandr-dev \
+            libxi-dev libasound2-dev libgtk-3-dev file
 
-      # Ubuntu has GLFW 3.3, and Limnen needs 3.4.
-      - name: Build GLFW 3.4
-        run: |
-          curl -fsSL -o glfw.zip \
-            https://github.com/glfw/glfw/releases/download/3.4/glfw-3.4.zip
-          unzip -q glfw.zip
-          # niri 26.04 sends drag events that GLFW 3.4 has no handlers for.
-          patch -d glfw-3.4 -p1 < azoth/packaging/linux/glfw-data-offer.patch
-          cmake -S glfw-3.4 -B glfw-build -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=ON -DGLFW_BUILD_EXAMPLES=OFF \
-            -DGLFW_BUILD_TESTS=OFF -DGLFW_BUILD_DOCS=OFF
-          cmake --build glfw-build --parallel
-          sudo cmake --install glfw-build
-          sudo ldconfig
-
-      - uses: jiro4989/setup-nim-action@v2
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          components: clippy
 
-      - name: Fetch Tree-sitter
-        working-directory: limnen
-        run: nimble fetchdeps -y
+      - uses: Swatinem/rust-cache@v2
 
-      - name: Build
-        working-directory: azoth
+      - name: Lint & test
         run: |
-          nimble setup -y
-          nim c -d:release -d:strip -d:azothVersion="$VERSION" \
-            -o:build/azoth src/azoth.nim
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Build release
+        run: cargo build --release
 
       - name: Package
-        working-directory: azoth
         run: |
-          curl -fsSL -o build/linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          mkdir -p build
+          curl -fsSL -o build/linuxdeploy \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           chmod +x build/linuxdeploy
           LINUXDEPLOY=build/linuxdeploy packaging/linux/package.sh "$VERSION"
 
-      # Without an archive, an artifact holds one file, and it downloads
-      # as that file, not as a zip.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v4
         with:
-          path: azoth/dist/*.AppImage
-          archive: false
-      - uses: actions/upload-artifact@v7
+          name: linux-appimage
+          path: dist/*.AppImage
+      - uses: actions/upload-artifact@v4
         with:
-          path: azoth/dist/*.tar.gz
-          archive: false
+          name: linux-tarball
+          path: dist/*.tar.gz
 
   macos:
     if: vars.BUILD_MACOS == 'true'
-    # Apple silicon. Homebrew builds its libraries for the system of the
-    # runner, thus macOS 14 is the oldest system that the app runs on.
     runs-on: macos-14
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.0"
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: azoth
-      - uses: actions/checkout@v4
-        with:
-          repository: jordobaron/limnen
-          path: limnen
-          ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
 
       - name: Version
-        run: azoth/packaging/version.sh >> "$GITHUB_ENV"
+        run: packaging/version.sh >> "$GITHUB_ENV"
 
-      - name: Install the libraries
-        run: brew install glfw freetype harfbuzz pkgconf dylibbundler
-
-      - uses: jiro4989/setup-nim-action@v2
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          components: clippy
 
-      - name: Fetch Tree-sitter
-        working-directory: limnen
-        run: nimble fetchdeps -y
+      - uses: Swatinem/rust-cache@v2
 
-      - name: Build
-        working-directory: azoth
+      - name: Lint & test
         run: |
-          nimble setup -y
-          nim c -d:release -d:strip -d:azothVersion="$VERSION" \
-            -o:build/azoth src/azoth.nim
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Build release
+        run: cargo build --release
 
       - name: Package
-        working-directory: azoth
         run: packaging/macos/package.sh "$VERSION"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v4
         with:
-          path: azoth/dist/*.dmg
-          archive: false
+          name: macos-dmg
+          path: dist/*.dmg
 
   windows:
     runs-on: windows-2022
-    defaults:
-      run:
-        shell: msys2 {0}
     steps:
-      # MinGW, as Limnen expects on Windows, with the libraries of MSYS2. The
-      # UCRT64 environment of MSYS2 has GLFW. MINGW64 does not.
-      # The inherited PATH keeps Nim from the setup action.
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          path-type: inherit
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-glfw
-            mingw-w64-ucrt-x86_64-freetype
-            mingw-w64-ucrt-x86_64-harfbuzz
-            mingw-w64-ucrt-x86_64-sqlite3
-
       - uses: actions/checkout@v4
-        with:
-          path: azoth
-      - uses: actions/checkout@v4
-        with:
-          repository: jordobaron/limnen
-          path: limnen
-          ssh-key: ${{ secrets.LIMNEN_DEPLOY_KEY }}
 
       - name: Version
-        run: azoth/packaging/version.sh >> "$GITHUB_ENV"
+        shell: bash
+        run: packaging/version.sh >> "$GITHUB_ENV"
 
-      - uses: jiro4989/setup-nim-action@v2
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          components: clippy
 
-      - name: Fetch Tree-sitter
-        working-directory: limnen
-        run: nimble fetchdeps -y
+      - uses: Swatinem/rust-cache@v2
 
-      # The notes and the state on the file system of Windows. Debby opens
-      # SQLite by another name than MSYS2 gives it.
-      - name: Test the files
-        working-directory: azoth
+      - name: Lint & test
         run: |
-          nimble setup -y
-          mkdir -p tests/bin
-          cp /ucrt64/bin/libsqlite3-0.dll tests/bin/sqlite3_64.dll
-          status=0
-          for test in tstore tstate tworkspace; do
-            nim c -r --hints:off "tests/$test.nim" || status=1
-          done
-          exit $status
+          cargo clippy --all-targets -- -D warnings
+          cargo test
 
-      - name: Build
-        working-directory: azoth
-        run: |
-          mkdir -p build
-          windres --include-dir packaging/icon packaging/windows/azoth.rc \
-            -O coff -o build/azoth_res.o
-          # -mwindows gives a program without a console. Nim 2.4.0 fails to
-          # compile with --app:gui, because dyncalls.nim calls MessageBoxA.
-          nim c -d:release -d:strip -d:azothVersion="$VERSION" \
-            --passL:-mwindows \
-            --passL:"$(cygpath -m "$PWD/build/azoth_res.o")" \
-            -o:build/azoth.exe src/azoth.nim
+      - name: Build release
+        run: cargo build --release
 
-      - name: Gather the files
-        working-directory: azoth
+      - name: Stage binary
+        shell: bash
         run: packaging/windows/package.sh
 
-      - name: Make the installer
-        working-directory: azoth
+      - name: Build installer
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
@@ -227,27 +133,26 @@ jobs:
             "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\build\windows" `
             packaging\windows\azoth.iss
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v4
         with:
-          path: azoth/dist/*.exe
-          archive: false
+          name: windows-installer
+          path: dist/*.exe
 
   release:
-    # A skipped macOS build does not stop the release.
+    # A skipped macOS build does not block the release.
     if: >-
       !failure() && !cancelled() && startsWith(github.ref, 'refs/tags/v')
     needs: [linux, macos, windows]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      # A draft, thus you check the files before the release is public.
+
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
-          # A version with a stage, such as 0.2.4-alpha, is a pre-release.
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           files: dist/*

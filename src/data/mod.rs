@@ -271,7 +271,6 @@ pub struct BookFile {
     pub title: String,
     pub folder: String,
     pub key: String,
-    #[allow(dead_code)]
     pub path: PathBuf,
     pub created: f64,
     pub data: BookData,
@@ -387,6 +386,16 @@ pub enum SidebarItem {
     Note(NoteId),
     Book(BookId),
     Folder(String),
+}
+
+impl SidebarItem {
+    pub fn as_entry(&self) -> Option<Entry> {
+        match *self {
+            Self::Note(id) => Some(Entry::Note(id)),
+            Self::Book(id) => Some(Entry::Book(id)),
+            Self::Folder(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -599,6 +608,12 @@ impl Workspace {
         }
     }
 
+    pub fn active_note_folder(&self) -> String {
+        self.current_note()
+            .and_then(|id| self.note(id))
+            .map_or_default(|n| n.folder.clone())
+    }
+
     pub fn open_folder(&mut self, dir: &str) {
         let path = PathBuf::from(dir);
         let normalized = path
@@ -677,6 +692,7 @@ impl Workspace {
         let now_tabs = self.tabs_now();
         self.state.save_tabs(&self.dir, &now_tabs);
         self.saved_tabs = Some(now_tabs);
+        crate::log::info(&format!("opened folder {}", self.dir));
     }
 
     fn restore_tabs(&mut self, saved: &SavedTabs) {
@@ -1221,7 +1237,7 @@ impl Workspace {
         }
     }
 
-    pub fn set_title(&mut self, id: NoteId, title: String) {
+    pub fn set_title(&mut self, id: NoteId, title: &str) {
         let clean = title.replace('\n', " ");
         if let Some(note) = self.note_mut(id) {
             if note.title_edit.text != clean {
@@ -1571,7 +1587,7 @@ impl Workspace {
                 .map(|i| self.loose_books.remove(i));
             if let Some(book) = self.book_mut(id) {
                 if let Some(mut data) = adopted {
-                    data.path = key.clone();
+                    data.path = key;
                     data.size = size;
                     if data.added_at > 0.0 {
                         book.created = data.added_at;
@@ -1580,7 +1596,7 @@ impl Workspace {
                 } else {
                     book.data.hash = hash;
                     book.data.size = size;
-                    book.data.path = key.clone();
+                    book.data.path = key;
                     if book.data.added_at <= 0.0 {
                         book.data.added_at = created;
                     }
@@ -2203,6 +2219,7 @@ impl Workspace {
             let _ = fs::create_dir_all(parent);
         }
         if fs::rename(&from, &to).is_err() {
+            crate::log::warn(&format!("could not move folder {folder} to {target}"));
             self.show_notice(format!("Could not move folder {}", folder_leaf(folder)));
             return;
         }
@@ -2455,16 +2472,15 @@ impl Workspace {
     }
 
     pub fn can_drop_sidebar_item(&self, item: &SidebarItem, folder: &str) -> bool {
-        match item {
-            SidebarItem::Folder(f) => self.can_move_folder(f, folder),
-            SidebarItem::Note(id) => self
-                .taken_with(Entry::Note(*id))
+        match item.as_entry() {
+            Some(entry) => self
+                .taken_with(entry)
                 .iter()
                 .any(|&e| self.entry_folder(e) != folder),
-            SidebarItem::Book(id) => self
-                .taken_with(Entry::Book(*id))
-                .iter()
-                .any(|&e| self.entry_folder(e) != folder),
+            None => match item {
+                SidebarItem::Folder(f) => self.can_move_folder(f, folder),
+                _ => false,
+            },
         }
     }
 
@@ -2472,11 +2488,10 @@ impl Workspace {
         if !self.can_drop_sidebar_item(item, folder) {
             return false;
         }
-        match item {
-            SidebarItem::Folder(f) => self.move_folder(f, folder),
-            SidebarItem::Note(id) => {
+        match item.as_entry() {
+            Some(entry) => {
                 let mut moved = false;
-                for taken in self.taken_with(Entry::Note(*id)) {
+                for taken in self.taken_with(entry) {
                     moved |= match taken {
                         Entry::Note(nid) => self.move_note(nid, folder),
                         Entry::Book(bid) => self.move_book(bid, folder),
@@ -2484,16 +2499,10 @@ impl Workspace {
                 }
                 moved
             }
-            SidebarItem::Book(id) => {
-                let mut moved = false;
-                for taken in self.taken_with(Entry::Book(*id)) {
-                    moved |= match taken {
-                        Entry::Note(nid) => self.move_note(nid, folder),
-                        Entry::Book(bid) => self.move_book(bid, folder),
-                    };
-                }
-                moved
-            }
+            None => match item {
+                SidebarItem::Folder(f) => self.move_folder(f, folder),
+                _ => false,
+            },
         }
     }
 
@@ -2519,24 +2528,19 @@ impl Workspace {
     }
 
     pub fn sidebar_drag_title(&self, item: &SidebarItem) -> String {
-        match item {
-            SidebarItem::Folder(f) => folder_leaf(f).to_string(),
-            SidebarItem::Note(id) => {
-                let taken = self.taken_with(Entry::Note(*id));
+        match item.as_entry() {
+            Some(entry) => {
+                let taken = self.taken_with(entry);
                 match taken.len() {
                     0 => String::new(),
                     1 => self.entry_title(taken[0]).to_string(),
                     _ => count_entries_label(&taken),
                 }
             }
-            SidebarItem::Book(id) => {
-                let taken = self.taken_with(Entry::Book(*id));
-                match taken.len() {
-                    0 => String::new(),
-                    1 => self.entry_title(taken[0]).to_string(),
-                    _ => count_entries_label(&taken),
-                }
-            }
+            None => match item {
+                SidebarItem::Folder(f) => folder_leaf(f).to_string(),
+                _ => String::new(),
+            },
         }
     }
 
@@ -2972,12 +2976,9 @@ impl Workspace {
                 problems.push(format!("{name} is not an EPUB book"));
                 continue;
             }
-            let bytes = match fs::read(path) {
-                Ok(b) => b,
-                Err(_) => {
-                    problems.push(format!("cannot read {name}"));
-                    continue;
-                }
+            let Ok(bytes) = fs::read(path) else {
+                problems.push(format!("cannot read {name}"));
+                continue;
             };
             let size = bytes.len() as i64;
             let hash = store::hash_bytes(&bytes);
@@ -3446,7 +3447,7 @@ fn days_between(time_dt: DateTime<Local>, now_dt: DateTime<Local>) -> i64 {
     (b - a).num_days()
 }
 
-/// Formats relative elapsed time identically to Nim Azoth's `timeAgo`.
+/// Formats relative elapsed time (`"Just now"`, `"5m ago"`, `"Yesterday"`, …).
 pub fn time_ago(time_unix: f64, now_unix: f64, short: bool) -> String {
     let age_secs = (now_unix - time_unix).max(0.0);
     let mins = (age_secs / 60.0).floor() as i64;
@@ -3735,7 +3736,7 @@ mod tests {
             .body_edit
             .replace_text("First version");
         ws.mark_body_dirty(id);
-        ws.set_title(id, "Renamed Note".to_string());
+        ws.set_title(id, "Renamed Note");
         ws.end_title_edit(id);
 
         assert!(tmp.join("Renamed Note.md").is_file());

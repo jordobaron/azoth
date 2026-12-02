@@ -1,18 +1,14 @@
 # Releases
 
-- A release is a tag of the version in `azoth.nimble`, such as
-  `v0.2.4-alpha`, on a commit with that version. `agents/commits.md` tells
-  how the commits raise the version.
-- Each release is an alpha until the developer says otherwise. Its version
-  ends in `-alpha`, and GitHub shows it as a pre-release. GitHub does not
-  make a pre-release the Latest release.
-- Push the tag to make a release. `.github/workflows/release.yml` builds
-  Azoth for Linux and Windows, and for macOS when the repository variable
-  `BUILD_MACOS` is `true`. Then it makes a draft release with the files
-  and notes from the commits.
-- `packaging/version.sh` stops the build of a tag with another version.
-- `gh run watch` follows the build, and `gh release view` shows the draft.
-- The developer checks the draft and publishes it.
-- The build checks out the `main` branch of Limnen. Thus push the commits
-  of Limnen before the tag.
-- The Releases part of `README.md` tells the files of each system.
+- A release corresponds to a tag matching `version` in `Cargo.toml`, such as
+  `v0.1.0-beta`, on a commit on `main` carrying that version.
+- Versions with a pre-release suffix (`-alpha`, `-beta`, `-rc.1`) are published
+  as GitHub pre-releases.
+- Pushing the `v*` tag triggers `.github/workflows/release.yml`, which runs
+  tests and clippy, builds release binaries for Linux and Windows (and macOS
+  when repository variable `BUILD_MACOS` is `true`), packages the installers,
+  and creates a draft GitHub release with auto-generated notes.
+- `packaging/version.sh` verifies the tag matches `Cargo.toml` and stops the
+  build on mismatch.
+- Use `gh run watch` to monitor the build and `gh release view` to inspect the
+  draft release before publishing.

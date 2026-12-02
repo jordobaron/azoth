@@ -1,6 +1,6 @@
 [package]
 name = "azoth"
-version = "0.2.5"
+version = "0.1.0-beta"
 edition = "2024"
 description = "Markdown notes and EPUB reader, built on Rune"
 

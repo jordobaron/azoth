@@ -299,7 +299,7 @@ fn paint_dot(
     }
 }
 
-/// Limnen's print-halftone dot filter: each cell becomes a soft-edged round dot
+/// Print-halftone dot filter: each cell becomes a soft-edged round dot
 /// whose area tracks luminance between `paper` (no dot) and `ink` (full cell).
 pub fn halftoned(width: usize, height: usize, src: &[u8], settings: Halftone) -> Vec<u8> {
     if settings.cell <= 0.0 || width == 0 || height == 0 {

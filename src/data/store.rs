@@ -623,7 +623,7 @@ pub fn hash_bytes(bytes: &[u8]) -> String {
     format!("{hash:016x}")
 }
 
-/// 64-bit FNV-1a streaming file hash (matches Nim Azoth's `readHash` byte-for-byte).
+/// 64-bit FNV-1a streaming file hash.
 pub fn read_book_hash(path: &Path) -> Result<(String, i64), String> {
     const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;

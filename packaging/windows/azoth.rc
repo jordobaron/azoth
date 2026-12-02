@@ -1,3 +1,2 @@
-// The icon of azoth.exe in Explorer. GLFW gives the window the icon with
-// this name too.
-GLFW_ICON ICON "azoth.ico"
+// Application icon for azoth.exe in Windows Explorer.
+1 ICON "azoth.ico"

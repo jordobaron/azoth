@@ -437,7 +437,7 @@ fn title_field(ws: &Workspace, note: &Note) -> El {
         })
         .on_input_change(move |ws: &mut Workspace, tx: &mut Tx| {
             if let Some(title) = ws.note(id).map(|n| n.title_edit.text.clone()) {
-                ws.set_title(id, title);
+                ws.set_title(id, &title);
                 schedule_save_wake(ws, tx);
             }
         })
@@ -589,7 +589,7 @@ pub fn note_page(ws: &Workspace, id: NoteId) -> El {
 }
 
 /// Floating `/` note link picker positioned under the focused caret.
-pub fn link_picker_popover(ws: &Workspace, cx: &mut Cx<Workspace>) -> Option<El> {
+pub fn link_picker_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
     let id = ws.current_note()?;
     if ws.link_picker.notes.is_empty() {
         return None;

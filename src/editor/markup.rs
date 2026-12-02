@@ -999,8 +999,7 @@ pub fn note_decorations(
                 emit_block_markup(&mut out, text, line, selection, scale, p);
                 emit_inline(&mut out, text, line, selection, exists, scale, p);
             }
-            LineKind::Blank | LineKind::Code => {}
-            LineKind::Fence => {}
+            LineKind::Blank | LineKind::Code | LineKind::Fence => {}
         }
         if line.kind == LineKind::Quote
             && (row == 0 || lines[row - 1].kind != LineKind::Quote)

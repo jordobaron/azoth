@@ -31,7 +31,7 @@ fn indent(depth: usize) -> f32 {
     10.0 + depth as f32 * INDENT_STEP
 }
 
-fn handle_sidebar_drag(ws: &mut Workspace, item: SidebarItem, d: &mut Drag) {
+fn handle_sidebar_drag(ws: &mut Workspace, item: SidebarItem, d: &Drag) {
     match d.phase {
         Phase::Down => {
             ws.sidebar_drag = Some(SidebarDrag {
@@ -1018,11 +1018,7 @@ pub fn new_menu_popover() -> El {
             None,
             |ws, tx| {
                 ws.close_popovers();
-                let folder = ws
-                    .current_note()
-                    .and_then(|id| ws.note(id))
-                    .map(|n| n.folder.clone())
-                    .unwrap_or_default();
+                let folder = ws.active_note_folder();
                 ws.new_note("Untitled", &folder);
                 crate::ui::editor::apply_pending_focus(ws, tx);
             },
@@ -1071,6 +1067,46 @@ fn danger_menu_item(
         .on_press_tx(on_press)
         .child(icons::glyph(ic, 15.0, p.madder))
         .child(text(label).font(sans(13.0, 500.0, 1.3)).color(p.madder))
+}
+
+fn append_entry_menu_actions(
+    ws: &Workspace,
+    menu: El,
+    entry: Entry,
+    single_delete: DeleteTarget,
+    on_rename: impl Fn(&mut Workspace, &mut Tx) + 'static,
+) -> El {
+    let taken = ws.taken_with(entry);
+    if taken.len() > 1 {
+        let label = format!("Delete {}", data::count_entries_label(&taken));
+        menu.child(menu_divider()).child(danger_menu_item(
+            "ctx-delete",
+            &icons::TRASH,
+            &label,
+            move |ws, _| {
+                ws.close_popovers();
+                ws.delete_confirm = Some(DeleteTarget::Items(taken.clone()));
+            },
+        ))
+    } else {
+        menu.child(menu_divider())
+            .child(menu_item(
+                "ctx-rename",
+                &icons::PENCIL,
+                "Rename",
+                None,
+                on_rename,
+            ))
+            .child(danger_menu_item(
+                "ctx-delete",
+                &icons::TRASH,
+                "Delete",
+                move |ws, _| {
+                    ws.close_popovers();
+                    ws.delete_confirm = Some(single_delete.clone());
+                },
+            ))
+    }
 }
 
 /// Root-level context menu opened by right-clicking a folder, note, book, or empty sidebar area.
@@ -1167,82 +1203,28 @@ pub fn context_menu_popover(ws: &Workspace, cx: &Cx<Workspace>) -> Option<El> {
                 ));
         }
         SidebarMenuTarget::Note(id) => {
-            let taken = ws.taken_with(Entry::Note(id));
-            if taken.len() > 1 {
-                let label = format!("Delete {}", data::count_entries_label(&taken));
-                menu = menu
-                    .child(menu_divider())
-                    .child(danger_menu_item(
-                        "ctx-delete",
-                        &icons::TRASH,
-                        &label,
-                        move |ws, _| {
-                            ws.close_popovers();
-                            ws.delete_confirm = Some(DeleteTarget::Items(taken.clone()));
-                        },
-                    ));
-            } else {
-                menu = menu
-                    .child(menu_divider())
-                    .child(menu_item(
-                        "ctx-rename",
-                        &icons::PENCIL,
-                        "Rename",
-                        None,
-                        move |ws, tx| {
-                            ws.start_rename_note(id);
-                            tx.focus("sidebar-name-input", false);
-                        },
-                    ))
-                    .child(danger_menu_item(
-                        "ctx-delete",
-                        &icons::TRASH,
-                        "Delete",
-                        move |ws, _| {
-                            ws.close_popovers();
-                            ws.delete_confirm = Some(DeleteTarget::Note(id));
-                        },
-                    ));
-            }
+            menu = append_entry_menu_actions(
+                ws,
+                menu,
+                Entry::Note(id),
+                DeleteTarget::Note(id),
+                move |ws, tx| {
+                    ws.start_rename_note(id);
+                    tx.focus("sidebar-name-input", false);
+                },
+            );
         }
         SidebarMenuTarget::Book(id) => {
-            let taken = ws.taken_with(Entry::Book(id));
-            if taken.len() > 1 {
-                let label = format!("Delete {}", data::count_entries_label(&taken));
-                menu = menu
-                    .child(menu_divider())
-                    .child(danger_menu_item(
-                        "ctx-delete",
-                        &icons::TRASH,
-                        &label,
-                        move |ws, _| {
-                            ws.close_popovers();
-                            ws.delete_confirm = Some(DeleteTarget::Items(taken.clone()));
-                        },
-                    ));
-            } else {
-                menu = menu
-                    .child(menu_divider())
-                    .child(menu_item(
-                        "ctx-rename",
-                        &icons::PENCIL,
-                        "Rename",
-                        None,
-                        move |ws, tx| {
-                            ws.start_rename_book(id);
-                            tx.focus("sidebar-name-input", false);
-                        },
-                    ))
-                    .child(danger_menu_item(
-                        "ctx-delete",
-                        &icons::TRASH,
-                        "Delete",
-                        move |ws, _| {
-                            ws.close_popovers();
-                            ws.delete_confirm = Some(DeleteTarget::Book(id));
-                        },
-                    ));
-            }
+            menu = append_entry_menu_actions(
+                ws,
+                menu,
+                Entry::Book(id),
+                DeleteTarget::Book(id),
+                move |ws, tx| {
+                    ws.start_rename_book(id);
+                    tx.focus("sidebar-name-input", false);
+                },
+            );
         }
     }
 

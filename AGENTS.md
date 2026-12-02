@@ -1,53 +1,35 @@
 # AGENTS.md
 
-Azoth is a notes app with an e-reader, built on Limnen. Each note is a
-`.md` file, and each book an `.epub` file, in a folder that the user
-opens. `README.md` describes the behavior and the module layout.
-
-Limnen is the GUI library of Azoth. It is a separate, private repository,
-and Azoth builds against its checkout at `../limnen`. A change can go into
-Limnen too. When `../limnen` is not there, ask the developer if you can
-clone it. Never clone it without explicit permission.
+Azoth is a Markdown notes and EPUB reader desktop application written in Rust
+on top of [Rune](https://github.com/anomalyco/rune). Each note is a `.md` file
+and each book is an `.epub` file in a folder the user opens. `README.md`
+describes user-facing behavior and the module layout.
 
 ## Commands
 
-- `nimble run`: build and start Azoth. `nimble run -d:dev` also shows the
-  frame times in a corner.
-- `nimble test`: run all tests. They must pass before work is done.
-- `nimble lint`: check the rules that a tool can check, with the lint of
-  Limnen: the layout, the length of comments, words of time in comments,
-  `return result`, a `return` of a value after a use of `result`, `except`
-  of all errors, `unsafeAddr`, ranges without spaces and doc comments in
-  the body of a routine. It must pass too.
-- `nimble asan`: run the tests under ASan and LSan, with the tool of
-  Limnen, and report memory errors and leaks, in about 6 minutes. After a
-  change to the data of the notes folder or to the books, the tests of the
-  change pass under ASan, as `nim r ../limnen/tools/asan.nim tstate` does
-  for `state.nim`. The full `nimble asan` runs only when the developer asks
-  for it. Do not start it on your own, and not for a release.
+- `cargo run`: build and start Azoth in debug mode.
+- `cargo test`: run all unit and headless UI tests. Must pass before work is done.
+- `cargo clippy --all-targets -- -D warnings`: lint all targets with warnings denied. Must pass before work is done.
+- `cargo build --release`: build an optimized release binary.
 
-When a task is done and the tests and the lint pass, commit the change
-and push it.
+When a task is done and both `cargo test` and `cargo clippy --all-targets -- -D warnings` pass, commit the change and push it.
+
+## Code Rules
+
+- Keep `#![forbid(unsafe_code)]` at crate root (`src/main.rs`).
+- Keep UI interactions snappy with zero default spring/fade animations (`Spring::NONE`, `instant_changes()`, `instant_entrances()`, `hover_motion_within(Anim::INSTANT, Anim::INSTANT)`).
+- Prefer clean, idiomatic Rust: avoid `.unwrap()` in non-test code, avoid redundant clones, avoid dead code and stale comments, and keep UI popovers/modals using Rune's `.pin(left, top, right, bottom)` edge order.
+- Never write test artifacts into real user folders; tests must use `StateDb::memory()` and temporary directories cleaned up on completion.
 
 ## What to read
 
-Read only the files that the task needs, before you start it. The paths
-in the files start at the root of Azoth. The rules of Limnen apply to
-Azoth too.
+Read only the files relevant to the task before starting:
 
 | Task | Read |
 | --- | --- |
-| Any code | [../limnen/agents/style.md](../limnen/agents/style.md), [../limnen/agents/comments.md](../limnen/agents/comments.md), [../limnen/agents/clean-code.md](../limnen/agents/clean-code.md) |
-| A comment or a doc comment | [../limnen/agents/comments.md](../limnen/agents/comments.md) |
-| A test | [../limnen/agents/project.md](../limnen/agents/project.md), [agents/tests.md](agents/tests.md) |
-| A change that the user sees, or a bug of the real window | [agents/design.md](agents/design.md) |
-| The data of the notes folders, the books, the settings or the tabs | [agents/data.md](agents/data.md) |
-| Code that reads a file, a link or data that a sync or a hand edit can change | [../limnen/agents/robustness.md](../limnen/agents/robustness.md) |
-| Code in Limnen, or no `../limnen` | [agents/limnen.md](agents/limnen.md), [../limnen/AGENTS.md](../limnen/AGENTS.md) |
-| A commit or a push | [agents/commits.md](agents/commits.md) |
+| A UI or visual change, or a window bug | [agents/design.md](agents/design.md) |
+| Folder data, books, settings, or tabs | [agents/data.md](agents/data.md) |
+| Writing or updating tests | [agents/tests.md](agents/tests.md) |
+| A commit or push | [agents/commits.md](agents/commits.md) |
 | A release | [agents/releases.md](agents/releases.md) |
-| A review or an audit of the code | all of the files above |
-
-`config.nims` makes style mistakes, unused symbols and unused imports into
-errors. Azoth is an app, thus it exports only what another of its modules
-uses.
+| A full code audit | all of the files above |

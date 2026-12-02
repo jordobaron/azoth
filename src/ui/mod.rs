@@ -36,7 +36,7 @@ fn no_folder_page() -> El {
         ))
 }
 
-fn main_column(ws: &Workspace, cx: &mut Cx<Workspace>) -> El {
+fn main_column(ws: &Workspace, cx: &Cx<Workspace>) -> El {
     let page = if ws.dir.is_empty() {
         no_folder_page()
     } else {
@@ -304,11 +304,7 @@ pub fn on_key(ws: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         if event.is_command('n') && !mods.shift {
-            let folder = ws
-                .current_note()
-                .and_then(|id| ws.note(id))
-                .map(|n| n.folder.clone())
-                .unwrap_or_default();
+            let folder = ws.active_note_folder();
             ws.new_note("Untitled", &folder);
             editor::apply_pending_focus(ws, tx);
             return true;

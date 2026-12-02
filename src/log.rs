@@ -64,7 +64,6 @@ pub fn info(message: &str) {
     write_line("info", message);
 }
 
-#[allow(dead_code)]
 pub fn warn(message: &str) {
     eprintln!("[azoth] {message}");
     write_line("warn", message);

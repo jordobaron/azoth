@@ -1,4 +1,4 @@
-//! Device-local state in SQLite (`state.db`), schema-compatible with Nim Azoth.
+//! Device-local state in SQLite (`state.db`).
 //! Stores recent folders, open tabs, and the note or book on screen last.
 
 use std::fs;

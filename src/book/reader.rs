@@ -373,9 +373,8 @@ impl BookReader {
         self.ensure_pages(sec);
         let first = self.first_shown_index();
         let next_idx = first + self.spread.max(1);
-        let count = self.pages[sec].as_ref().map_or(0, Vec::len);
-        if next_idx < count {
-            self.position.offset = self.pages[sec].as_ref().unwrap()[next_idx].start_offset;
+        if let Some(page) = self.pages[sec].as_ref().and_then(|p| p.get(next_idx)) {
+            self.position.offset = page.start_offset;
             self.selection = None;
             return true;
         }
@@ -400,9 +399,11 @@ impl BookReader {
         let spread = self.spread.max(1);
         if first >= spread {
             let prev_idx = first - spread;
-            self.position.offset = self.pages[sec].as_ref().unwrap()[prev_idx].start_offset;
-            self.selection = None;
-            return true;
+            if let Some(page) = self.pages[sec].as_ref().and_then(|p| p.get(prev_idx)) {
+                self.position.offset = page.start_offset;
+                self.selection = None;
+                return true;
+            }
         }
         if sec > 0 {
             let prev_sec = sec - 1;

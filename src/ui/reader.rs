@@ -23,7 +23,7 @@ const RAIL_WIDTH: f32 = 72.0;
 const TAB_BAR_HEIGHT: f32 = 40.0;
 const FOOTER_HEIGHT: f32 = 61.0;
 
-pub fn book_page(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El {
+pub fn book_page(ws: &Workspace, id: BookId, cx: &Cx<Workspace>) -> El {
     let p = theme::palette();
 
     let Some(book) = ws.book(id) else {
@@ -83,7 +83,7 @@ fn failure_view(reason: Option<&str>) -> El {
         )
 }
 
-fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El {
+fn reader_main_column(ws: &Workspace, id: BookId, cx: &Cx<Workspace>) -> El {
     let (win_w, win_h) = cx.window_size();
     let win_w = if win_w > 0.0 { win_w } else { 1280.0 };
     let win_h = if win_h > 0.0 { win_h } else { 820.0 };
@@ -107,10 +107,6 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
         .unwrap_or_default();
 
     let (
-        sec,
-        sec_href,
-        page_w,
-        page_h,
         side_margin,
         pages_el,
         chapter_title,
@@ -189,10 +185,6 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
         let at_end = reader.at_end();
 
         (
-            sec,
-            sec_href,
-            page_w,
-            page_h,
             side_margin,
             pages_row,
             chapter_title,
@@ -204,8 +196,6 @@ fn reader_main_column(ws: &Workspace, id: BookId, cx: &mut Cx<Workspace>) -> El 
             at_end,
         )
     };
-
-    let _ = (sec, sec_href, page_w, page_h);
 
     let stage = el()
         .key(format!("reader-stage:{}", id.0))
@@ -532,7 +522,7 @@ fn slice_margins(kind: &BlockKind, font_size: f32) -> (f32, f32) {
     }
 }
 
-fn handle_selection_change(ws: &mut Workspace, id: BookId, change: &SelectionChange) {
+fn handle_selection_change(ws: &Workspace, id: BookId, change: &SelectionChange) {
     let Some(cell) = ws.readers.get(&id) else {
         return;
     };
@@ -1005,7 +995,6 @@ fn contents_panel(ws: &Workspace, id: BookId) -> El {
         } = row_entry;
         let active = active_idx == Some(idx);
         let indent = 10.0 + (depth.min(4) as f32) * 14.0;
-        let target_owned = target.clone();
         let mut item = row()
             .key(format!("toc-item:{idx}"))
             .w_full()
@@ -1025,7 +1014,7 @@ fn contents_panel(ws: &Workspace, id: BookId) -> El {
             })
             .hover_fill(if active { p.surface_6 } else { p.surface_3 })
             .press_fill(p.surface_6)
-            .on_press(move |ws: &mut Workspace| ws.go_to_book_target(id, &target_owned))
+            .on_press(move |ws: &mut Workspace| ws.go_to_book_target(id, &target))
             .child(
                 text(title)
                     .font(sans(13.5, if active { 500.0 } else { 400.0 }, 1.4))
