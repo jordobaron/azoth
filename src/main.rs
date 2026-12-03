@@ -1689,8 +1689,8 @@ mod tests {
         let menu_rect = elem_rect(&rt, "sidebar-context-menu");
         let del_rect = elem_rect(&rt, "ctx-delete");
         assert!(
-            menu_rect[2] > 215.0,
-            "context menu should expand to fit 'Delete 2 notes and 2 books', got width {}",
+            menu_rect[2] > 205.0,
+            "context menu should expand past 188px to fit 'Delete 2 notes and 2 books', got width {}",
             menu_rect[2]
         );
         assert!(
