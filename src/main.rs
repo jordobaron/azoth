@@ -63,7 +63,6 @@ fn app_spec() -> AppSpec<Workspace> {
 }
 
 fn main() {
-    update::init();
     log::init_default();
     rune::prewarm_gpu();
     let app = App::new(app_spec())
@@ -1712,11 +1711,8 @@ mod tests {
         assert!(rt.find("settings-update-btn").is_none());
 
         // Available: shows version status + Update button.
-        let mut info = velopack::UpdateInfo::default();
-        info.TargetFullRelease.Version = "0.4.0-beta".to_string();
         rt.state.update_status = update::UpdateStatus::Available {
             version: "0.4.0-beta".to_string(),
-            info: Box::new(info),
         };
         rt.invalidate();
         rt.frame(1.0 / 60.0);
@@ -1734,23 +1730,17 @@ mod tests {
         assert!(rt.find("settings-update-btn").is_some());
 
         // ReadyToRestart: shows ready status + Restart to update button.
-        let asset = velopack::VelopackAsset {
-            Version: "0.4.0-beta".to_string(),
-            ..Default::default()
-        };
         rt.state.update_status = update::UpdateStatus::ReadyToRestart {
             version: "0.4.0-beta".to_string(),
-            asset: Box::new(asset),
         };
         rt.invalidate();
         rt.frame(1.0 / 60.0);
         assert!(rt.find("settings-update-status").is_some());
         assert!(rt.find("settings-update-btn").is_some());
 
-        // NotInstalled & UpToDate & Error render cleanly without Update button.
+        // UpToDate & Error render cleanly without Update button.
         for status in [
             update::UpdateStatus::UpToDate,
-            update::UpdateStatus::NotInstalled,
             update::UpdateStatus::Error("Network error".to_string()),
         ] {
             let is_err = matches!(status, update::UpdateStatus::Error(_));

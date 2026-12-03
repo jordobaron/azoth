@@ -6,9 +6,9 @@
   as GitHub pre-releases.
 - Pushing the `v*` tag triggers `.github/workflows/release.yml`, which runs
   release tests, builds release binaries for Linux and Windows (and macOS
-  when repository variable `BUILD_MACOS` is `true`), packages Velopack
-  installers and delta update feeds (`vpk`), and creates a draft GitHub
-  release with auto-generated notes.
+  when repository variable `BUILD_MACOS` is `true`), packages native installers
+  and standalone portable binaries (which also serve the in-app `self_update`
+  updater), and creates a draft GitHub release with auto-generated notes.
 - `packaging/version.sh` verifies the tag matches `Cargo.toml` and stops the
   build on mismatch.
 - Use `gh run watch` to monitor the build and `gh release view` to inspect the

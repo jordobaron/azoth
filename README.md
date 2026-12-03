@@ -111,7 +111,7 @@ macOS):
 - **Editor**: font size slider (`14px`–`24px`), line height (`1.0`–`3.0`),
   custom typeface (falls back to bundled Inter), reading width (Normal / Wide /
   Full), and title visibility.
-- **About**: app version and **Export logs** (copies `azoth.log` to Downloads).
+- **About**: app version, in-app update check/installer (`self_update` via GitHub Releases), and **Export logs** (copies `azoth.log` to Downloads).
 
 ## Keyboard Shortcuts
 
@@ -168,9 +168,9 @@ cargo build --release
 holds the release version; pushing a matching tag (such as `v0.1.0-beta`)
 creates a draft release with packaged installers:
 
-- **Windows**: `Azoth-<version>-windows-x64-setup.exe` (Inno Setup installer)
+- **Windows**: `Azoth-<version>-windows-x64-setup.exe` (Inno Setup installer) and `Azoth-<version>-windows-x64.exe` (standalone portable binary)
 - **Linux**: `Azoth-<version>-x86_64.AppImage` and `azoth-<version>-linux-x86_64.tar.gz`
-- **macOS**: `Azoth-<version>-macos-arm64.dmg` (Apple silicon, macOS 14+)
+- **macOS**: `Azoth-<version>-macos-arm64.dmg` and `Azoth-<version>-macos-arm64.tar.gz` (Apple silicon, macOS 14+)
 
 ## Module Layout
 

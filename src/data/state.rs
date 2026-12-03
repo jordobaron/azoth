@@ -261,8 +261,6 @@ fn migrate_legacy_windows_state(target: &Path) {
 fn migrate_legacy_windows_state(_target: &Path) {}
 
 pub fn default_state_file() -> PathBuf {
-    // Store Windows user state in %APPDATA%\Azoth (Roaming) rather than
-    // %LOCALAPPDATA%\Azoth, which Velopack owns as the application install dir.
     #[cfg(target_os = "windows")]
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)

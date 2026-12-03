@@ -554,12 +554,6 @@ impl Workspace {
         {
             ws.open_folder(&first);
         }
-        if let Some((version, asset)) = crate::update::pending_restart() {
-            ws.update_status = UpdateStatus::ReadyToRestart {
-                version,
-                asset: Box::new(asset),
-            };
-        }
         ws
     }
 
@@ -2610,22 +2604,20 @@ impl Workspace {
     }
 
     pub fn start_update_download(&mut self) {
-        if let UpdateStatus::Available { version, info } = &self.update_status {
+        if let UpdateStatus::Available { version } = &self.update_status {
             let version = version.clone();
-            let info = (**info).clone();
             self.update_status = UpdateStatus::Downloading {
-                version,
+                version: version.clone(),
                 progress: 0,
             };
-            self.update_rx = Some(crate::update::spawn_download(info));
+            self.update_rx = Some(crate::update::spawn_install(version));
         }
     }
 
     pub fn apply_ready_update(&mut self) {
-        if let UpdateStatus::ReadyToRestart { asset, .. } = &self.update_status {
-            let asset = (**asset).clone();
+        if matches!(self.update_status, UpdateStatus::ReadyToRestart { .. }) {
             self.save_all();
-            if let Err(err) = crate::update::apply_and_restart(&asset) {
+            if let Err(err) = crate::update::restart() {
                 self.update_status = UpdateStatus::Error(err);
             }
         }
@@ -2648,8 +2640,8 @@ impl Workspace {
                     self.update_status = UpdateStatus::Downloading { version, progress };
                     changed = true;
                 }
-                Ok(UpdateEvent::Downloaded { version, asset }) => {
-                    self.update_status = UpdateStatus::ReadyToRestart { version, asset };
+                Ok(UpdateEvent::Installed { version }) => {
+                    self.update_status = UpdateStatus::ReadyToRestart { version };
                     changed = true;
                     done = true;
                 }

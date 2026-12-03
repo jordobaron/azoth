@@ -380,11 +380,8 @@ pub fn apply_settings_about_update(ws: &mut Workspace) {
     apply_home_book(ws);
     ws.open_settings();
     ws.settings_ui.section = super::SettingsSection::About;
-    let mut info = velopack::UpdateInfo::default();
-    info.TargetFullRelease.Version = "0.4.0-beta".to_string();
     ws.update_status = crate::update::UpdateStatus::Available {
         version: "0.4.0-beta".to_string(),
-        info: Box::new(info),
     };
 }
 

@@ -20,6 +20,7 @@ AppPublisher=Jordan Baron
 DefaultDirName={autopf}\Azoth
 DefaultGroupName=Azoth
 DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

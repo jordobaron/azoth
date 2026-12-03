@@ -271,7 +271,7 @@ fn updates_control(ws: &Workspace) -> El {
                     ),
             );
         }
-        UpdateStatus::Available { version, .. } => {
+        UpdateStatus::Available { version } => {
             controls = controls.child(
                 text(format!("v{version} available"))
                     .key("settings-update-status")
@@ -287,7 +287,7 @@ fn updates_control(ws: &Workspace) -> El {
                     .color(p.ink_subtle),
             );
         }
-        UpdateStatus::ReadyToRestart { version, .. } => {
+        UpdateStatus::ReadyToRestart { version } => {
             controls = controls.child(
                 row()
                     .key("settings-update-status")
@@ -299,14 +299,6 @@ fn updates_control(ws: &Workspace) -> El {
                             .font(sans(12.5, 400.0, 1.3))
                             .color(p.ink_soft),
                     ),
-            );
-        }
-        UpdateStatus::NotInstalled => {
-            controls = controls.child(
-                text("Installed builds only")
-                    .key("settings-update-status")
-                    .font(sans(12.5, 400.0, 1.3))
-                    .color(p.ink_faint),
             );
         }
         UpdateStatus::Error(err) => {
