@@ -143,7 +143,7 @@ your notes:
 Device-local state (recent folders and open tabs per folder) is stored in SQLite
 (`rusqlite`, statically bundled):
 
-- Windows: `%LOCALAPPDATA%\Azoth\state.db`
+- Windows: `%APPDATA%\Azoth\state.db`
 - macOS: `~/Library/Application Support/Azoth/state.db`
 - Linux: `$XDG_STATE_HOME/azoth/state.db` (`~/.local/state/azoth/state.db`)
 

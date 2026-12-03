@@ -30,7 +30,9 @@ pub struct StateDb {
 
 impl StateDb {
     pub fn open_default() -> Self {
-        Self::open(&default_state_file())
+        let path = default_state_file();
+        migrate_legacy_windows_state(&path);
+        Self::open(&path)
     }
 
     pub fn memory() -> Self {
@@ -238,11 +240,33 @@ fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+fn migrate_legacy_windows_state(target: &Path) {
+    if target.exists() {
+        return;
+    }
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
+        return;
+    };
+    let legacy = local.join("Azoth").join("state.db");
+    if legacy.is_file() {
+        if let Some(parent) = target.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::copy(&legacy, target);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn migrate_legacy_windows_state(_target: &Path) {}
+
 pub fn default_state_file() -> PathBuf {
+    // Store Windows user state in %APPDATA%\Azoth (Roaming) rather than
+    // %LOCALAPPDATA%\Azoth, which Velopack owns as the application install dir.
     #[cfg(target_os = "windows")]
-    let base = std::env::var_os("LOCALAPPDATA")
+    let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home_dir().join("AppData").join("Local"))
+        .unwrap_or_else(|| home_dir().join("AppData").join("Roaming"))
         .join("Azoth");
 
     #[cfg(target_os = "macos")]
