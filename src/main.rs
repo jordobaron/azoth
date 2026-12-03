@@ -12,6 +12,7 @@ mod icons;
 mod log;
 mod theme;
 mod ui;
+mod update;
 
 use rune::{App, AppSpec, ColorScheme, Tx};
 
@@ -21,8 +22,12 @@ use crate::data::samples;
 fn poll_workspace(ws: &mut Workspace, _time_s: f64, tx: &mut Tx) -> bool {
     let mut changed = ws.save_due();
     changed |= ws.work_book_ahead(std::time::Duration::from_millis(4));
+    changed |= ws.poll_updates();
     if let Some(wait) = ws.next_save_wait() {
         tx.wake_after(wait);
+    }
+    if ws.update_status.is_busy() {
+        tx.wake_after(std::time::Duration::from_millis(100));
     }
     changed
 }
@@ -49,6 +54,7 @@ fn app_spec() -> AppSpec<Workspace> {
             ("reader-notes", samples::apply_reader_notes),
             ("reader-display", samples::apply_reader_display),
             ("settings", samples::apply_settings),
+            ("settings-about", samples::apply_settings_about_update),
             ("palette-commands", samples::apply_palette_commands),
             ("palette-files", samples::apply_palette_files),
         ],
@@ -57,6 +63,7 @@ fn app_spec() -> AppSpec<Workspace> {
 }
 
 fn main() {
+    update::init();
     log::init_default();
     rune::prewarm_gpu();
     let app = App::new(app_spec())
@@ -1690,5 +1697,73 @@ mod tests {
             del_rect[0] + del_rect[2] <= menu_rect[0] + menu_rect[2] + 0.5,
             "ctx-delete must fit inside sidebar-context-menu"
         );
+    }
+
+    #[test]
+    fn settings_about_shows_check_and_update_buttons_across_states() {
+        let mut rt = runtime_for(samples::apply_home_book);
+        rt.state.open_settings();
+        rt.state.settings_ui.section = data::SettingsSection::About;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+
+        // Idle: Check for updates button shown, Update button hidden.
+        assert!(rt.find("settings-check-updates-btn").is_some());
+        assert!(rt.find("settings-update-btn").is_none());
+
+        // Available: shows version status + Update button.
+        let mut info = velopack::UpdateInfo::default();
+        info.TargetFullRelease.Version = "0.4.0-beta".to_string();
+        rt.state.update_status = update::UpdateStatus::Available {
+            version: "0.4.0-beta".to_string(),
+            info: Box::new(info),
+        };
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("settings-update-status").is_some());
+        assert!(rt.find("settings-update-btn").is_some());
+
+        // Downloading: shows progress status + disabled Updating button.
+        rt.state.update_status = update::UpdateStatus::Downloading {
+            version: "0.4.0-beta".to_string(),
+            progress: 42,
+        };
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("settings-update-status").is_some());
+        assert!(rt.find("settings-update-btn").is_some());
+
+        // ReadyToRestart: shows ready status + Restart to update button.
+        let asset = velopack::VelopackAsset {
+            Version: "0.4.0-beta".to_string(),
+            ..Default::default()
+        };
+        rt.state.update_status = update::UpdateStatus::ReadyToRestart {
+            version: "0.4.0-beta".to_string(),
+            asset: Box::new(asset),
+        };
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("settings-update-status").is_some());
+        assert!(rt.find("settings-update-btn").is_some());
+
+        // NotInstalled & UpToDate & Error render cleanly without Update button.
+        for status in [
+            update::UpdateStatus::UpToDate,
+            update::UpdateStatus::NotInstalled,
+            update::UpdateStatus::Error("Network error".to_string()),
+        ] {
+            let is_err = matches!(status, update::UpdateStatus::Error(_));
+            rt.state.update_status = status;
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+            assert!(rt.find("settings-check-updates-btn").is_some());
+            assert!(rt.find("settings-update-btn").is_none());
+            if is_err {
+                assert!(rt.find("settings-update-error").is_some());
+            } else {
+                assert!(rt.find("settings-update-status").is_some());
+            }
+        }
     }
 }

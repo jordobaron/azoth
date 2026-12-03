@@ -16,6 +16,7 @@ use crate::data::store::{MAX_FONT_SIZE, MIN_FONT_SIZE};
 use crate::data::{self, EditorWidth, SettingsSection, Workspace};
 use crate::icons;
 use crate::theme::{self, display, mono, sans};
+use crate::update::UpdateStatus;
 
 const SLIDER_WIDTH: f32 = 160.0;
 
@@ -241,6 +242,137 @@ fn editor_section(ws: &Workspace) -> El {
         ))
 }
 
+fn updates_control(ws: &Workspace) -> El {
+    let p = theme::palette();
+    let kit = theme::kit();
+    let mut controls = row().items_center().gap(10.0);
+
+    match &ws.update_status {
+        UpdateStatus::Idle => {}
+        UpdateStatus::Checking => {
+            controls = controls.child(
+                text("Checking…")
+                    .key("settings-update-status")
+                    .font(sans(12.5, 400.0, 1.3))
+                    .color(p.ink_subtle),
+            );
+        }
+        UpdateStatus::UpToDate => {
+            controls = controls.child(
+                row()
+                    .key("settings-update-status")
+                    .items_center()
+                    .gap(6.0)
+                    .child(icons::glyph(&icons::CHECK, 14.0, p.diff_add))
+                    .child(
+                        text("Up to date")
+                            .font(sans(12.5, 400.0, 1.3))
+                            .color(p.ink_subtle),
+                    ),
+            );
+        }
+        UpdateStatus::Available { version, .. } => {
+            controls = controls.child(
+                text(format!("v{version} available"))
+                    .key("settings-update-status")
+                    .font(sans(12.5, 500.0, 1.3))
+                    .color(p.gilt),
+            );
+        }
+        UpdateStatus::Downloading { version, progress } => {
+            controls = controls.child(
+                text(format!("Downloading v{version} ({progress}%)"))
+                    .key("settings-update-status")
+                    .font(mono(12.0, 400.0, 1.3))
+                    .color(p.ink_subtle),
+            );
+        }
+        UpdateStatus::ReadyToRestart { version, .. } => {
+            controls = controls.child(
+                row()
+                    .key("settings-update-status")
+                    .items_center()
+                    .gap(6.0)
+                    .child(icons::glyph(&icons::CHECK, 14.0, p.diff_add))
+                    .child(
+                        text(format!("v{version} ready"))
+                            .font(sans(12.5, 400.0, 1.3))
+                            .color(p.ink_soft),
+                    ),
+            );
+        }
+        UpdateStatus::NotInstalled => {
+            controls = controls.child(
+                text("Installed builds only")
+                    .key("settings-update-status")
+                    .font(sans(12.5, 400.0, 1.3))
+                    .color(p.ink_faint),
+            );
+        }
+        UpdateStatus::Error(err) => {
+            controls = controls.child(
+                text(err.as_str())
+                    .key("settings-update-error")
+                    .font(sans(12.5, 400.0, 1.35))
+                    .color(p.madder)
+                    .max_w(200.0)
+                    .wrap(),
+            );
+        }
+    }
+
+    let check_btn = Button::new("Check for updates")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Large)
+        .disabled(ws.update_status.is_busy())
+        .on_press_tx(|ws: &mut Workspace, tx| {
+            ws.check_for_updates();
+            tx.wake_after(std::time::Duration::from_millis(100));
+        })
+        .build(kit)
+        .key("settings-check-updates-btn");
+    controls = controls.child(check_btn);
+
+    match &ws.update_status {
+        UpdateStatus::Available { .. } => {
+            controls = controls.child(
+                Button::new("Update")
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Large)
+                    .on_press_tx(|ws: &mut Workspace, tx| {
+                        ws.start_update_download();
+                        tx.wake_after(std::time::Duration::from_millis(100));
+                    })
+                    .build(kit)
+                    .key("settings-update-btn"),
+            );
+        }
+        UpdateStatus::Downloading { .. } => {
+            controls = controls.child(
+                Button::new("Updating…")
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Large)
+                    .disabled(true)
+                    .build(kit)
+                    .key("settings-update-btn"),
+            );
+        }
+        UpdateStatus::ReadyToRestart { .. } => {
+            controls = controls.child(
+                Button::new("Restart to update")
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Large)
+                    .on_press(|ws: &mut Workspace| ws.apply_ready_update())
+                    .build(kit)
+                    .key("settings-update-btn"),
+            );
+        }
+        _ => {}
+    }
+
+    controls
+}
+
 fn about_section(ws: &Workspace) -> El {
     let p = theme::palette();
 
@@ -308,6 +440,7 @@ fn about_section(ws: &Workspace) -> El {
         .w_full()
         .child(section_title("About"))
         .child(header)
+        .child(setting_row("Updates", false, updates_control(ws)))
         .child(setting_row("Logs", true, logs_control))
 }
 

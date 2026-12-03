@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -17,6 +18,7 @@ use rune::{Family, TextEdit};
 
 use crate::book::epub::EpubBook;
 use crate::book::reader::{BookReader, Position, ReaderLayoutSettings};
+use crate::update::{UpdateEvent, UpdateStatus};
 
 use self::links::{
     BookPlace, WIKI_SCHEME, book_target, link_targets, opens_outside, parts_of, path_of, place_in,
@@ -510,6 +512,8 @@ pub struct Workspace {
     pub sidebar_drag: Option<SidebarDrag>,
     pub sidebar_drop_rects: RefCell<Vec<(String, [f32; 4])>>,
     pub settings_ui: SettingsUiState,
+    pub update_status: UpdateStatus,
+    update_rx: Option<Receiver<UpdateEvent>>,
     pub palette: PaletteState,
     pub delete_confirm: Option<DeleteTarget>,
     pub drop_hover: Option<DropTarget>,
@@ -550,6 +554,12 @@ impl Workspace {
         {
             ws.open_folder(&first);
         }
+        if let Some((version, asset)) = crate::update::pending_restart() {
+            ws.update_status = UpdateStatus::ReadyToRestart {
+                version,
+                asset: Box::new(asset),
+            };
+        }
         ws
     }
 
@@ -582,6 +592,8 @@ impl Workspace {
             sidebar_drag: None,
             sidebar_drop_rects: RefCell::new(Vec::new()),
             settings_ui: SettingsUiState::default(),
+            update_status: UpdateStatus::default(),
+            update_rx: None,
             palette: PaletteState::default(),
             delete_confirm: None,
             drop_hover: None,
@@ -2587,6 +2599,76 @@ impl Workspace {
         self.settings_ui.open = false;
         self.settings_ui.exported_path.clear();
         self.settings_ui.export_error.clear();
+    }
+
+    pub fn check_for_updates(&mut self) {
+        if self.update_status.is_busy() {
+            return;
+        }
+        self.update_status = UpdateStatus::Checking;
+        self.update_rx = Some(crate::update::spawn_check());
+    }
+
+    pub fn start_update_download(&mut self) {
+        if let UpdateStatus::Available { version, info } = &self.update_status {
+            let version = version.clone();
+            let info = (**info).clone();
+            self.update_status = UpdateStatus::Downloading {
+                version,
+                progress: 0,
+            };
+            self.update_rx = Some(crate::update::spawn_download(info));
+        }
+    }
+
+    pub fn apply_ready_update(&mut self) {
+        if let UpdateStatus::ReadyToRestart { asset, .. } = &self.update_status {
+            let asset = (**asset).clone();
+            self.save_all();
+            if let Err(err) = crate::update::apply_and_restart(&asset) {
+                self.update_status = UpdateStatus::Error(err);
+            }
+        }
+    }
+
+    pub fn poll_updates(&mut self) -> bool {
+        let Some(rx) = self.update_rx.as_ref() else {
+            return false;
+        };
+        let mut changed = false;
+        let mut done = false;
+        loop {
+            match rx.try_recv() {
+                Ok(UpdateEvent::Checked(status)) => {
+                    self.update_status = status;
+                    changed = true;
+                    done = true;
+                }
+                Ok(UpdateEvent::DownloadProgress { version, progress }) => {
+                    self.update_status = UpdateStatus::Downloading { version, progress };
+                    changed = true;
+                }
+                Ok(UpdateEvent::Downloaded { version, asset }) => {
+                    self.update_status = UpdateStatus::ReadyToRestart { version, asset };
+                    changed = true;
+                    done = true;
+                }
+                Ok(UpdateEvent::Failed(err)) => {
+                    self.update_status = UpdateStatus::Error(err);
+                    changed = true;
+                    done = true;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    done = true;
+                    break;
+                }
+            }
+        }
+        if done {
+            self.update_rx = None;
+        }
+        changed
     }
 
     pub fn open_palette(&mut self, kind: PaletteKind) {

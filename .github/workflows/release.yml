@@ -1,7 +1,7 @@
-# Builds Azoth for Linux, macOS, and Windows. Pushing a tag such as
-# v0.1.0-beta creates a draft GitHub release with installers (marked as a
-# pre-release when the version contains a hyphen). Manual runs upload build
-# artifacts without publishing a release.
+# Builds Azoth for Linux, macOS, and Windows and packages Velopack installers
+# and delta update feeds. Pushing a tag such as v0.3.0-beta creates a draft
+# GitHub release (marked as a pre-release when the version contains a hyphen).
+# Manual runs upload build artifacts without publishing a release.
 #
 # The macOS build runs only when repository variable BUILD_MACOS is "true".
 name: Release
@@ -44,22 +44,45 @@ jobs:
           cargo test --release
           cargo build --release
 
-      - name: Package
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Install Velopack CLI
         run: |
-          mkdir -p build
-          curl -fsSL -o build/linuxdeploy \
-            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-          chmod +x build/linuxdeploy
-          LINUXDEPLOY=build/linuxdeploy packaging/linux/package.sh "$VERSION"
+          dotnet tool install -g vpk
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Package with Velopack
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p build/linux dist
+          cp target/release/azoth build/linux/azoth
+          pre_flag=""
+          if [[ "$VERSION" == *-* ]]; then pre_flag="--pre"; fi
+          vpk download github \
+            --repoUrl "https://github.com/${{ github.repository }}" \
+            --token "$GH_TOKEN" \
+            --channel linux \
+            $pre_flag \
+            --outputDir dist || true
+          vpk pack \
+            --packId Azoth \
+            --packTitle Azoth \
+            --packVersion "$VERSION" \
+            --packDir build/linux \
+            --mainExe azoth \
+            --icon packaging/icon/hicolor/256x256/apps/azoth.png \
+            --channel linux \
+            --outputDir dist
+          find dist -maxdepth 1 -name '*.nupkg' ! -name "*-${VERSION}-*" -delete
+          rm -f dist/assets.*.json
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-appimage
-          path: dist/*.AppImage
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux-tarball
-          path: dist/*.tar.gz
+          name: linux-velopack
+          path: dist/*
 
   macos:
     if: vars.BUILD_MACOS == 'true'
@@ -84,13 +107,45 @@ jobs:
           cargo test --release
           cargo build --release
 
-      - name: Package
-        run: packaging/macos/package.sh "$VERSION"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Install Velopack CLI
+        run: |
+          dotnet tool install -g vpk
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Package with Velopack
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p build/macos dist
+          cp target/release/azoth build/macos/azoth
+          pre_flag=""
+          if [[ "$VERSION" == *-* ]]; then pre_flag="--pre"; fi
+          vpk download github \
+            --repoUrl "https://github.com/${{ github.repository }}" \
+            --token "$GH_TOKEN" \
+            --channel osx \
+            $pre_flag \
+            --outputDir dist || true
+          vpk pack \
+            --packId Azoth \
+            --packTitle Azoth \
+            --packVersion "$VERSION" \
+            --packDir build/macos \
+            --mainExe azoth \
+            --icon packaging/icon/Azoth.icns \
+            --channel osx \
+            --outputDir dist
+          find dist -maxdepth 1 -name '*.nupkg' ! -name "*-${VERSION}-*" -delete
+          rm -f dist/assets.*.json
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-dmg
-          path: dist/*.dmg
+          name: macos-velopack
+          path: dist/*
 
   windows:
     runs-on: windows-2022
@@ -115,22 +170,47 @@ jobs:
           cargo test --release
           cargo build --release
 
-      - name: Stage binary
-        shell: bash
-        run: packaging/windows/package.sh
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
 
-      - name: Build installer
-        shell: pwsh
+      - name: Install Velopack CLI
+        shell: bash
         run: |
-          choco install innosetup --no-progress -y
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
-            "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\build\windows" `
-            packaging\windows\azoth.iss
+          dotnet tool install -g vpk
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Package with Velopack
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          packaging/windows/package.sh
+          mkdir -p dist
+          pre_flag=""
+          if [[ "$VERSION" == *-* ]]; then pre_flag="--pre"; fi
+          vpk download github \
+            --repoUrl "https://github.com/${{ github.repository }}" \
+            --token "$GH_TOKEN" \
+            --channel win \
+            $pre_flag \
+            --outputDir dist || true
+          vpk pack \
+            --packId Azoth \
+            --packTitle Azoth \
+            --packVersion "$VERSION" \
+            --packDir build/windows \
+            --mainExe azoth.exe \
+            --icon packaging/icon/azoth.ico \
+            --channel win \
+            --outputDir dist
+          find dist -maxdepth 1 -name '*.nupkg' ! -name "*-${VERSION}-*" -delete
+          rm -f dist/assets.*.json
 
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-installer
-          path: dist/*.exe
+          name: windows-velopack
+          path: dist/*
 
   release:
     # A skipped macOS build does not block the release.
