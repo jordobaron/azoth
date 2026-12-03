@@ -64,6 +64,9 @@ fn app_spec() -> AppSpec<Workspace> {
 
 fn main() {
     log::init_default();
+    if let Err(err) = rune::set_app_icon(art::APP_ICON_BYTES) {
+        log::warn(&format!("failed to set app icon: {err}"));
+    }
     rune::prewarm_gpu();
     let app = App::new(app_spec())
         .color_scheme(ColorScheme::Dark)
@@ -1770,5 +1773,13 @@ mod tests {
                 assert_fits(&rt, "settings-update-status");
             }
         }
+    }
+
+    #[test]
+    fn app_icon_registers_with_rune() {
+        assert!(
+            rune::set_app_icon(art::APP_ICON_BYTES).is_ok(),
+            "embedded app icon should decode and register with Rune"
+        );
     }
 }
