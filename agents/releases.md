@@ -11,5 +11,7 @@
   updater), and creates a draft GitHub release with auto-generated notes.
 - `packaging/version.sh` verifies the tag matches `Cargo.toml` and stops the
   build on mismatch.
-- Use `gh run watch` to monitor the build and `gh release view` to inspect the
-  draft release before publishing.
+- When asked to release, tag and push `v<version>` on `main`, watch the
+  workflow run with `gh run watch --exit-status` until it completes, and
+  publish the resulting draft release (`gh release edit <tag> --draft=false
+  --prerelease` for pre-release versions).
