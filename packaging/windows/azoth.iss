@@ -25,6 +25,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=..\icon\azoth.ico
+UninstallDisplayName=Azoth
 UninstallDisplayIcon={app}\azoth.exe
 OutputDir=..\..\dist
 OutputBaseFilename=Azoth-{#AppVersion}-windows-x64-setup
