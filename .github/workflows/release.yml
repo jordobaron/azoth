@@ -81,8 +81,18 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-velopack
-          path: dist/*
+          name: linux-appimage
+          path: dist/*.AppImage
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-update-feed
+          path: |
+            dist/*.nupkg
+            dist/RELEASES*
+            dist/releases.*.json
+          compression-level: 0
 
   macos:
     if: vars.BUILD_MACOS == 'true'
@@ -144,8 +154,25 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-velopack
-          path: dist/*
+          name: macos-installer
+          path: dist/*.pkg
+          if-no-files-found: ignore
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-portable
+          path: dist/*-Portable.zip
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-update-feed
+          path: |
+            dist/*.nupkg
+            dist/RELEASES*
+            dist/releases.*.json
+          compression-level: 0
 
   windows:
     runs-on: windows-2022
@@ -209,8 +236,24 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-velopack
-          path: dist/*
+          name: windows-setup
+          path: dist/*-Setup.exe
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: dist/*-Portable.zip
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-update-feed
+          path: |
+            dist/*.nupkg
+            dist/RELEASES*
+            dist/releases.*.json
+          compression-level: 0
 
   release:
     # A skipped macOS build does not block the release.
