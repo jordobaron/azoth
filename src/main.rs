@@ -1706,53 +1706,68 @@ mod tests {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
 
+        let assert_fits = |rt: &Runtime<Workspace>, key: &str| {
+            let modal = elem_rect(rt, "settings-modal");
+            let r = elem_rect(rt, key);
+            assert!(
+                r[0] + r[2] <= modal[0] + modal[2] - 20.0,
+                "{key} overflows settings-modal right edge: elem={r:?} modal={modal:?}"
+            );
+        };
+
         // Idle: Check for updates button shown, Update button hidden.
-        assert!(rt.find("settings-check-updates-btn").is_some());
+        assert_fits(&rt, "settings-check-updates-btn");
         assert!(rt.find("settings-update-btn").is_none());
 
-        // Available: shows version status + Update button.
+        // Available: shows version status + Check + Update button, all inside modal.
         rt.state.update_status = update::UpdateStatus::Available {
             version: "0.4.0-beta".to_string(),
         };
         rt.invalidate();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("settings-update-status").is_some());
-        assert!(rt.find("settings-update-btn").is_some());
+        assert_fits(&rt, "settings-update-status");
+        assert_fits(&rt, "settings-check-updates-btn");
+        assert_fits(&rt, "settings-update-btn");
 
-        // Downloading: shows progress status + disabled Updating button.
+        // Downloading: shows progress status + disabled Updating button, no overflow.
         rt.state.update_status = update::UpdateStatus::Downloading {
             version: "0.4.0-beta".to_string(),
-            progress: 42,
+            progress: 96,
         };
         rt.invalidate();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("settings-update-status").is_some());
-        assert!(rt.find("settings-update-btn").is_some());
+        assert_fits(&rt, "settings-update-status");
+        assert!(rt.find("settings-check-updates-btn").is_none());
+        assert_fits(&rt, "settings-update-btn");
 
-        // ReadyToRestart: shows ready status + Restart to update button.
+        // ReadyToRestart: shows ready status + Restart to update button, no overflow.
         rt.state.update_status = update::UpdateStatus::ReadyToRestart {
             version: "0.4.0-beta".to_string(),
         };
         rt.invalidate();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("settings-update-status").is_some());
-        assert!(rt.find("settings-update-btn").is_some());
+        assert_fits(&rt, "settings-update-status");
+        assert!(rt.find("settings-check-updates-btn").is_none());
+        assert_fits(&rt, "settings-update-btn");
 
-        // UpToDate & Error render cleanly without Update button.
+        // UpToDate & Error render cleanly inside modal without Update button.
         for status in [
             update::UpdateStatus::UpToDate,
-            update::UpdateStatus::Error("Network error".to_string()),
+            update::UpdateStatus::Error(
+                "Update failed: Permission denied replacing binary. Download the new installer from GitHub."
+                    .to_string(),
+            ),
         ] {
             let is_err = matches!(status, update::UpdateStatus::Error(_));
             rt.state.update_status = status;
             rt.invalidate();
             rt.frame(1.0 / 60.0);
-            assert!(rt.find("settings-check-updates-btn").is_some());
+            assert_fits(&rt, "settings-check-updates-btn");
             assert!(rt.find("settings-update-btn").is_none());
             if is_err {
-                assert!(rt.find("settings-update-error").is_some());
+                assert_fits(&rt, "settings-update-error");
             } else {
-                assert!(rt.find("settings-update-status").is_some());
+                assert_fits(&rt, "settings-update-status");
             }
         }
     }

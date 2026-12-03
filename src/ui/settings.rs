@@ -242,15 +242,20 @@ fn editor_section(ws: &Workspace) -> El {
         ))
 }
 
-fn updates_control(ws: &Workspace) -> El {
+fn updates_row(ws: &Workspace) -> El {
     let p = theme::palette();
     let kit = theme::kit();
-    let mut controls = row().items_center().gap(10.0);
+
+    let mut left = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
+        text("Updates")
+            .font(sans(13.5, 500.0, 1.35))
+            .color(p.ink_strong),
+    );
 
     match &ws.update_status {
         UpdateStatus::Idle => {}
         UpdateStatus::Checking => {
-            controls = controls.child(
+            left = left.child(
                 text("Checking…")
                     .key("settings-update-status")
                     .font(sans(12.5, 400.0, 1.3))
@@ -258,7 +263,7 @@ fn updates_control(ws: &Workspace) -> El {
             );
         }
         UpdateStatus::UpToDate => {
-            controls = controls.child(
+            left = left.child(
                 row()
                     .key("settings-update-status")
                     .items_center()
@@ -272,7 +277,7 @@ fn updates_control(ws: &Workspace) -> El {
             );
         }
         UpdateStatus::Available { version } => {
-            controls = controls.child(
+            left = left.child(
                 text(format!("v{version} available"))
                     .key("settings-update-status")
                     .font(sans(12.5, 500.0, 1.3))
@@ -280,7 +285,7 @@ fn updates_control(ws: &Workspace) -> El {
             );
         }
         UpdateStatus::Downloading { version, progress } => {
-            controls = controls.child(
+            left = left.child(
                 text(format!("Downloading v{version} ({progress}%)"))
                     .key("settings-update-status")
                     .font(mono(12.0, 400.0, 1.3))
@@ -288,7 +293,7 @@ fn updates_control(ws: &Workspace) -> El {
             );
         }
         UpdateStatus::ReadyToRestart { version } => {
-            controls = controls.child(
+            left = left.child(
                 row()
                     .key("settings-update-status")
                     .items_center()
@@ -302,32 +307,39 @@ fn updates_control(ws: &Workspace) -> El {
             );
         }
         UpdateStatus::Error(err) => {
-            controls = controls.child(
+            left = left.child(
                 text(err.as_str())
                     .key("settings-update-error")
                     .font(sans(12.5, 400.0, 1.35))
                     .color(p.madder)
-                    .max_w(200.0)
                     .wrap(),
             );
         }
     }
 
-    let check_btn = Button::new("Check for updates")
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Large)
-        .disabled(ws.update_status.is_busy())
-        .on_press_tx(|ws: &mut Workspace, tx| {
-            ws.check_for_updates();
-            tx.wake_after(std::time::Duration::from_millis(100));
-        })
-        .build(kit)
-        .key("settings-check-updates-btn");
-    controls = controls.child(check_btn);
+    let mut actions = row().items_center().gap(8.0);
+    let show_check = !matches!(
+        ws.update_status,
+        UpdateStatus::Downloading { .. } | UpdateStatus::ReadyToRestart { .. }
+    );
+    if show_check {
+        actions = actions.child(
+            Button::new("Check for updates")
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Large)
+                .disabled(ws.update_status.is_busy())
+                .on_press_tx(|ws: &mut Workspace, tx| {
+                    ws.check_for_updates();
+                    tx.wake_after(std::time::Duration::from_millis(100));
+                })
+                .build(kit)
+                .key("settings-check-updates-btn"),
+        );
+    }
 
     match &ws.update_status {
         UpdateStatus::Available { .. } => {
-            controls = controls.child(
+            actions = actions.child(
                 Button::new("Update")
                     .variant(ButtonVariant::Contrast)
                     .control_size(ControlSize::Large)
@@ -340,7 +352,7 @@ fn updates_control(ws: &Workspace) -> El {
             );
         }
         UpdateStatus::Downloading { .. } => {
-            controls = controls.child(
+            actions = actions.child(
                 Button::new("Updating…")
                     .variant(ButtonVariant::Contrast)
                     .control_size(ControlSize::Large)
@@ -350,7 +362,7 @@ fn updates_control(ws: &Workspace) -> El {
             );
         }
         UpdateStatus::ReadyToRestart { .. } => {
-            controls = controls.child(
+            actions = actions.child(
                 Button::new("Restart to update")
                     .variant(ButtonVariant::Contrast)
                     .control_size(ControlSize::Large)
@@ -362,7 +374,15 @@ fn updates_control(ws: &Workspace) -> El {
         _ => {}
     }
 
-    controls
+    row()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(16.0)
+        .py(16.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
+        .child(left)
+        .child(actions)
 }
 
 fn about_section(ws: &Workspace) -> El {
@@ -432,7 +452,7 @@ fn about_section(ws: &Workspace) -> El {
         .w_full()
         .child(section_title("About"))
         .child(header)
-        .child(setting_row("Updates", false, updates_control(ws)))
+        .child(updates_row(ws))
         .child(setting_row("Logs", true, logs_control))
 }
 
